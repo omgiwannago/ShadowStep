@@ -211,7 +211,7 @@ class FloorBuilder {
     });
   }
 
-  // OFFICE STEALTH HIDING LOCKER / FILING CABINET (Replaces outdoor bushes! Fits sleek corporate/lab rooms!)
+  // OFFICE STEALTH HIDING LOCKER / FILING CABINET (Full hinged door closes completely shut when hiding!)
   // facing: 'south' (+Z), 'north' (-Z), 'east' (+X), 'west' (-X)
   addHideLocker([cx, cz], facing = 'south') {
     const g = new THREE.Group();
@@ -221,9 +221,9 @@ class FloorBuilder {
 
     const cabMat = metalMaterial(0x3e4d5e, 0.38, 0.62);
     const doorMat = metalMaterial(0x52657a, 0.34, 0.68);
-    const darkInterior = clayMaterial(0x111722, 0.85);
+    const darkInterior = clayMaterial(0x0d131d, 0.90);
 
-    // Tall metallic storage cabinet shell (open front bay you can duck inside!)
+    // Tall metallic storage cabinet shell
     const back = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.25, 0.16), cabMat);
     back.position.set(0, 1.125, -0.52);
     back.castShadow = true;
@@ -238,40 +238,74 @@ class FloorBuilder {
     const floorDark = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.04, 1.02), darkInterior);
     floorDark.position.set(0, 0.025, 0);
 
-    // Slightly ajar louvered locker door with silver handle (inviting stealth hide!)
-    const ajarDoor = new THREE.Mesh(new THREE.BoxGeometry(0.64, 2.12, 0.07), doorMat);
-    ajarDoor.position.set(-0.56, 1.08, 0.72);
-    ajarDoor.rotation.y = -0.68;
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.08), metalMaterial(0xdbe5f0));
-    handle.position.set(0.24, 0.0, 0.06);
-    ajarDoor.add(handle);
+    // Full-width hinged steel locker door (swings from open -1.12 rad to completely closed 0 rad!)
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(-0.62, 1.10, 0.56);
+    doorPivot.rotation.y = -1.12;
 
-    // Subtle cyan-emerald floor hide zone indicator right in the doorway
+    const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(1.24, 2.14, 0.07), doorMat);
+    doorPanel.position.set(0.62, 0, 0);
+    doorPanel.castShadow = true;
+
+    // Louvered vent slats on upper locker door
+    const slatMat = clayMaterial(0x232d3a, 0.8);
+    for (let i = 0; i < 3; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.055, 0.085), slatMat);
+      slat.position.set(0.62, 0.66 - i * 0.12, 0.01);
+      doorPivot.add(slat);
+    }
+
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.09), metalMaterial(0xdbe5f0));
+    handle.position.set(1.10, 0.0, 0.055);
+    const statusLed = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.04), glowingMaterial(0x00f0ff, 0.65));
+    statusLed.position.set(1.06, 0.24, 0.045);
+    doorPivot.add(doorPanel, handle, statusLed);
+
+    // Subtle cyan floor hide zone indicator right in the doorway
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.52, 0.62, 24), glowingMaterial(0x00f0ff, 0.45));
     ring.rotation.x = -Math.PI / 2;
-    ring.position.set(0, 0.04, 0.35);
+    ring.position.set(0, 0.04, 0.52);
 
     const label = makeFloatingLabel('🗄️ LOCKER', 'rgba(12,24,38,0.88)', '#7ef0ff', '#00f0ff');
     label.scale.set(1.55, 0.42, 1);
     label.position.set(0, 2.75, 0);
 
-    g.add(back, left, right, top, floorDark, ajarDoor, ring, label);
+    g.add(back, left, right, top, floorDark, doorPivot, ring, label);
     this.root.add(g);
 
-    // Compute world-space hiding center right in front/inside the open locker doorway
+    // Compute world-space trigger/inside/exit points
     const fwdX = Math.sin(g.rotation.y);
     const fwdZ = Math.cos(g.rotation.y);
-    const hideX = cx + fwdX * 0.45;
-    const hideZ = cz + fwdZ * 0.45;
+    const hideX = cx + fwdX * 0.55;
+    const hideZ = cz + fwdZ * 0.55;
+    const exitX = cx + fwdX * 0.88;
+    const exitZ = cz + fwdZ * 0.88;
 
-    // Solid back collider only (so guards can't see through the cabinet back, while player can duck into the front bay!)
+    // Solid back collider so guards can't see through the cabinet back
     const bx = cx - fwdX * 0.45;
     const bz = cz - fwdZ * 0.45;
     const bw = Math.abs(fwdZ) > 0.5 ? 1.52 : 0.46;
     const bd = Math.abs(fwdZ) > 0.5 ? 0.46 : 1.52;
     this.walls.push({ minX: bx - bw / 2, maxX: bx + bw / 2, minZ: bz - bd / 2, maxZ: bz + bd / 2, blocksVision: true, isGlass: false, active: true });
 
-    this.hidingSpots.push({ x: hideX, z: hideZ, radius: 1.05, node: g, ring, label, kind: 'locker' });
+    this.hidingSpots.push({
+      x: hideX,
+      z: hideZ,
+      insideX: cx,
+      insideZ: cz,
+      exitX,
+      exitZ,
+      facingYaw: g.rotation.y,
+      radius: 1.12,
+      node: g,
+      doorPivot,
+      statusLed,
+      doorAngle: -1.12,
+      occupied: false,
+      ring,
+      label,
+      kind: 'locker'
+    });
   }
 
   // REALISTIC BREAKABLE OFFICE / LAB GLASS OBJECTS (Zero weird vases or cardboard boxes!)

@@ -93,14 +93,16 @@ function showBanner(text, ms = 1900) {
 }
 
 const engine = new GameEngine(document.getElementById('game-canvas'), {
-  onBanner: (txt) => showBanner(txt),
+  onBanner: (txt, ms) => showBanner(txt, ms),
   onMissionBrief: (data) => setMissionBrief(data),
   onRecenterVisible: (show) => {
     document.getElementById('btn-recenter').classList.toggle('hidden', !show);
   },
   onHUD: (h) => renderHUD(h),
   onPerkOffer: (floorCleared, perks) => showPerkModal(floorCleared, perks),
-  onRunFinished: (victory, reason, run) => finishRun(victory, reason, run)
+  onLowHpOffer: () => openSupplyModal(),
+  onPlayerDowned: (info) => openDownedModal(info),
+  onRunFinished: (victory, reason, run, forfeited = false) => finishRun(victory, reason, run, forfeited)
 });
 
 // MARK: - Screen Routing
@@ -279,6 +281,34 @@ function renderHUD(h) {
   hudGoalBtn.classList.toggle('goal-ready', h.objectiveDone);
   renderMissionChecklist(h);
 
+  // Health & Protective Gear (Armor) Bar
+  const hpPct = Math.max(0, Math.min(100, (h.hp / Math.max(1, h.maxHp)) * 100));
+  const hpFill = document.getElementById('hud-hp-fill');
+  hpFill.style.width = `${hpPct}%`;
+  hpFill.classList.toggle('low', hpPct <= 40);
+  hpFill.classList.toggle('mid', hpPct > 40 && hpPct <= 65);
+  document.getElementById('hud-hp-text').textContent = Math.ceil(h.hp);
+  document.getElementById('hud-hp-pill').classList.toggle('low', hpPct <= 40);
+
+  const hasArmor = (h.armor || 0) > 0;
+  document.getElementById('hud-armor-track').classList.toggle('hidden', !hasArmor);
+  document.getElementById('hud-armor-badge').classList.toggle('hidden', !hasArmor);
+  if (hasArmor) {
+    document.getElementById('hud-armor-fill').style.width = `${Math.max(0, Math.min(100, (h.armor / Math.max(1, h.maxArmor)) * 100))}%`;
+    document.getElementById('hud-armor-badge').textContent = `🛡️${Math.ceil(h.armor)}`;
+  }
+  document.getElementById('btn-low-supply').classList.toggle('hidden', !h.lowHpAvailable);
+
+  // 10-Second Floor-Wide Blinking Red Alert HUD + Overlay
+  const inRedAlert = (h.redAlertRem || 0) > 0.05;
+  document.getElementById('red-alert-overlay').classList.toggle('hidden', !inRedAlert);
+  const redPill = document.getElementById('hud-red-alert');
+  redPill.classList.toggle('hidden', !inRedAlert);
+  if (inRedAlert) {
+    document.getElementById('red-alert-sec').textContent = `${h.redAlertRem.toFixed(1)}s`;
+    document.getElementById('red-alert-fill').style.width = `${Math.max(0, Math.min(100, (h.redAlertRem / 10.0) * 100))}%`;
+  }
+
   // Boss HP
   const bossWrap = document.getElementById('hud-boss');
   if (h.bossMaxHp > 0 && h.bossHp > 0) {
@@ -305,17 +335,23 @@ function renderHUD(h) {
 
   // Status sub-line
   const subStatus = document.getElementById('hud-sub-status');
-  if (h.blackoutRem > 0.05) {
+  if (h.lockerInside) {
+    subStatus.textContent = '🗄️ INSIDE LOCKER · MOVE TO EXIT';
+    subStatus.style.color = '#4cf5a6';
+  } else if (h.inHideLocker) {
+    subStatus.textContent = '🗄️ HIDING IN LOCKER';
+    subStatus.style.color = '#4cf5a6';
+  } else if (h.blackoutRem > 0.05) {
     subStatus.textContent = `⚡ BLACKOUT ${h.blackoutRem.toFixed(1)}s`;
     subStatus.style.color = '#ffd64d';
   } else if (h.invisRem > 0.05) {
     subStatus.textContent = `💧 MIST VEIL ${h.invisRem.toFixed(1)}s`;
     subStatus.style.color = '#00f0ff';
-  } else if (h.inHideLocker) {
-    subStatus.textContent = '🗄️ HIDDEN IN LOCKER';
-    subStatus.style.color = '#4cf5a6';
+  } else if (inRedAlert) {
+    subStatus.textContent = `🚨 RED ALERT ${h.redAlertRem.toFixed(1)}s · TAKE COVER!`;
+    subStatus.style.color = '#ff5263';
   } else if (h.highAlertActive) {
-    subStatus.textContent = '⚠ GUARDS ON HIGH ALERT';
+    subStatus.textContent = '⚠ GUARDS SEARCHING';
     subStatus.style.color = '#ff7847';
   } else {
     subStatus.textContent = '';
@@ -331,9 +367,120 @@ function renderHUD(h) {
   document.getElementById('skill-icon').style.fontSize = ready ? '24px' : '16px';
   document.getElementById('skill-label').textContent = `${h.element.shortLabel} L${h.elementLevel}`;
 
-  // Suspicion Vignette
+  // Suspicion + Hit Flash Vignette
   const vig = document.getElementById('suspicion-vignette');
-  vig.style.opacity = h.suspicion > 0.15 ? String(Math.min(0.85, h.suspicion * 0.85)) : '0';
+  const hitOp = (h.damageFlashRem || 0) > 0.01 ? Math.min(0.95, h.damageFlashRem * 3.4) : 0;
+  const suspOp = h.suspicion > 0.15 ? Math.min(0.82, h.suspicion * 0.82) : 0;
+  vig.style.opacity = String(Math.max(hitOp, suspOp));
+}
+
+// MARK: - Low-Health Tactical Supply Shop & Zero-Health Paid Floor Replay
+
+const SUPPLY_COSTS = { bandage: 80, armor: 140, skill: 100 };
+let currentDownedInfo = null;
+
+function getAvailableFunds(forReplay = false) {
+  const banked = progression.profile.cash || 0;
+  const runCash = forReplay
+    ? (engine.floorStartSnapshot?.cash ?? 0)
+    : (engine.run?.cash ?? 0);
+  return banked + runCash;
+}
+
+function spendFunds(cost, forReplay = false) {
+  if (getAvailableFunds(forReplay) < cost) return { ok: false, fromRun: 0 };
+  if (forReplay) {
+    const snapCash = engine.floorStartSnapshot?.cash ?? 0;
+    const fromRun = Math.min(snapCash, cost);
+    const fromBank = cost - fromRun;
+    if (fromBank > 0) {
+      progression.profile.cash = Math.max(0, progression.profile.cash - fromBank);
+      progression.save();
+    }
+    return { ok: true, fromRun };
+  }
+  const runCash = engine.run?.cash ?? 0;
+  const fromRun = Math.min(runCash, cost);
+  if (engine.run) engine.run.cash = Math.max(0, engine.run.cash - fromRun);
+  const fromBank = cost - fromRun;
+  if (fromBank > 0) {
+    progression.profile.cash = Math.max(0, progression.profile.cash - fromBank);
+    progression.save();
+  }
+  return { ok: true, fromRun };
+}
+
+function openSupplyModal() {
+  if (!engine.run) return;
+  cancelJoystick();
+  setMissionDrawerOpen(false);
+  engine.phase = 'lowHpShop';
+  refreshSupplyModal();
+  document.getElementById('modal-supply').classList.remove('hidden');
+}
+
+function refreshSupplyModal() {
+  if (!engine.run) return;
+  const funds = getAvailableFunds(false);
+  const hp = Math.ceil(engine.run.hp);
+  const maxHp = engine.run.maxHp;
+  const armor = Math.ceil(engine.run.armor);
+  const maxArmor = engine.run.maxArmor;
+
+  const hpEl = document.getElementById('supply-hp-val');
+  hpEl.textContent = `${hp}/${maxHp}${armor > 0 ? ` (+${armor}🛡️)` : ''}`;
+  hpEl.className = hp <= 40 ? 'crimson' : 'emerald';
+  document.getElementById('supply-funds-val').textContent = `$${funds.toLocaleString()}`;
+
+  const btnBandage = document.getElementById('btn-buy-bandage');
+  btnBandage.disabled = hp >= maxHp || funds < SUPPLY_COSTS.bandage;
+  document.getElementById('cost-bandage').textContent = hp >= maxHp ? 'FULL' : `$${SUPPLY_COSTS.bandage}`;
+
+  const btnArmor = document.getElementById('btn-buy-armor');
+  btnArmor.disabled = armor >= maxArmor || funds < SUPPLY_COSTS.armor;
+  document.getElementById('cost-armor').textContent = armor >= maxArmor ? 'EQUIPPED' : `$${SUPPLY_COSTS.armor}`;
+
+  const chipWrap = document.getElementById('supply-skill-chips');
+  chipWrap.innerHTML = '';
+  const curElemId = engine.loadout?.element?.id;
+  for (const elem of Object.values(ELEMENTS)) {
+    const isCurrent = elem.id === curElemId;
+    const chip = document.createElement('button');
+    chip.className = `skill-rent-chip ${isCurrent ? 'active' : ''}`;
+    chip.disabled = isCurrent || funds < SUPPLY_COSTS.skill;
+    chip.innerHTML = `<span>${elem.icon}</span><span>${isCurrent ? `${elem.shortLabel} ✓` : elem.skillName}</span>`;
+    chip.addEventListener('click', () => {
+      if (isCurrent) return;
+      const res = spendFunds(SUPPLY_COSTS.skill, false);
+      if (!res.ok) { soundEngine.play('shieldBlock', 0.45); return; }
+      const lv = progression.getElementLevel(elem.id);
+      engine.equipTempSkillForFloor(elem, getElementStats(elem.id, lv));
+      refreshSupplyModal();
+    });
+    chipWrap.appendChild(chip);
+  }
+}
+
+function openDownedModal(info) {
+  currentDownedInfo = info;
+  cancelJoystick();
+  setMissionDrawerOpen(false);
+  const funds = getAvailableFunds(true);
+  const cost = info.replayCost;
+  const canAfford = funds >= cost;
+
+  document.getElementById('downed-sub').textContent =
+    `Eliminated by ${info.source} on Floor ${info.floorIndex}/5.`;
+  document.getElementById('downed-funds').textContent = `$${funds.toLocaleString()}`;
+
+  const replayBtn = document.getElementById('btn-replay-floor');
+  replayBtn.disabled = !canAfford;
+  replayBtn.textContent = canAfford
+    ? `💰 REPLAY FLOOR ${info.floorIndex} ($${cost})`
+    : `💰 NEED $${cost} TO REPLAY (HAVE $${funds})`;
+
+  document.getElementById('modal-supply').classList.add('hidden');
+  document.getElementById('modal-downed').classList.remove('hidden');
 }
 
 // MARK: - Perk Modal & Run Summary
@@ -363,22 +510,24 @@ function showPerkModal(floorCleared, perks) {
   document.getElementById('modal-perk').classList.remove('hidden');
 }
 
-function finishRun(victory, reason, run) {
-  const finalCash = victory ? run.cash + 350 : run.cash;
-  const finalXP = victory ? run.xp + 140 : Math.max(20, run.xp);
-  const { levelsGained, newLevel } = progression.recordRun({
-    victory,
-    cashEarned: finalCash,
-    xpEarned: finalXP,
-    kos: run.kos,
-    hacks: run.hacks,
-    ghostFloors: run.ghostFloors,
-    maxCombo: run.maxCombo
-  });
+function finishRun(victory, reason, run, forfeited = false) {
+  const finalCash = forfeited ? 0 : (victory ? run.cash + 350 : run.cash);
+  const finalXP = forfeited ? 0 : (victory ? run.xp + 140 : Math.max(20, run.xp));
+  const { levelsGained, newLevel } = forfeited
+    ? { levelsGained: 0, newLevel: progression.profile.level }
+    : progression.recordRun({
+      victory,
+      cashEarned: finalCash,
+      xpEarned: finalXP,
+      kos: run.kos,
+      hacks: run.hacks,
+      ghostFloors: run.ghostFloors,
+      maxCombo: run.maxCombo
+    });
   if (levelsGained > 0) soundEngine.play('levelUp');
 
-  document.getElementById('sum-icon').textContent = victory ? '🏆' : '⚠️';
-  document.getElementById('sum-title').textContent = victory ? 'CONTRACT COMPLETE' : 'COMPROMISED';
+  document.getElementById('sum-icon').textContent = victory ? '🏆' : (forfeited ? '💀' : '⚠️');
+  document.getElementById('sum-title').textContent = victory ? 'CONTRACT COMPLETE' : (forfeited ? 'CONTRACT FORFEITED' : 'COMPROMISED');
   document.getElementById('sum-sub').textContent = reason || 'All 5 architectural floors infiltrated';
 
   const lvlBanner = document.getElementById('sum-levelup');
@@ -389,13 +538,13 @@ function finishRun(victory, reason, run) {
     lvlBanner.classList.add('hidden');
   }
 
-  document.getElementById('sum-cash').textContent = `+$${finalCash}`;
-  document.getElementById('sum-xp').textContent = `+${finalXP} XP`;
-  document.getElementById('sum-floors').textContent = `${run.floorsCleared}/${run.totalFloors}`;
-  document.getElementById('sum-kos').textContent = run.kos;
-  document.getElementById('sum-hacks').textContent = run.hacks;
-  document.getElementById('sum-ghosts').textContent = run.ghostFloors;
-  document.getElementById('sum-combo').textContent = `x${run.maxCombo.toFixed(1)}`;
+  document.getElementById('sum-cash').textContent = forfeited ? '$0' : `+$${finalCash}`;
+  document.getElementById('sum-xp').textContent = forfeited ? '+0 XP' : `+${finalXP} XP`;
+  document.getElementById('sum-floors').textContent = `${forfeited ? 0 : run.floorsCleared}/${run.totalFloors}`;
+  document.getElementById('sum-kos').textContent = forfeited ? 0 : run.kos;
+  document.getElementById('sum-hacks').textContent = forfeited ? 0 : run.hacks;
+  document.getElementById('sum-ghosts').textContent = forfeited ? 0 : run.ghostFloors;
+  document.getElementById('sum-combo').textContent = `x${(forfeited ? 1.0 : run.maxCombo).toFixed(1)}`;
   document.getElementById('sum-lvl-label').textContent = `AGENT LEVEL ${progression.profile.level}`;
   document.getElementById('sum-xp-text').textContent = `${progression.profile.xp} / ${progression.xpRequired()} XP`;
   document.getElementById('sum-xp-fill').style.width = `${Math.round(progression.levelProgress * 100)}%`;
@@ -600,6 +749,9 @@ function launchRun() {
   document.getElementById('modal-pause').classList.add('hidden');
   document.getElementById('modal-perk').classList.add('hidden');
   document.getElementById('modal-summary').classList.add('hidden');
+  document.getElementById('modal-supply').classList.add('hidden');
+  document.getElementById('modal-downed').classList.add('hidden');
+  document.getElementById('red-alert-overlay').classList.add('hidden');
   setMissionDrawerOpen(false);
   setScreen('game');
   resetJoystickVisual();
@@ -619,6 +771,51 @@ document.getElementById('btn-mission-close').addEventListener('click', (e) => {
 });
 missionDrawer.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
 hudGoalBtn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+
+// Low-HP Field Supply Shop Controls
+const btnLowSupply = document.getElementById('btn-low-supply');
+btnLowSupply.addEventListener('click', (e) => {
+  e.stopPropagation();
+  soundEngine.unlock();
+  soundEngine.play('uiTap');
+  if (engine.phase === 'playing') openSupplyModal();
+});
+btnLowSupply.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+
+document.getElementById('btn-buy-bandage').addEventListener('click', () => {
+  const res = spendFunds(SUPPLY_COSTS.bandage, false);
+  if (!res.ok) { soundEngine.play('shieldBlock', 0.45); return; }
+  engine.applyBandage();
+  refreshSupplyModal();
+});
+
+document.getElementById('btn-buy-armor').addEventListener('click', () => {
+  const res = spendFunds(SUPPLY_COSTS.armor, false);
+  if (!res.ok) { soundEngine.play('shieldBlock', 0.45); return; }
+  engine.applyProtectiveGear();
+  refreshSupplyModal();
+});
+
+document.getElementById('btn-supply-resume').addEventListener('click', () => {
+  soundEngine.play('uiTap');
+  document.getElementById('modal-supply').classList.add('hidden');
+  engine.resumeFromModal();
+});
+
+// Zero-HP Downed Floor Replay vs Contract Forfeit Controls
+document.getElementById('btn-replay-floor').addEventListener('click', () => {
+  if (!currentDownedInfo) return;
+  const res = spendFunds(currentDownedInfo.replayCost, true);
+  if (!res.ok) { soundEngine.play('shieldBlock', 0.45); return; }
+  document.getElementById('modal-downed').classList.add('hidden');
+  engine.replayCurrentFloor(res.fromRun);
+});
+
+document.getElementById('btn-forfeit-contract').addEventListener('click', () => {
+  soundEngine.play('uiTap');
+  document.getElementById('modal-downed').classList.add('hidden');
+  engine.forfeitContract(currentDownedInfo?.source || 'Guard');
+});
 
 document.getElementById('btn-start').addEventListener('click', launchRun);
 document.getElementById('btn-deploy').addEventListener('click', launchRun);

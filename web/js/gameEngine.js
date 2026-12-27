@@ -64,17 +64,25 @@ export class GameEngine {
     this.fillLight.position.set(0, 4.5, 1.2);
     this.scene.add(this.fillLight);
 
+    // Whole-floor Red Emergency Alarm Light (pulses crimson during 10s Red Alert!)
+    this.alarmLight = new THREE.PointLight(0xff1e2e, 0, 56, 0.7);
+    this.alarmLight.position.set(0, 12, 0);
+    this.scene.add(this.alarmLight);
+
     this.phase = 'idle';
     this.floor = null;
     this.ninja = null;
     this.loadout = null;
+    this.baseLoadout = null;
     this.player = { x: 0, z: 0, yaw: 0, walkPhase: 0 };
     this.input = { dx: 0, dy: 0, held: false, wasHeld: false };
 
     this.vfx = [];
     this.shards = [];
     this.cashOrbs = [];
+    this.bullets = [];
     this.run = null;
+    this.floorStartSnapshot = null;
 
     this.lastTime = 0;
     this.resize();
@@ -100,12 +108,23 @@ export class GameEngine {
     return this.run && this.run.perks.includes(id);
   }
 
+  getReplayCost() {
+    const floorIdx = this.run?.floorIndex || 1;
+    const replays = this.run?.replayCount || 0;
+    return 100 + (floorIdx - 1) * 35 + replays * 25;
+  }
+
   startNewContract(loadout) {
+    this.baseLoadout = loadout;
     this.loadout = loadout;
     this.run = {
       seed: Math.floor(Math.random() * 99999) + 1,
       floorIndex: 1,
       totalFloors: 5,
+      hp: 100,
+      maxHp: 100,
+      armor: 0,
+      maxArmor: 50,
       cash: 0,
       xp: 0,
       combo: 1.0,
@@ -117,9 +136,10 @@ export class GameEngine {
       hacks: 0,
       coinsCollected: 0,
       ghostFloors: 0,
-      floorsCleared: 0
+      floorsCleared: 0,
+      replayCount: 0
     };
-    this.loadFloor(1);
+    this.loadFloor(1, false);
     this.phase = 'playing';
     this.pushHUD(true);
   }
@@ -128,20 +148,127 @@ export class GameEngine {
     if (!this.run) return;
     this.run.perks.push(perkId);
     if (perkId === 'comboMaster') this.run.comboMax = 9.0;
+    // Restore temporary floor-only skill & armor when moving to the next floor, and grant +25 HP breather
+    this.loadout = this.baseLoadout;
+    this.run.armor = 0;
+    this.run.hp = Math.min(this.run.maxHp, this.run.hp + 25);
     this.run.floorIndex += 1;
-    this.loadFloor(this.run.floorIndex);
+    this.loadFloor(this.run.floorIndex, false);
     this.phase = 'playing';
     const perkObj = PERKS.find(p => p.id === perkId);
     if (perkObj) this.cb.onBanner?.(`PERK: ${perkObj.title.toUpperCase()}`);
     this.pushHUD(true);
   }
 
-  loadFloor(index) {
+  // Tactical Low-HP Field Supply Actions
+  applyBandage() {
+    if (!this.run) return;
+    this.run.hp = Math.min(this.run.maxHp, this.run.hp + 55);
+    if (this.run.hp > this.run.maxHp * 0.45) this.lowHpPromptShown = false;
+    soundEngine.play('bandageHeal', 1.0);
+    this.spawnBurst(this.player.x, 0.9, this.player.z, 0x4cf5a6, 1.35, 0.45);
+    this.cb.onBanner?.('🩹 BANDAGE APPLIED! (+55 HP)');
+    this.pushHUD(true);
+  }
+
+  applyProtectiveGear() {
+    if (!this.run) return;
+    this.run.armor = this.run.maxArmor;
+    soundEngine.play('gearEquip', 1.0);
+    this.spawnBurst(this.player.x, 0.9, this.player.z, 0x4de0ff, 1.45, 0.45);
+    this.cb.onBanner?.('🛡️ KEVLAR GEAR EQUIPPED! (+50 ARMOR)');
+    this.pushHUD(true);
+  }
+
+  equipTempSkillForFloor(elementObj, elementStats) {
+    if (!this.run || !this.floor) return;
+    this.loadout = {
+      ...this.loadout,
+      element: elementObj,
+      elementStats,
+      elementLevel: elementStats.level
+    };
+    // Rebuild 3D ninja rig live so outfit immediately transforms to the new elemental skill!
+    const wasVisible = this.ninja ? this.ninja.root.visible : true;
+    if (this.ninja) this.floorContainer.remove(this.ninja.root);
+    this.ninja = makeNinjaRig(this.loadout);
+    this.ninja.root.position.set(this.player.x, 0, this.player.z);
+    this.ninja.root.rotation.y = this.player.yaw;
+    this.ninja.root.visible = wasVisible;
+    this.floorContainer.add(this.ninja.root);
+
+    const baseCD = elementStats?.cooldown || elementObj.cooldown;
+    this.skillCDTotal = baseCD * (this.hasPerk('quickCooldown') ? 0.75 : 1.0);
+    this.skillCDRem = 0;
+    soundEngine.play('gearEquip', 1.0);
+    this.spawnBurst(this.player.x, 0.9, this.player.z, elementObj.hex, 1.45, 0.45);
+    this.cb.onBanner?.(`⚡ ${elementObj.skillName.toUpperCase()} EQUIPPED FOR THIS FLOOR!`);
+    this.pushHUD(true);
+  }
+
+  resumeFromModal() {
+    if (!this.run || !this.floor) return;
+    this.input.dx = 0;
+    this.input.dy = 0;
+    this.input.held = false;
+    this.phase = 'playing';
+    this.pushHUD(true);
+  }
+
+  replayCurrentFloor(cashDeductedFromRun = 0) {
+    if (!this.run) return;
+    const snap = this.floorStartSnapshot;
+    if (snap) {
+      this.run.cash = Math.max(0, snap.cash - cashDeductedFromRun);
+      this.run.xp = snap.xp;
+      this.run.kos = snap.kos;
+      this.run.hacks = snap.hacks;
+      this.run.coinsCollected = snap.coinsCollected;
+      this.run.ghostFloors = snap.ghostFloors;
+      this.run.maxCombo = snap.maxCombo;
+    } else {
+      this.run.cash = Math.max(0, this.run.cash - cashDeductedFromRun);
+    }
+    this.run.hp = this.run.maxHp;
+    this.run.armor = 0;
+    this.run.combo = 1.0;
+    this.run.comboTimer = 0;
+    this.run.replayCount += 1;
+    this.loadFloor(this.run.floorIndex, true);
+    this.phase = 'playing';
+    soundEngine.play('gearEquip', 0.9);
+    this.cb.onBanner?.(`🔄 FLOOR ${this.run.floorIndex} REPLAY · PROGRESS KEPT!`);
+    this.pushHUD(true);
+  }
+
+  forfeitContract(source) {
+    if (!this.run) return;
+    this.phase = 'finished';
+    this.run.cash = 0;
+    this.run.xp = 0;
+    this.run.floorsCleared = 0;
+    this.cb.onRunFinished?.(false, `Eliminated by ${source} — contract forfeited ($0 earned)`, this.run, true);
+  }
+
+  loadFloor(index, isReplay = false) {
     this.floorContainer.clear();
     this.vfxContainer.clear();
     this.vfx = [];
     this.shards = [];
     this.cashOrbs = [];
+    this.bullets = [];
+
+    if (!isReplay && this.run) {
+      this.floorStartSnapshot = {
+        cash: this.run.cash,
+        xp: this.run.xp,
+        kos: this.run.kos,
+        hacks: this.run.hacks,
+        coinsCollected: this.run.coinsCollected,
+        ghostFloors: this.run.ghostFloors,
+        maxCombo: this.run.maxCombo
+      };
+    }
 
     this.floor = generateFloor(index, this.run.seed + index * 31);
     this.floorContainer.add(this.floor.root);
@@ -152,9 +279,14 @@ export class GameEngine {
     this.ninja.root.position.set(this.player.x, 0, this.player.z);
     this.floorContainer.add(this.ninja.root);
 
+    this.scene.background.setHex(0x1b2838);
+    this.scene.fog.color.setHex(0x1b2838);
+    this.ambientLight.color.setHex(0xdce6f2);
     this.ambientLight.intensity = 1.15;
+    this.hemiLight.color.setHex(0xf6faff);
     this.hemiLight.intensity = 1.05;
     this.sunLight.intensity = 1.85;
+    this.alarmLight.intensity = 0;
 
     this.cameraCtrl.configureForFloor(this.player, this.floor.width * 0.5, this.floor.depth * 0.5);
 
@@ -167,17 +299,27 @@ export class GameEngine {
     this.dashTarget = null;
     this.autoStrikeCD = 0;
     this.ventCD = 0;
+    this.lockerExitCD = 0;
     this.smokeCD = 0;
     this.smokePos = null;
     this.smokeRem = 0;
     this.invisRem = 0;
     this.blackoutRem = 0;
+    this.redAlertRem = 0;
+    this.alarmPulseTimer = 0;
+    this.laserHitCD = 0;
+    this.damageFlashRem = 0;
+    this.lowHpPromptShown = (this.run.hp <= this.run.maxHp * 0.40);
+    this.lastDamageSource = 'Guard';
     this.footstepTimer = 0;
     this.trailTimer = 0;
     this.hackTickTimer = 0;
     this.exitUnlocked = false;
     this.transitioning = false;
     this.input.wasHeld = false;
+
+    this.lockerState = { mode: 'none', spot: null, timer: 0, startX: 0, startZ: 0 };
+    this.ventAnim = { mode: 'none', fromVent: null, toVent: null, timer: 0 };
 
     const baseCD = this.loadout.elementStats?.cooldown || this.loadout.element.cooldown;
     this.skillCDTotal = baseCD * (this.hasPerk('quickCooldown') ? 0.75 : 1.0);
@@ -204,6 +346,8 @@ export class GameEngine {
     }
 
     for (const e of this.floor.enemies) {
+      e.fireCD = 0.25;
+      e.combatAlert = false;
       this.updateClippedVisionVisual(e, e.visionRange);
     }
 
@@ -249,6 +393,23 @@ export class GameEngine {
 
   triggerActiveSkill() {
     if (this.phase !== 'playing' || this.transitioning || this.skillCDRem > 0.01 || !this.floor) return;
+    if (this.ventAnim.mode !== 'none') return;
+    if (this.lockerState.mode === 'entering' || this.lockerState.mode === 'exiting') return;
+    if (this.lockerState.mode === 'inside') {
+      const spot = this.lockerState.spot;
+      if (spot) {
+        spot.occupied = false;
+        const out = this.pushOutOfWalls(spot.exitX, spot.exitZ, PLAYER_RADIUS);
+        this.player.x = out.x;
+        this.player.z = out.z;
+        this.ninja.root.position.set(out.x, 0, out.z);
+        this.ninja.root.visible = true;
+        this.ninja.root.scale.set(1, 1, 1);
+        this.spawnPoof(out.x, out.z, 0xc8f4ff);
+      }
+      this.lockerState = { mode: 'none', spot: null, timer: 0, startX: 0, startZ: 0 };
+      this.lockerExitCD = 0.65;
+    }
     const elem = this.loadout.element;
     const es = this.loadout.elementStats;
     this.skillCDTotal = (es?.cooldown || elem.cooldown) * (this.hasPerk('quickCooldown') ? 0.75 : 1.0);
@@ -437,6 +598,9 @@ export class GameEngine {
     this.floorTime += dt;
     if (this.autoStrikeCD > 0) this.autoStrikeCD = Math.max(0, this.autoStrikeCD - dt);
     if (this.ventCD > 0) this.ventCD = Math.max(0, this.ventCD - dt);
+    if (this.lockerExitCD > 0) this.lockerExitCD = Math.max(0, this.lockerExitCD - dt);
+    if (this.laserHitCD > 0) this.laserHitCD = Math.max(0, this.laserHitCD - dt);
+    if (this.damageFlashRem > 0) this.damageFlashRem = Math.max(0, this.damageFlashRem - dt);
     if (this.smokeCD > 0) this.smokeCD = Math.max(0, this.smokeCD - dt);
     if (this.skillCDRem > 0) this.skillCDRem = Math.max(0, this.skillCDRem - dt);
 
@@ -461,30 +625,142 @@ export class GameEngine {
       if (this.run.comboTimer <= 0.01) this.run.combo = 1.0;
     }
 
+    this.updateRedAlert(dt);
+
     const moving = this.updatePlayer(dt);
     this.cameraCtrl.update(dt, this.player, moving);
     this.fillLight.position.set(this.player.x, 4.5, this.player.z + 1.2);
 
-    if (!this.isDashing && this.autoStrikeCD <= 0) this.checkAutoStrike();
-    this.updateHidingSpots();
-    this.updateCoins(dt);
-    this.updateBreakables();
+    const canInteract = !this.isDashing && this.lockerState.mode === 'none' && this.ventAnim.mode === 'none';
+    if (canInteract && this.autoStrikeCD <= 0) this.checkAutoStrike();
+    this.updateHidingSpots(dt);
+    if (canInteract) {
+      this.updateCoins(dt);
+      this.updateBreakables();
+      this.updateFuseBoxes(dt);
+      this.updateTerminals(dt);
+      this.updateCashOrbs(dt);
+      this.updateExit(dt);
+    } else {
+      this.updateExit(dt);
+    }
     this.updateCorpses(dt);
-    this.updateLasers();
-    this.updateFuseBoxes(dt);
-    this.updateVents();
-    this.updateTerminals(dt);
-    this.updateCashOrbs(dt);
-    this.updateExit(dt);
+    this.updateLasers(dt);
+    this.updateVents(dt);
     this.updateEnemies(dt);
+    this.updateBullets(dt);
     this.updateVFX(dt);
     this.updateShards(dt);
     this.pushHUD(false);
   }
 
+  spawnPoof(x, z, color = 0xdff6ff) {
+    // Crisp multi-puff ninja smoke poof for locker & vent enter/exit!
+    this.spawnBurst(x, 0.72, z, color, 1.05, 0.34);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + Math.random() * 0.4;
+      this.spawnBurst(x + Math.cos(a) * 0.34, 0.45 + Math.random() * 0.45, z + Math.sin(a) * 0.34, color, 0.58, 0.30);
+    }
+  }
+
+  enterLocker(spot) {
+    this.lockerState = {
+      mode: 'entering',
+      spot,
+      timer: 0,
+      startX: this.player.x,
+      startZ: this.player.z
+    };
+    spot.occupied = true;
+    this.floorState.isHiding = true;
+    this.floorState.inHideLocker = true;
+    soundEngine.play('poof', 0.85);
+    this.spawnPoof(this.player.x, this.player.z, 0xc8f4ff);
+  }
+
+  exitLocker() {
+    const spot = this.lockerState.spot;
+    if (!spot) {
+      this.lockerState.mode = 'none';
+      return;
+    }
+    spot.occupied = false;
+    this.lockerState = {
+      mode: 'exiting',
+      spot,
+      timer: 0,
+      startX: spot.insideX,
+      startZ: spot.insideZ
+    };
+    this.ninja.root.visible = true;
+    this.ninja.root.position.set(spot.insideX, 0, spot.insideZ);
+    this.ninja.root.scale.setScalar(0.22);
+    this.floorState.inHideLocker = false;
+    soundEngine.play('lockerOpen', 0.92);
+    soundEngine.play('poof', 0.82);
+    this.spawnPoof(spot.exitX, spot.exitZ, 0xc8f4ff);
+  }
+
   updatePlayer(dt) {
     if (this.ninja.orbitGroup) {
       this.ninja.orbitGroup.rotation.y += dt * 2.6;
+    }
+
+    // Vent enter/exit poof animation handles player transform while active
+    if (this.ventAnim.mode !== 'none') {
+      return false;
+    }
+
+    // Locker enter / completely-inside / exit poof animation
+    if (this.lockerState.mode !== 'none') {
+      const ls = this.lockerState;
+      const spot = ls.spot;
+      if (ls.mode === 'entering') {
+        ls.timer += dt;
+        const t = Math.min(1, ls.timer / 0.22);
+        const e = 1 - Math.pow(1 - t, 2);
+        this.player.x = ls.startX + (spot.insideX - ls.startX) * e;
+        this.player.z = ls.startZ + (spot.insideZ - ls.startZ) * e;
+        this.ninja.root.position.set(this.player.x, 0, this.player.z);
+        const sc = Math.max(0.08, 1 - e * 0.92);
+        this.ninja.root.scale.setScalar(sc);
+        if (t >= 1) {
+          ls.mode = 'inside';
+          ls.timer = 0;
+          this.ninja.root.visible = false; // Completely inside locker — ZERO poking out!
+          this.ninja.root.scale.set(1, 1, 1);
+          soundEngine.play('lockerClose', 0.95);
+        }
+        return false;
+      }
+      if (ls.mode === 'inside') {
+        this.floorState.isHiding = true;
+        this.floorState.inHideLocker = true;
+        this.player.x = spot.insideX;
+        this.player.z = spot.insideZ;
+        const dir = this.cameraCtrl.worldMoveDir(this.input.dx, this.input.dy);
+        if (this.input.held && dir.mag > 0.14) {
+          this.exitLocker();
+        }
+        return false;
+      }
+      if (ls.mode === 'exiting') {
+        ls.timer += dt;
+        const t = Math.min(1, ls.timer / 0.20);
+        const e = 1 - Math.pow(1 - t, 3);
+        const target = this.pushOutOfWalls(spot.exitX, spot.exitZ, PLAYER_RADIUS);
+        this.player.x = ls.startX + (target.x - ls.startX) * e;
+        this.player.z = ls.startZ + (target.z - ls.startZ) * e;
+        this.ninja.root.position.set(this.player.x, 0, this.player.z);
+        const sc = 0.22 + 0.78 * e + Math.sin(t * Math.PI) * 0.10;
+        this.ninja.root.scale.setScalar(sc);
+        if (t >= 1) {
+          this.ninja.root.scale.set(1, 1, 1);
+          this.lockerState = { mode: 'none', spot: null, timer: 0, startX: 0, startZ: 0 };
+          this.lockerExitCD = 0.65;
+        }
+        return true;
+      }
     }
 
     if (this.isDashing) {
@@ -578,7 +854,7 @@ export class GameEngine {
     }
 
     // Reactive Ninja Eye Expressions matching protagonist sheet (Focus / Stealth / Alert)
-    if (this.isDashing || this.floorState.suspicion > 0.22) {
+    if (this.isDashing || this.floorState.suspicion > 0.22 || this.redAlertRem > 0.01) {
       setNinjaExpression(this.ninja, 'alert');
     } else if (this.floorState.inHideLocker || this.isStealthed || this.floorState.isHiding) {
       setNinjaExpression(this.ninja, 'stealth');
@@ -593,16 +869,37 @@ export class GameEngine {
 
   // MARK: - Stealth Security Lockers, Collectible Coins, Breakable Glass Props & Persistent Corpses
 
-  updateHidingSpots() {
-    let inside = false;
+  updateHidingSpots(dt) {
+    let nearLocker = null;
     for (const spot of this.floor.hidingSpots) {
+      // Smoothly swing hinged steel locker door shut (0) when occupied, or open (-1.12) when empty!
+      const targetAngle = spot.occupied ? 0.0 : -1.12;
+      spot.doorAngle += (targetAngle - spot.doorAngle) * Math.min(1, dt * 14);
+      if (spot.doorPivot) spot.doorPivot.rotation.y = spot.doorAngle;
+
+      if (spot.statusLed) {
+        spot.statusLed.material.color.setHex(spot.occupied ? 0x4cf5a6 : 0x00f0ff);
+      }
+
       const d = Math.hypot(this.player.x - spot.x, this.player.z - spot.z);
-      const active = d <= spot.radius;
-      if (active) inside = true;
-      spot.ring.material.opacity = (active && this.floorState.isHiding) ? 0.92 : 0.38;
-      spot.label.visible = !active;
+      const inRange = d <= spot.radius;
+      if (inRange) nearLocker = spot;
+      spot.ring.material.opacity = spot.occupied ? 0.85 : (inRange ? 0.72 : 0.34);
+      spot.label.visible = !spot.occupied && !inRange;
     }
-    this.floorState.inHideLocker = inside && this.floorState.isHiding;
+
+    if (
+      this.lockerState.mode === 'none' &&
+      this.ventAnim.mode === 'none' &&
+      !this.isDashing &&
+      this.lockerExitCD <= 0 &&
+      nearLocker &&
+      this.floorState.isHiding
+    ) {
+      this.enterLocker(nearLocker);
+    }
+
+    this.floorState.inHideLocker = (this.lockerState.mode === 'entering' || this.lockerState.mode === 'inside');
   }
 
   updateCoins(dt) {
@@ -1188,16 +1485,48 @@ export class GameEngine {
       }
 
       const chillMul = e.chillRemaining > 0.01 ? 0.6 : 1.0;
-      const alertSpeedMul = e.highAlertTimer > 0 ? 1.48 : 1.0;
+      const alertSpeedMul = (e.highAlertTimer > 0 || this.redAlertRem > 0.01) ? 1.52 : 1.0;
       const effSpeed = e.speed * chillMul * alertSpeedMul;
 
-      // Priority 1: High-Alert Off-Patrol Search (after spotting a corpse or hearing a shattered vase!)
-      if (e.searchQueue.length > 0 && e.archetype !== 'laserSniper') {
+      const effRange = e.visionRange * (blackout ? 0.45 : 1.0) * ((e.highAlertTimer > 0 || this.redAlertRem > 0.01) ? 1.18 : 1.0);
+      const seesNow = this.checkPlayerInVision(e, effRange);
+      const alertSpotted = (this.redAlertRem > 0.01 && !this.isStealthed && !this.floorState.inHideLocker && this.ventAnim.mode === 'none' && dToPlayer <= effRange * 1.08 && this.hasLOS(e.x, e.z, this.player.x, this.player.z));
+      const inCombatSight = (e.suspicion >= 1.0 && seesNow) || alertSpotted;
+
+      if (e.fireCD > 0) e.fireCD = Math.max(0, e.fireCD - dt * chillMul);
+
+      // Priority 0: Actively aiming & SHOOTING at spotted player!
+      if (inCombatSight) {
+        const ty = Math.atan2(-(this.player.x - e.x), -(this.player.z - e.z));
+        e.yaw = this.lerpAngle(e.yaw, ty, Math.min(1, dt * 13));
+        e.combatAlert = true;
+        e.suspicion = 1.0;
+        setAlertBadgeState(e.rig.alertBadge, 'alert');
+        // Refresh 10s Red Alert whenever an enemy actively has eyes on you
+        if (this.redAlertRem <= 0.01) {
+          this.triggerRedAlert(ENEMY_STATS[e.archetype]?.name || 'Guard', this.player.x, this.player.z);
+        } else {
+          this.redAlertRem = Math.max(this.redAlertRem, 10.0);
+        }
+        // Slowly close distance if far, otherwise hold aim & fire!
+        if (e.archetype !== 'laserSniper' && dToPlayer > 5.2) {
+          this.moveEnemyToward(e, this.player.x, this.player.z, effSpeed * 0.72, dt);
+        }
+        if (e.fireCD <= 0) {
+          this.fireEnemyBullet(e);
+        }
+      } else if (e.searchQueue.length > 0 && e.archetype !== 'laserSniper') {
+        // Priority 1: High-Alert / Red-Alert Off-Patrol Search (random floor spots!)
         const tgt = e.searchQueue[0];
-        const arrivedOrBlocked = this.moveEnemyToward(e, tgt.x, tgt.z, Math.max(2.6, effSpeed), dt);
+        const arrivedOrBlocked = this.moveEnemyToward(e, tgt.x, tgt.z, Math.max(2.7, effSpeed), dt);
         if (arrivedOrBlocked) {
           e.searchQueue.shift();
+          if (e.searchQueue.length === 0 && this.redAlertRem > 0.5) {
+            e.searchQueue = this.buildRandomFloorWaypoints(3);
+          }
         }
+      } else if (this.redAlertRem > 0.5 && e.archetype !== 'laserSniper') {
+        e.searchQueue = this.buildRandomFloorWaypoints(3);
       } else if (e.investigateTarget && e.investigateTimer > 0) {
         e.investigateTimer -= dt;
         const ty = Math.atan2(-(e.investigateTarget.x - e.x), -(e.investigateTarget.z - e.z));
@@ -1207,7 +1536,7 @@ export class GameEngine {
           setAlertBadgeState(e.rig.alertBadge, e.highAlertTimer > 0 ? 'searching' : 'none');
         }
       } else if (e.archetype === 'laserSniper') {
-        e.sweepPhase += dt * e.sweepSpeed * chillMul * (e.highAlertTimer > 0 ? 1.35 : 1.0);
+        e.sweepPhase += dt * e.sweepSpeed * chillMul * ((e.highAlertTimer > 0 || this.redAlertRem > 0.01) ? 1.45 : 1.0);
         e.yaw = e.sweepBaseYaw + Math.sin(e.sweepPhase) * e.sweepAngle;
       } else if (e.waypoints.length >= 2) {
         const [wx, wz] = e.waypoints[e.wpIndex];
@@ -1229,16 +1558,18 @@ export class GameEngine {
           const rad = (e.archetype === 'bossWarden' ? 6.2 : 5.0) * (blackout ? 0.55 : 1.0);
           this.spawnRipple(e.x, e.z, rad, 0xffe066);
           soundEngine.play('sonarPing', 0.48);
-          const lockerHidden = this.floorState.inHideLocker && dToPlayer > 2.2;
-          if (!this.isStealthed && !lockerHidden && dToPlayer <= rad && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
-            e.suspicion = Math.min(1, e.suspicion + 0.62);
+          const concealed = this.isStealthed || this.floorState.inHideLocker || this.ventAnim.mode !== 'none';
+          if (!concealed && dToPlayer <= rad && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
+            e.suspicion = Math.min(1, e.suspicion + 0.68);
             setAlertBadgeState(e.rig.alertBadge, 'alert');
-            soundEngine.play('suspicionPing');
+            soundEngine.play('suspicionPing', 0.85);
+            if (e.suspicion >= 1.0) {
+              this.triggerRedAlert(ENEMY_STATS[e.archetype]?.name || 'Drone', this.player.x, this.player.z);
+            }
           }
         }
       }
 
-      const effRange = e.visionRange * (blackout ? 0.45 : 1.0) * (e.highAlertTimer > 0 ? 1.15 : 1.0);
       this.updateClippedVisionVisual(e, effRange);
 
       // CORPSE DISCOVERY CHECK: Did this guard spot a fallen comrade?!
@@ -1257,10 +1588,9 @@ export class GameEngine {
         }
       }
 
-      // PLAYER DETECTION CHECK
-      const sees = this.checkPlayerInVision(e, effRange);
-      if (sees) {
-        const rate = e.archetype === 'laserSniper' ? 2.4 : (this.floorState.isHiding ? 1.45 : 2.1);
+      // PLAYER DETECTION CHECK (fills suspicion -> triggers 10s Red Alert & Shooting, NOT instant death!)
+      if (seesNow && !inCombatSight) {
+        const rate = e.archetype === 'laserSniper' ? 2.6 : (this.floorState.isHiding ? 1.55 : 2.3);
         const prev = e.suspicion;
         e.suspicion = Math.min(1, e.suspicion + rate * dt);
         if (prev < 0.2 && e.suspicion >= 0.2) {
@@ -1270,14 +1600,14 @@ export class GameEngine {
         if (e.suspicion > 0.55) setAlertBadgeState(e.rig.alertBadge, 'alert');
         this.updateConeColor(e);
         if (e.suspicion >= 1.0) {
-          this.triggerCaught(ENEMY_STATS[e.archetype]?.name || 'Guard');
-          return;
+          this.triggerRedAlert(ENEMY_STATS[e.archetype]?.name || 'Guard', this.player.x, this.player.z);
+          e.fireCD = Math.min(e.fireCD, 0.14);
         }
-      } else if (e.suspicion > 0) {
+      } else if (!inCombatSight && e.suspicion > 0) {
         e.suspicion = Math.max(0, e.suspicion - 1.1 * dt);
         this.updateConeColor(e);
         if (e.suspicion <= 0.01 && !e.investigateTarget) {
-          setAlertBadgeState(e.rig.alertBadge, e.highAlertTimer > 0 ? 'searching' : 'none');
+          setAlertBadgeState(e.rig.alertBadge, (e.highAlertTimer > 0 || this.redAlertRem > 0.01) ? 'searching' : 'none');
         }
       } else {
         this.updateConeColor(e);
@@ -1285,7 +1615,254 @@ export class GameEngine {
       maxSusp = Math.max(maxSusp, e.suspicion);
     }
     this.floorState.suspicion = maxSusp;
-    this.floorState.highAlertActive = anyHighAlert;
+    this.floorState.highAlertActive = anyHighAlert || this.redAlertRem > 0.01;
+  }
+
+  // MARK: - 10-Second Floor-Wide Red Alarm, Enemy Shooting & Health/Armor System
+
+  buildRandomFloorWaypoints(count = 4, firstX = null, firstZ = null) {
+    const pts = [];
+    if (firstX !== null && firstZ !== null) {
+      pts.push(this.pushOutOfWalls(firstX, firstZ, 0.55));
+    }
+    const halfW = this.floor.width * 0.5 - 1.25;
+    const halfD = this.floor.depth * 0.5 - 1.45;
+    let tries = 0;
+    while (pts.length < count && tries < 40) {
+      tries += 1;
+      const rx = (Math.random() * 2 - 1) * halfW;
+      const rz = (Math.random() * 2 - 1) * halfD;
+      if (!this.isWallBlocked(rx, rz, 0.58)) {
+        pts.push({ x: rx, z: rz });
+      }
+    }
+    return pts;
+  }
+
+  triggerRedAlert(sourceName, spottedX, spottedZ) {
+    const wasActive = this.redAlertRem > 0.01;
+    this.redAlertRem = 10.0;
+    if (!wasActive) {
+      this.floorState.alerts += 1;
+      this.alarmPulseTimer = 1.4;
+      soundEngine.play('alertAlarm', 1.0);
+      this.cameraCtrl.triggerShake(0.28);
+      this.cb.onBanner?.(`🚨 RED ALERT! ${sourceName.toUpperCase()} SPOTTED YOU!`, 2400);
+    }
+
+    // Put ALL alive guards on the floor into faster random-roam Red Alert!
+    for (const e of this.floor.enemies) {
+      if (!e.alive || e.stunRemaining > 0.01) continue;
+      e.highAlertTimer = Math.max(e.highAlertTimer, 10.0);
+      if (e.archetype !== 'laserSniper') {
+        e.searchQueue = this.buildRandomFloorWaypoints(4, spottedX, spottedZ);
+        e.investigateTarget = null;
+        e.investigateTimer = 0;
+      }
+      if (e.suspicion < 0.8) setAlertBadgeState(e.rig.alertBadge, 'searching');
+    }
+  }
+
+  updateRedAlert(dt) {
+    if (this.redAlertRem <= 0.01) return;
+    this.redAlertRem = Math.max(0, this.redAlertRem - dt);
+
+    // Whole-floor blinking crimson emergency lighting!
+    const blink = 0.5 + 0.5 * Math.sin(this.floorTime * 11.5);
+    const blackout = this.blackoutRem > 0.01;
+
+    this.ambientLight.color.setRGB(
+      0.86 + blink * 0.14,
+      0.42 - blink * 0.24,
+      0.46 - blink * 0.28
+    );
+    this.hemiLight.color.setRGB(
+      0.96,
+      0.45 - blink * 0.25,
+      0.48 - blink * 0.28
+    );
+    this.alarmLight.intensity = (blackout ? 1.8 : 1.4) + blink * 3.6;
+    this.scene.background.setRGB(
+      0.16 + blink * 0.16,
+      0.08,
+      0.12
+    );
+    this.scene.fog.color.copy(this.scene.background);
+
+    this.alarmPulseTimer -= dt;
+    if (this.alarmPulseTimer <= 0 && this.redAlertRem > 0.4) {
+      this.alarmPulseTimer = 1.65;
+      soundEngine.play('alarmPulse', 0.62);
+    }
+
+    // After ~10s, Red Alert expires and everything returns cleanly to normal!
+    if (this.redAlertRem <= 0.01) {
+      this.redAlertRem = 0;
+      this.scene.background.setHex(0x1b2838);
+      this.scene.fog.color.setHex(0x1b2838);
+      this.ambientLight.color.setHex(0xdce6f2);
+      this.hemiLight.color.setHex(0xf6faff);
+      this.alarmLight.intensity = 0;
+      if (!blackout) {
+        this.ambientLight.intensity = 1.15;
+        this.hemiLight.intensity = 1.05;
+        this.sunLight.intensity = 1.85;
+      }
+      for (const e of this.floor.enemies) {
+        if (!e.alive) continue;
+        e.highAlertTimer = 0;
+        e.suspicion = 0;
+        e.combatAlert = false;
+        e.searchQueue = [];
+        e.investigateTarget = null;
+        if (e.stunRemaining <= 0.01) setAlertBadgeState(e.rig.alertBadge, 'none');
+      }
+      this.cb.onBanner?.('✅ ALERT CLEARED · GUARDS BACK TO NORMAL');
+    }
+  }
+
+  fireEnemyBullet(e) {
+    const cfgMap = {
+      patrolGuard: { cd: 0.78, dmg: 18, spd: 14.5, color: 0xff6b38 },
+      shieldGuard: { cd: 0.88, dmg: 22, spd: 14.0, color: 0xff922b },
+      laserSniper: { cd: 1.05, dmg: 30, spd: 20.0, color: 0xff2e4c },
+      detectorDrone: { cd: 0.72, dmg: 14, spd: 15.0, color: 0xffe066 },
+      bossWarden: { cd: 0.65, dmg: 24, spd: 16.0, color: 0xff3b5c }
+    };
+    const cfg = cfgMap[e.archetype] || cfgMap.patrolGuard;
+    e.fireCD = cfg.cd;
+
+    const dx = this.player.x - e.x;
+    const dz = this.player.z - e.z;
+    const dist = Math.max(0.01, Math.hypot(dx, dz));
+    // Slight realistic spread so moving/weaving feels awesome
+    const spread = (Math.random() - 0.5) * 0.08;
+    const angle = Math.atan2(dx, dz) + spread;
+    const vx = Math.sin(angle) * cfg.spd;
+    const vz = Math.cos(angle) * cfg.spd;
+
+    const startX = e.x + Math.sin(angle) * 0.62;
+    const startZ = e.z + Math.cos(angle) * 0.62;
+    const startY = (e.y || 0) + (e.archetype === 'detectorDrone' ? 1.55 : 1.05);
+
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.065, 0.065, 0.58, 8),
+      glowingMaterial(cfg.color, 0.98)
+    );
+    mesh.position.set(startX, startY, startZ);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(vx, 0, vz).normalize());
+    this.vfxContainer.add(mesh);
+
+    // Muzzle flash burst
+    this.spawnBurst(startX, startY, startZ, cfg.color, 0.48, 0.14);
+    soundEngine.play(e.archetype === 'laserSniper' ? 'laserShot' : 'gunshot', 0.92);
+
+    this.bullets.push({
+      mesh,
+      x: startX,
+      y: startY,
+      z: startZ,
+      vx,
+      vz,
+      damage: cfg.dmg,
+      color: cfg.color,
+      source: ENEMY_STATS[e.archetype]?.name || 'Guard',
+      age: 0,
+      alive: true
+    });
+  }
+
+  updateBullets(dt) {
+    const halfW = this.floor.width * 0.5;
+    const halfD = this.floor.depth * 0.5;
+    for (const b of this.bullets) {
+      if (!b.alive) continue;
+      b.age += dt;
+      b.x += b.vx * dt;
+      b.z += b.vz * dt;
+      b.mesh.position.set(b.x, b.y, b.z);
+
+      // Out of bounds or expired
+      if (b.age > 2.2 || Math.abs(b.x) > halfW || Math.abs(b.z) > halfD) {
+        b.alive = false;
+        this.vfxContainer.remove(b.mesh);
+        continue;
+      }
+
+      // Blocked by solid walls, desks, server racks, or glass partitions!
+      if (this.isWallBlocked(b.x, b.z, 0.14)) {
+        b.alive = false;
+        this.vfxContainer.remove(b.mesh);
+        this.spawnBurst(b.x, b.y, b.z, b.color, 0.42, 0.18);
+        continue;
+      }
+
+      // Player hit check (completely safe while inside a closed locker, in vent transit, or dashing!)
+      const vulnerable = !this.isDashing && this.lockerState.mode !== 'inside' && this.ventAnim.mode === 'none';
+      if (vulnerable && Math.hypot(b.x - this.player.x, b.z - this.player.z) < 0.58) {
+        b.alive = false;
+        this.vfxContainer.remove(b.mesh);
+        this.applyPlayerDamage(b.damage, b.source);
+        if (this.phase !== 'playing') return;
+      }
+    }
+    this.bullets = this.bullets.filter(b => b.alive);
+  }
+
+  applyPlayerDamage(amount, source) {
+    if (this.transitioning || this.phase !== 'playing' || !this.run) return;
+    this.lastDamageSource = source;
+
+    let remaining = amount;
+    if (this.run.armor > 0) {
+      // Kevlar Protective Gear absorbs hits first with 25% damage mitigation!
+      const effectiveCost = Math.ceil(remaining * 0.78);
+      const absorbed = Math.min(this.run.armor, effectiveCost);
+      this.run.armor -= absorbed;
+      remaining = Math.max(0, remaining - Math.ceil(absorbed / 0.78));
+    }
+
+    if (remaining > 0) {
+      this.run.hp = Math.max(0, this.run.hp - remaining);
+    }
+
+    this.damageFlashRem = 0.28;
+    soundEngine.play('playerHit', 1.0);
+    this.cameraCtrl.triggerShake(0.28);
+    this.spawnBurst(this.player.x, 0.9, this.player.z, remaining > 0 ? 0xff3b47 : 0x4de0ff, 0.85, 0.26);
+    this.pushHUD(true);
+
+    // Health reached 0 -> Pause & offer paid Floor Replay vs Contract Forfeit!
+    if (this.run.hp <= 0) {
+      this.phase = 'downed';
+      // Clear mid-air bullets cleanly
+      for (const b of this.bullets) this.vfxContainer.remove(b.mesh);
+      this.bullets = [];
+      soundEngine.play('busted', 0.95);
+      this.cb.onPlayerDowned?.({
+        source,
+        floorIndex: this.run.floorIndex,
+        replayCost: this.getReplayCost(),
+        runCash: this.run.cash
+      });
+      return;
+    }
+
+    // Low HP (<= 40%) -> Automatically offer Tactical Field Supply Modal (Bandage / Protective Gear / Floor Skill)!
+    if (this.run.hp <= this.run.maxHp * 0.40 && !this.lowHpPromptShown) {
+      this.lowHpPromptShown = true;
+      this.phase = 'lowHpShop';
+      this.input.dx = 0;
+      this.input.dy = 0;
+      this.input.held = false;
+      this.cb.onLowHpOffer?.({
+        hp: this.run.hp,
+        maxHp: this.run.maxHp,
+        armor: this.run.armor,
+        maxArmor: this.run.maxArmor,
+        currentElementId: this.loadout.element.id
+      });
+    }
   }
 
   checkPointInVision(e, px, pz, range) {
@@ -1301,19 +1878,19 @@ export class GameEngine {
 
   checkPlayerInVision(e, range) {
     if (this.isStealthed || this.isDashing) return false;
-    const d = Math.hypot(this.player.x - e.x, this.player.z - e.z);
-    // Crouched inside a Security Locker conceals you unless a guard inspects right in front of the door!
-    if (this.floorState.inHideLocker && d > 2.0) return false;
+    // Completely concealed inside closed Security Locker or during Air Vent transit!
+    if (this.lockerState.mode === 'entering' || this.lockerState.mode === 'inside') return false;
+    if (this.ventAnim.mode !== 'none') return false;
     return this.checkPointInVision(e, this.player.x, this.player.z, range);
   }
 
   updateConeColor(e) {
     if (!e.visionMat) return;
     if (e.archetype === 'laserSniper') {
-      e.visionMat.color.setHex(e.suspicion > 0.35 ? 0xffebeb : 0xff2e3d);
+      e.visionMat.color.setHex(e.suspicion > 0.35 || this.redAlertRem > 0.01 ? 0xffebeb : 0xff2e3d);
       return;
     }
-    if (e.suspicion > 0.65) e.visionMat.color.setHex(0xff3b45);
+    if (e.suspicion > 0.65 || this.redAlertRem > 0.01) e.visionMat.color.setHex(0xff3b45);
     else if (e.suspicion > 0.15 || e.highAlertTimer > 0.01) e.visionMat.color.setHex(0xff9b2e);
     else e.visionMat.color.setHex(e.archetype === 'bossWarden' ? 0xff6b47 : 0xffe566);
   }
@@ -1325,9 +1902,11 @@ export class GameEngine {
       const pos = ((this.floorTime + g.phase) % g.cycle) / g.cycle;
       g.active = pos < g.activeFraction;
       g.beamGroup.visible = g.active;
-      if (g.active && !this.isDashing && this.invisRem <= 0.01) {
+      if (g.active && !this.isDashing && this.invisRem <= 0.01 && this.ventAnim.mode === 'none' && this.lockerState.mode === 'none' && this.laserHitCD <= 0) {
         if (this.distPointSeg(this.player.x, this.player.z, g.ax, g.az, g.bx, g.bz) < 0.44) {
-          this.triggerCaught('Laser Security Grid');
+          this.laserHitCD = 0.95;
+          this.triggerRedAlert('Laser Security Grid', this.player.x, this.player.z);
+          this.applyPlayerDamage(32, 'Laser Security Grid');
           return;
         }
       }
@@ -1384,24 +1963,63 @@ export class GameEngine {
     this.cb.onBanner?.(`⚡ BLACKOUT! LIGHTS OUT (${Math.round(dur)}s)`);
   }
 
-  updateVents() {
+  updateVents(dt) {
     for (const v of this.floor.airVents) {
       const s = 1 + Math.sin(this.floorTime * 3.5) * 0.07;
       v.glow.scale.set(s, s, 1);
     }
-    if (this.ventCD > 0 || this.isDashing) return;
+
+    // Active Air Vent shrink-in / poof-out animation!
+    if (this.ventAnim.mode !== 'none') {
+      const va = this.ventAnim;
+      va.timer += dt;
+      if (va.mode === 'entering') {
+        const t = Math.min(1, va.timer / 0.24);
+        const e = 1 - Math.pow(1 - t, 2);
+        this.player.x += (va.fromVent.x - this.player.x) * Math.min(1, dt * 16);
+        this.player.z += (va.fromVent.z - this.player.z) * Math.min(1, dt * 16);
+        this.ninja.root.position.set(this.player.x, -0.32 * e, this.player.z);
+        this.ninja.root.rotation.y += dt * 10;
+        this.ninja.root.scale.setScalar(Math.max(0.08, 1 - e * 0.92));
+        if (t >= 1) {
+          const safe = this.pushOutOfWalls(va.toVent.x, va.toVent.z, PLAYER_RADIUS);
+          this.player.x = safe.x;
+          this.player.z = safe.z;
+          this.ninja.root.position.set(safe.x, -0.30, safe.z);
+          this.ninja.root.scale.setScalar(0.12);
+          va.mode = 'exiting';
+          va.timer = 0;
+          soundEngine.play('poof', 0.88);
+          this.spawnPoof(safe.x, safe.z, 0x62ecff);
+        }
+        return;
+      }
+      if (va.mode === 'exiting') {
+        const t = Math.min(1, va.timer / 0.22);
+        const e = 1 - Math.pow(1 - t, 3);
+        const overshoot = Math.sin(t * Math.PI) * 0.14;
+        this.ninja.root.position.set(this.player.x, -0.30 * (1 - e), this.player.z);
+        this.ninja.root.scale.setScalar(0.12 + 0.88 * e + overshoot);
+        if (t >= 1) {
+          this.ninja.root.position.set(this.player.x, 0, this.player.z);
+          this.ninja.root.scale.set(1, 1, 1);
+          this.ventAnim = { mode: 'none', fromVent: null, toVent: null, timer: 0 };
+          this.ventCD = 2.0;
+        }
+        return;
+      }
+    }
+
+    if (this.ventCD > 0 || this.isDashing || this.lockerState.mode !== 'none') return;
     for (const v of this.floor.airVents) {
       if (Math.hypot(this.player.x - v.x, this.player.z - v.z) <= 0.92) {
         const dest = this.floor.airVents.find(o => o.id === v.linkedId);
         if (!dest) continue;
-        this.ventCD = 2.4;
-        soundEngine.play('ventWarp');
-        this.spawnBurst(this.player.x, 0.6, this.player.z, 0x47e0ff, 0.9, 0.35);
-        const safe = this.pushOutOfWalls(dest.x, dest.z, PLAYER_RADIUS);
-        this.player.x = safe.x; this.player.z = safe.z;
-        this.ninja.root.position.set(safe.x, 0, safe.z);
-        this.spawnBurst(safe.x, 0.6, safe.z, 0x47e0ff, 1.1, 0.4);
-        this.cb.onBanner?.('VENT WARP');
+        this.ventAnim = { mode: 'entering', fromVent: v, toVent: dest, timer: 0 };
+        soundEngine.play('ventWarp', 0.95);
+        soundEngine.play('poof', 0.82);
+        this.spawnPoof(v.x, v.z, 0x62ecff);
+        this.cb.onBanner?.('💨 VENT WARP');
         return;
       }
     }
@@ -1740,6 +2358,10 @@ export class GameEngine {
     this.cb.onHUD?.({
       floorHeader: `FLOOR ${this.run.floorIndex}/${this.run.totalFloors} - ${this.floor.zone.name}`,
       cash: this.run.cash,
+      hp: this.run.hp,
+      maxHp: this.run.maxHp,
+      armor: this.run.armor,
+      maxArmor: this.run.maxArmor,
       combo: this.run.combo,
       comboRatio: this.run.comboTimer / Math.max(0.1, this.run.comboMax),
       objectiveText: this.objectiveText,
@@ -1751,10 +2373,14 @@ export class GameEngine {
       element: this.loadout.element,
       elementLevel: this.loadout.elementLevel || 1,
       suspicion: this.floorState.suspicion,
+      redAlertRem: this.redAlertRem,
+      damageFlashRem: this.damageFlashRem,
       isHacking: this.floorState.isHacking,
       hackProgress: this.floorState.hackProgress,
       inHideLocker: this.floorState.inHideLocker,
+      lockerInside: this.lockerState.mode === 'inside',
       highAlertActive: this.floorState.highAlertActive,
+      lowHpAvailable: this.run.hp > 0 && this.run.hp <= this.run.maxHp * 0.45,
       bossHp: this.floorState.bossHp,
       bossMaxHp: this.floorState.bossMaxHp,
       blackoutRem: this.blackoutRem,

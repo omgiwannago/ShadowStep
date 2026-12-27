@@ -218,6 +218,51 @@ export class SoundEngine {
         this.tone(now, 260, 70, 0.48, 'sawtooth', 0.44 * v);
         break;
 
+      case 'gunshot':
+        this.noiseBurst(now, 0.11, 2200, 320, 0.52 * v, 0.9);
+        this.tone(now, 320, 72, 0.09, 'sawtooth', 0.42 * v);
+        break;
+
+      case 'laserShot':
+        this.tone(now, 1900, 320, 0.16, 'sawtooth', 0.40 * v);
+        this.noiseBurst(now, 0.08, 4200, 1200, 0.28 * v, 1.4);
+        break;
+
+      case 'playerHit':
+        this.tone(now, 190, 52, 0.16, 'triangle', 0.54 * v);
+        this.noiseBurst(now, 0.10, 900, 220, 0.42 * v, 1.0);
+        this.vibrate(40);
+        break;
+
+      case 'lockerClose':
+        this.noiseBurst(now, 0.08, 1800, 420, 0.34 * v, 1.5);
+        this.tone(now + 0.04, 340, 130, 0.09, 'square', 0.28 * v);
+        break;
+
+      case 'lockerOpen':
+        this.tone(now, 260, 480, 0.07, 'triangle', 0.24 * v);
+        this.noiseBurst(now + 0.03, 0.10, 1600, 520, 0.26 * v, 1.2);
+        break;
+
+      case 'poof':
+        this.noiseBurst(now, 0.16, 1500, 340, 0.36 * v, 0.9);
+        this.tone(now, 320, 180, 0.11, 'sine', 0.20 * v);
+        break;
+
+      case 'bandageHeal':
+        [440, 554, 659].forEach((f, i) => this.tone(now + i * 0.07, f, f * 1.04, 0.16, 'sine', 0.32 * v));
+        break;
+
+      case 'gearEquip':
+        this.tone(now, 320, 640, 0.10, 'triangle', 0.34 * v);
+        this.tone(now + 0.08, 640, 920, 0.12, 'sine', 0.32 * v);
+        break;
+
+      case 'alarmPulse':
+        this.tone(now, 740, 980, 0.14, 'sawtooth', 0.22 * v);
+        this.tone(now + 0.16, 980, 680, 0.14, 'sawtooth', 0.20 * v);
+        break;
+
       case 'uiTap':
         this.tone(now, 760, 640, 0.045, 'sine', 0.20 * v);
         break;

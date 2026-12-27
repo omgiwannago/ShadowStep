@@ -836,7 +836,237 @@ html, body {
 .cyan { color: var(--cyan); }
 .emerald { color: var(--emerald); }
 .amber { color: var(--amber); }
+.crimson { color: #ff5263; }
 
 .sum-xp-wrap { text-align: left; }
 .sum-xp-labels { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 800; margin-bottom: 5px; }
 .sum-xp-wrap .xp-track { max-width: none; }
+
+/* ---------- HEALTH, ARMOR, RED ALERT & TACTICAL MODALS ---------- */
+.red-alert-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 24, 42, 0.03) 45%, rgba(255, 22, 42, 0.42) 100%);
+  box-shadow: inset 0 0 64px 18px rgba(255, 28, 46, 0.72);
+  animation: redAlarmBlink 0.55s ease-in-out infinite alternate;
+}
+@keyframes redAlarmBlink {
+  0% { opacity: 0.28; }
+  100% { opacity: 0.96; }
+}
+
+.hud-vitals-row {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 0;
+  pointer-events: none;
+}
+
+.hp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.hp-pill.low {
+  border-color: rgba(255, 68, 86, 0.85);
+  background: rgba(52, 12, 18, 0.90);
+  animation: lowHpPulse 0.8s ease-in-out infinite alternate;
+}
+@keyframes lowHpPulse {
+  0% { box-shadow: 0 0 6px rgba(255, 58, 76, 0.25); }
+  100% { box-shadow: 0 0 16px rgba(255, 58, 76, 0.85); }
+}
+.hp-heart { font-size: 11px; line-height: 1; }
+.hp-bars-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 78px;
+}
+.hp-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+.hp-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #32e88c, #4cf5a6);
+  border-radius: 999px;
+  transition: width 0.16s ease, background 0.2s ease;
+}
+.hp-fill.mid { background: linear-gradient(90deg, #ff9f2e, #ffd647); }
+.hp-fill.low { background: linear-gradient(90deg, #ff2e44, #ff6b52); }
+
+.armor-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(77, 224, 255, 0.18);
+  overflow: hidden;
+}
+.armor-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #00c4ff, #6bf0ff);
+  border-radius: 999px;
+  transition: width 0.16s ease;
+}
+.hp-text { font-size: 10.5px; font-weight: 900; min-width: 22px; text-align: right; }
+.armor-badge {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #6bf0ff;
+  background: rgba(0, 196, 255, 0.18);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.supply-quick-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  background: linear-gradient(180deg, rgba(22, 92, 62, 0.94), rgba(12, 62, 42, 0.94));
+  border-color: rgba(76, 245, 166, 0.85);
+  color: #dcffef;
+  animation: goalPulse 1.0s ease-in-out infinite;
+}
+
+.red-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(74, 10, 18, 0.94);
+  border-color: rgba(255, 62, 78, 0.90);
+  color: #ffe2e5;
+  box-shadow: 0 0 18px rgba(255, 34, 52, 0.65);
+}
+.red-alert-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff3044;
+  box-shadow: 0 0 8px #ff3044;
+  animation: redAlarmBlink 0.35s ease-in-out infinite alternate;
+}
+.red-alert-track {
+  width: 58px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.red-alert-fill {
+  height: 100%;
+  width: 100%;
+  background: #ff4757;
+}
+
+/* Supply & Downed Modals */
+.supply-card { gap: 10px; padding: 18px; }
+.supply-kicker { font-size: 10.5px; font-weight: 900; letter-spacing: 0.12em; color: #ff6b78; }
+.supply-wallet-row {
+  display: flex;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.supply-options { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.supply-item-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: #171e2d;
+  border: 1.4px solid rgba(255, 255, 255, 0.15);
+  color: #fff;
+  cursor: pointer;
+  text-align: left;
+}
+.supply-item-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.supply-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  flex-shrink: 0;
+}
+.supply-copy { flex: 1; min-width: 0; }
+.supply-copy strong { display: block; font-size: 13px; font-weight: 900; }
+.supply-copy span { display: block; font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+.supply-price {
+  flex-shrink: 0;
+  background: var(--gold);
+  color: #0b0e16;
+  padding: 5px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+}
+.supply-skill-box {
+  background: #171e2d;
+  border: 1.4px solid rgba(255, 255, 255, 0.15);
+  border-radius: 14px;
+  padding: 10px 11px;
+}
+.supply-skill-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.supply-skill-head strong { display: block; font-size: 12.5px; font-weight: 900; }
+.supply-skill-head > div span { display: block; font-size: 10.5px; color: var(--text-muted); }
+.supply-skill-chips {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.skill-rent-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.skill-rent-chip:disabled { opacity: 0.4; cursor: not-allowed; }
+.skill-rent-chip.active { border-color: var(--emerald); color: var(--emerald); }
+
+.downed-icon { font-size: 40px; line-height: 1; }
+.downed-info-box {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  padding: 11px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.downed-note { font-size: 11px; font-weight: 600; color: var(--text-muted); line-height: 1.4; }
+.btn-gold { background: linear-gradient(180deg, #ffe066, #f5b922); color: #0b0e16; }
+.btn-gold:disabled { opacity: 0.42; cursor: not-allowed; }

@@ -94,6 +94,7 @@
   <section id="screen-game" class="screen screen-game hidden">
     <canvas id="game-canvas"></canvas>
     <div id="suspicion-vignette" class="suspicion-vignette"></div>
+    <div id="red-alert-overlay" class="red-alert-overlay hidden"></div>
 
     <!-- TOP MINIMAL HUD -->
     <header class="hud-top">
@@ -120,6 +121,24 @@
       </button>
     </header>
 
+    <!-- COMPACT HEALTH & ARMOR VITALS BAR -->
+    <div class="hud-vitals-row">
+      <div id="hud-hp-pill" class="hud-pill hp-pill">
+        <span class="hp-heart">❤️</span>
+        <div class="hp-bars-col">
+          <div class="hp-track">
+            <div id="hud-hp-fill" class="hp-fill"></div>
+          </div>
+          <div id="hud-armor-track" class="armor-track hidden">
+            <div id="hud-armor-fill" class="armor-fill"></div>
+          </div>
+        </div>
+        <span id="hud-hp-text" class="hp-text">100</span>
+        <span id="hud-armor-badge" class="armor-badge hidden">🛡️50</span>
+      </div>
+      <button id="btn-low-supply" class="hud-pill supply-quick-btn hidden" aria-label="Open Field Supply">🩹 SUPPLY</button>
+    </div>
+
     <!-- PINNED TOP-RIGHT MISSION BRIEFING DRAWER (NEVER DISAPPEARS — TAP GOAL BADGE TO READ/HIDE) -->
     <aside id="mission-drawer" class="mission-drawer hidden" aria-label="Full Mission Briefing">
       <div class="mission-drawer-head">
@@ -134,8 +153,13 @@
       <div class="mission-drawer-foot">Tap top-right goal anytime to read or hide</div>
     </aside>
 
-    <!-- CONTEXTUAL SUB-BANNERS (BOSS HP, HACK PROGRESS, ACTION TOASTS) -->
+    <!-- CONTEXTUAL SUB-BANNERS (RED ALERT, BOSS HP, HACK PROGRESS, ACTION TOASTS) -->
     <div class="hud-sub-stack">
+      <div id="hud-red-alert" class="hud-pill red-alert-pill hidden">
+        <span class="red-alert-dot"></span>
+        <span>🚨 RED ALERT <strong id="red-alert-sec">10.0s</strong></span>
+        <div class="red-alert-track"><div id="red-alert-fill" class="red-alert-fill"></div></div>
+      </div>
       <div id="hud-boss" class="hud-pill boss-pill hidden">
         <span class="boss-name">OBSIDIAN WARDEN</span>
         <div id="boss-pips" class="boss-pips"></div>
@@ -182,6 +206,66 @@
           <button id="btn-restart" class="btn-secondary">RESTART</button>
           <button id="btn-abort" class="btn-danger">ABORT</button>
         </div>
+      </div>
+    </div>
+
+    <!-- LOW-HEALTH TACTICAL FIELD SUPPLY MODAL -->
+    <div id="modal-supply" class="modal-backdrop hidden">
+      <div class="modal-card supply-card">
+        <div class="supply-kicker">⚠️ LOW HEALTH · TACTICAL SUPPLY</div>
+        <h2>FIELD EMERGENCY KIT</h2>
+        <div class="supply-wallet-row">
+          <span>HP: <strong id="supply-hp-val" class="crimson">35/100</strong></span>
+          <span>FUNDS: <strong id="supply-funds-val" class="gold">$150</strong></span>
+        </div>
+
+        <div class="supply-options">
+          <button id="btn-buy-bandage" class="supply-item-btn">
+            <div class="supply-ico" style="background:rgba(76,245,166,0.18)">🩹</div>
+            <div class="supply-copy">
+              <strong>Buy Bandage</strong>
+              <span>Recover +55 HP immediately</span>
+            </div>
+            <span id="cost-bandage" class="supply-price">$80</span>
+          </button>
+
+          <button id="btn-buy-armor" class="supply-item-btn">
+            <div class="supply-ico" style="background:rgba(77,224,255,0.18)">🛡️</div>
+            <div class="supply-copy">
+              <strong>Add Protective Gear</strong>
+              <span>Equip Kevlar Vest (+50 Armor for this floor)</span>
+            </div>
+            <span id="cost-armor" class="supply-price">$140</span>
+          </button>
+
+          <div class="supply-skill-box">
+            <div class="supply-skill-head">
+              <div>
+                <strong>⚡ Equip Skill for This Level</strong>
+                <span>Instantly swap active skill (0s cooldown)</span>
+              </div>
+              <span class="supply-price">$100</span>
+            </div>
+            <div id="supply-skill-chips" class="supply-skill-chips"></div>
+          </div>
+        </div>
+
+        <button id="btn-supply-resume" class="btn-primary">▶ BACK TO ACTION</button>
+      </div>
+    </div>
+
+    <!-- ZERO-HEALTH DOWNED / PAID FLOOR REPLAY MODAL -->
+    <div id="modal-downed" class="modal-backdrop hidden">
+      <div class="modal-card downed-card">
+        <div class="downed-icon">💀</div>
+        <h2>AGENT DOWNED</h2>
+        <p id="downed-sub" class="modal-sub">Health reached zero on Floor 1.</p>
+        <div class="downed-info-box">
+          <div>Available Funds: <strong id="downed-funds" class="gold">$150</strong></div>
+          <div class="downed-note">Pay to replay this floor and keep your contract progress &amp; perks. Declining forfeits the entire contract with <strong>$0 earned</strong>.</div>
+        </div>
+        <button id="btn-replay-floor" class="btn-primary btn-gold">💰 REPLAY FLOOR ($100)</button>
+        <button id="btn-forfeit-contract" class="btn-danger">✕ GIVE UP (LOSE PROGRESS &amp; $0)</button>
       </div>
     </div>
 
