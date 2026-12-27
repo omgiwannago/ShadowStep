@@ -446,7 +446,9 @@ export function makeNinjaRig(loadout) {
     for (const s of [-1, 1]) {
       const h = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.28, 4), glowMat);
       h.position.set(s * 0.18, 0.25, -0.08); h.rotation.z = -s * 0.48;
-      bodyPivot.add(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.26), glowMat)).position.set(s * 0.32, 1.06, 0);
+      const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.26), glowMat);
+      lapel.position.set(s * 0.32, 1.06, 0);
+      bodyPivot.add(lapel);
       head.add(h);
     }
     addRibbonTails(glowMat, scarfMat);
@@ -912,3 +914,66 @@ function makeBossRig(bossStyle = 'warden') {
 
   return { root, bodyPivot, head, leftArm, rightArm, leftLeg, rightLeg, alertBadge, shieldMesh };
 }
+
+// Expressive kneeling VIP Hostage rig for Hostage Rescue missions
+export function makeHostageRig(themeAccent = 0x38f2ff) {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  const suit = clayMaterial(0xf5b731, 0.72); // high-vis civilian jumpsuit
+  const shirt = clayMaterial(0xf4f7fb, 0.78);
+  const skin = clayMaterial(0xecc29c, 0.78);
+  const hair = clayMaterial(0x2a2433, 0.82);
+  const rope = clayMaterial(0x9a7b4f, 0.88);
+  const darkEye = clayMaterial(0x161922, 0.4);
+
+  // Kneeling legs
+  const legGeo = new THREE.CapsuleGeometry(0.10, 0.20, 6, 10);
+  const legL = new THREE.Mesh(legGeo, suit);
+  legL.position.set(-0.14, 0.14, 0.10); legL.rotation.x = Math.PI / 2.2;
+  const legR = new THREE.Mesh(legGeo, suit);
+  legR.position.set(0.14, 0.14, 0.10); legR.rotation.x = Math.PI / 2.2;
+  bodyPivot.add(legL, legR);
+
+  // Torso + collar
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.28, 8, 12), suit);
+  torso.position.set(0, 0.48, 0); torso.castShadow = true;
+  const vest = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.16, 12), shirt);
+  vest.position.set(0, 0.56, 0);
+  bodyPivot.add(torso, vest);
+
+  // Arms tied behind back + rope band
+  const armGeo = new THREE.CapsuleGeometry(0.075, 0.22, 6, 8);
+  const armL = new THREE.Mesh(armGeo, suit);
+  armL.position.set(-0.22, 0.46, 0.12); armL.rotation.set(0.55, 0, -0.35);
+  const armR = new THREE.Mesh(armGeo, suit);
+  armR.position.set(0.22, 0.46, 0.12); armR.rotation.set(0.55, 0, 0.35);
+  const ropeRing = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.028, 6, 14), rope);
+  ropeRing.position.set(0, 0.40, 0.22);
+  bodyPivot.add(armL, armR, ropeRing);
+
+  // Expressive head
+  const head = new THREE.Group();
+  head.position.set(0, 0.92, -0.02);
+  bodyPivot.add(head);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), skin);
+  skull.castShadow = true;
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54), hair);
+  hairCap.position.y = 0.04;
+  const eyeGeo = new THREE.SphereGeometry(0.036, 8, 8);
+  const eL = new THREE.Mesh(eyeGeo, darkEye); eL.position.set(-0.085, 0.02, -0.21);
+  const eR = new THREE.Mesh(eyeGeo, darkEye); eR.position.set(0.085, 0.02, -0.21);
+  const gag = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.045, 0.04), shirt);
+  gag.position.set(0, -0.08, -0.22);
+  head.add(skull, hairCap, eL, eR, gag);
+
+  // Glowing rescue floor ring
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.055, 8, 28), glowingMaterial(themeAccent, 0.85));
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.05;
+  root.add(ring);
+
+  return { root, bodyPivot, head, ring };
+}
+

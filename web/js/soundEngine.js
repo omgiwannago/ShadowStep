@@ -296,6 +296,31 @@ export class SoundEngine {
         this.tone(now, 320, 920, 0.24, 'triangle', 0.34 * v);
         break;
 
+      case 'bombLaunch':
+        this.tone(now, 180, 420, 0.14, 'triangle', 0.36 * v);
+        this.noiseBurst(now, 0.16, 620, 1400, 0.24 * v, 1.2);
+        break;
+
+      case 'bombExplode':
+        this.noiseBurst(now, 0.48, 950, 120, 0.68 * v, 0.7);
+        this.tone(now, 140, 34, 0.42, 'sawtooth', 0.56 * v);
+        this.vibrate([50, 30, 70]);
+        break;
+
+      case 'toxicHiss':
+        this.noiseBurst(now, 0.55, 2800, 950, 0.34 * v, 1.6);
+        this.tone(now, 310, 190, 0.28, 'sine', 0.18 * v);
+        break;
+
+      case 'c4Beep':
+        this.tone(now, 1680, 1680, 0.08, 'square', 0.32 * v);
+        break;
+
+      case 'hostageFree':
+        [523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(now + i * 0.065, f, f * 1.02, 0.16, 'sine', 0.36 * v));
+        this.vibrate(30);
+        break;
+
       case 'uiTap':
         this.tone(now, 760, 640, 0.045, 'sine', 0.20 * v);
         break;

@@ -271,7 +271,7 @@ export class GameEngine {
     const cleanSpawn = this.pushOutOfWalls(this.floor.spawn.x, this.floor.spawn.z, PLAYER_RADIUS);
     this.player = { x: cleanSpawn.x, z: cleanSpawn.z, yaw: 0, walkPhase: 0 };
     this.ninja.root.position.set(this.player.x, 0, this.player.z);
-    this.ninja.root.visible = (this.floor.mode !== 'sniper');
+    this.ninja.root.visible = true; // Always visible — even on the Mobile Sniper Balcony!
     this.floorContainer.add(this.ninja.root);
 
     const c = this.floor.contract;
@@ -289,14 +289,42 @@ export class GameEngine {
     this.cameraCtrl.camera.updateProjectionMatrix();
     this.cameraCtrl.configureForFloor(this.player, this.floor.width * 0.5, this.floor.depth * 0.5);
 
+    // Mobile Sniper Overwatch state + 3D ground crosshair & laser sightline!
     this.sniper = {
       active: this.floor.mode === 'sniper',
       aimX: 0,
-      aimZ: 0,
+      aimZ: -2.0,
       zoom: 1,
       fireCD: 0,
-      recoil: 0
+      recoil: 0,
+      completing: false,
+      lastShotPos: null,
+      retaliateRem: 0,
+      retaliateCD: 0,
+      reticleGroup: null,
+      laserLine: null,
+      perchWarnMesh: null
     };
+    if (this.sniper.active) {
+      const rg = new THREE.Group();
+      const rOuter = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.74, 28), glowingMaterial(0x62ecff, 0.92));
+      rOuter.rotation.x = -Math.PI / 2;
+      const rInner = new THREE.Mesh(new THREE.RingGeometry(0.14, 0.22, 16), glowingMaterial(0xff3b47, 0.96));
+      rInner.rotation.x = -Math.PI / 2;
+      rg.add(rOuter, rInner);
+      rg.position.set(this.sniper.aimX, 0.09, this.sniper.aimZ);
+      this.vfxContainer.add(rg);
+      this.sniper.reticleGroup = rg;
+
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(this.player.x, 1.15, this.player.z),
+        new THREE.Vector3(this.sniper.aimX, 0.65, this.sniper.aimZ)
+      ]);
+      const lineMat = new THREE.LineBasicMaterial({ color: 0x62ecff, transparent: true, opacity: 0.48 });
+      const laserLine = new THREE.Line(lineGeo, lineMat);
+      this.vfxContainer.add(laserLine);
+      this.sniper.laserLine = laserLine;
+    }
 
     this.floorTime = 0;
     this.isDashing = false;
@@ -316,9 +344,10 @@ export class GameEngine {
     this.redAlertRem = 0;
     this.bodyAlertRem = 0;
     this.bodyAlertMax = 15.0;
-    this.bodyAlertLabel = '☠️ BODY ALERT';
+    this.bodyAlertLabel = 'BODY ALERT';
     this.alarmPulseTimer = 0;
     this.laserHitCD = 0;
+    this.gasTickCD = 0;
     this.damageFlashRem = 0;
     this.lowHpPromptShown = (this.run.hp <= this.run.maxHp * 0.40);
     this.lastDamageSource = 'Guard';
@@ -335,6 +364,8 @@ export class GameEngine {
     this.floorState = {
       kos: 0,
       hacks: 0,
+      rescues: 0,
+      sabotages: 0,
       bossDefeated: false,
       alerts: 0,
       suspicion: 0,
@@ -342,6 +373,7 @@ export class GameEngine {
       inHideLocker: false,
       isHacking: false,
       hackProgress: 0,
+      interactLabel: '💻 HACKING',
       bossHp: 0,
       bossMaxHp: 0,
       bossName: c?.bossName || 'Facility Boss',
@@ -352,6 +384,7 @@ export class GameEngine {
       this.floorState.bossHp = boss.health;
       this.floorState.bossMaxHp = boss.maxHealth;
       this.floorState.bossName = boss.bossName || c?.bossName || 'Facility Boss';
+      boss.attackCycle = 0;
     }
 
     for (const e of this.floor.enemies) {
@@ -374,6 +407,8 @@ export class GameEngine {
     const fs = this.floorState;
     if (obj.type === 'elimination' || obj.type === 'sniper') return fs.kos >= obj.targetKOs;
     if (obj.type === 'dataHeist') return fs.hacks >= obj.targetHacks;
+    if (obj.type === 'rescue') return fs.rescues >= obj.targetRescues;
+    if (obj.type === 'sabotage') return fs.sabotages >= obj.targetSabotages;
     if (obj.type === 'hybrid') return fs.kos >= obj.targetKOs && fs.hacks >= obj.targetHacks;
     if (obj.type === 'boss') return fs.bossDefeated;
     return false;
@@ -387,6 +422,8 @@ export class GameEngine {
     if (this.isObjectiveComplete) return 'GOAL: TAKE EXIT LIFT';
     if (obj.type === 'elimination') return `GOAL: KO ${Math.min(fs.kos, obj.targetKOs)}/${obj.targetKOs}`;
     if (obj.type === 'dataHeist') return `GOAL: HACK ${Math.min(fs.hacks, obj.targetHacks)}/${obj.targetHacks}`;
+    if (obj.type === 'rescue') return `GOAL: RESCUE ${Math.min(fs.rescues, obj.targetRescues)}/${obj.targetRescues}`;
+    if (obj.type === 'sabotage') return `GOAL: SABOTAGE ${Math.min(fs.sabotages, obj.targetSabotages)}/${obj.targetSabotages}`;
     if (obj.type === 'hybrid') return `GOAL: KO ${Math.min(fs.kos, obj.targetKOs)}/${obj.targetKOs} · HACK ${Math.min(fs.hacks, obj.targetHacks)}/${obj.targetHacks}`;
     return `GOAL: DEFEAT ${(this.floorState.bossName || 'BOSS').toUpperCase()}`;
   }
@@ -399,15 +436,15 @@ export class GameEngine {
     return false;
   }
 
-  // MARK: - Sniper Overwatch Controls (Floor 3 Variation!)
+  // MARK: - Mobile Sniper Overwatch Controls + Guard Retaliation (Floor 3!)
 
   panSniperAim(dx, dy) {
     if (!this.sniper?.active || !this.floor) return;
-    const sens = this.sniper.zoom > 1.5 ? 0.024 : 0.046;
+    const sens = this.sniper.zoom > 1.5 ? 0.024 : 0.048;
     const halfW = this.floor.width * 0.5 - 0.8;
-    const halfD = this.floor.depth * 0.5 - 0.8;
     this.sniper.aimX = Math.max(-halfW, Math.min(halfW, this.sniper.aimX + dx * sens));
-    this.sniper.aimZ = Math.max(-halfD, Math.min(halfD, this.sniper.aimZ + dy * sens));
+    // Clamp aim to the courtyard below (z = -12.6 .. +6.4)
+    this.sniper.aimZ = Math.max(-12.6, Math.min(6.4, this.sniper.aimZ + dy * sens));
   }
 
   toggleSniperZoom() {
@@ -416,34 +453,66 @@ export class GameEngine {
     soundEngine.play('uiTap', 0.9);
   }
 
+  triggerSniperRetaliation(alertX, alertZ, bannerText = '🚨 BODY FOUND! GUARDS RETALIATING — RELOCATE!') {
+    if (!this.sniper?.active) return;
+    const targetPos = this.sniper.lastShotPos || { x: this.player.x, z: this.player.z };
+    this.sniper.lastShotPos = { x: targetPos.x, z: targetPos.z };
+    this.sniper.retaliateRem = Math.max(this.sniper.retaliateRem, 11.0);
+    this.sniper.retaliateCD = Math.min(this.sniper.retaliateCD || 0.7, 0.65);
+
+    // Visual red danger zone on the Sniper Balcony showing where guards are returning fire!
+    if (this.sniper.perchWarnMesh) {
+      this.vfxContainer.remove(this.sniper.perchWarnMesh);
+    }
+    const warn = new THREE.Mesh(
+      new THREE.RingGeometry(1.05, 1.32, 24),
+      glowingMaterial(0xff3044, 0.92)
+    );
+    warn.rotation.x = -Math.PI / 2;
+    warn.position.set(targetPos.x, 0.17, targetPos.z);
+    this.vfxContainer.add(warn);
+    this.sniper.perchWarnMesh = warn;
+
+    this.cb.onBanner?.(bannerText, 2400);
+    this.alertGuardsToLocation(alertX, alertZ, 11.5, true, 'RETALIATION ALERT');
+  }
+
   fireSniperShot() {
     if (this.phase !== 'playing' || !this.sniper?.active || this.sniper.fireCD > 0.01 || this.transitioning) return;
+    if (this.lockerState.mode === 'inside' || this.lockerState.mode === 'entering') {
+      this.cb.onBanner?.('🗄️ EXIT LOCKER TO FIRE!', 1100);
+      return;
+    }
     this.sniper.fireCD = 0.55;
     this.sniper.recoil = 0.45;
+    this.sniper.lastShotPos = { x: this.player.x, z: this.player.z };
     soundEngine.play('sniperShot', 1.0);
 
     const tx = this.sniper.aimX;
     const tz = this.sniper.aimZ;
-    const camPos = this.cameraCtrl.camera.position;
-    this.spawnStreak(camPos.x, camPos.y - 1.5, camPos.z - 1.5, tx, 0.7, tz, this.loadout.element.hex);
+    // Turn sniper ninja toward target & fire bright elemental tracer from ninja's rifle!
+    this.player.yaw = Math.atan2(-(tx - this.player.x), -(tz - this.player.z));
+    this.ninja.root.rotation.y = this.player.yaw;
+    this.spawnStreak(this.player.x, 1.18, this.player.z, tx, 0.72, tz, this.loadout.element.hex);
+    this.spawnBurst(this.player.x, 1.18, this.player.z, this.loadout.element.hex, 0.55, 0.16);
     this.spawnBurst(tx, 0.7, tz, this.loadout.element.hex, 0.9, 0.25);
 
     // 1. Check Explosive Fuel Barrels first!
     for (const b of this.floor.barrels) {
-      if (!b.exploded && Math.hypot(b.x - tx, b.z - tz) <= 1.15) {
+      if (!b.exploded && Math.hypot(b.x - tx, b.z - tz) <= 1.2) {
         this.detonateBarrel(b);
         return;
       }
     }
     // 2. Check Fuse Box (shoot to trigger blackout & stun!)
     for (const f of this.floor.fuseBoxes) {
-      if (!f.triggered && Math.hypot(f.x - tx, f.z - tz) <= 1.25) {
+      if (!f.triggered && Math.hypot(f.x - tx, f.z - tz) <= 1.3) {
         this.activateFuseBox(f);
         return;
       }
     }
     // 3. Check Enemy Headshot!
-    let hitEnemy = null, bestD = 1.28;
+    let hitEnemy = null, bestD = 1.32;
     for (const e of this.floor.enemies) {
       if (!e.alive) continue;
       const d = Math.hypot(e.x - tx, e.z - tz);
@@ -451,14 +520,11 @@ export class GameEngine {
     }
     if (hitEnemy) {
       this.damageEnemy(hitEnemy);
-      this.cb.onBanner?.('🎯 SNIPER ELIMINATION!', 1400);
-      if (this.isObjectiveComplete && !this.transitioning) {
-        setTimeout(() => this.completeFloor(), 850);
-      }
+      this.cb.onBanner?.('🎯 SNIPER ELIMINATION! RELOCATE IF SPOTTED!', 1500);
     } else {
-      // Missed shot alerts nearby guards to the bullet impact!
+      // Missed shot alerts guards & triggers counter-fire at your firing perch!
       this.spawnRipple(tx, tz, 4.5, 0xff9f43);
-      this.alertGuardsToLocation(tx, tz, 7.5, false);
+      this.triggerSniperRetaliation(tx, tz, '💥 SHOT HEARD! GUARDS RETURNING FIRE — MOVE!');
     }
   }
 
@@ -466,10 +532,10 @@ export class GameEngine {
     if (b.exploded) return;
     b.exploded = true;
     this.floor.root.remove(b.node);
-    soundEngine.play('fireball', 1.0);
+    soundEngine.play('bombExplode', 1.0);
     soundEngine.play('glassBreak', 0.85);
     this.cameraCtrl.triggerShake(0.45);
-    this.spawnBurst(b.x, 1.0, b.z, 0xff5a1f, 3.2, 0.55);
+    this.spawnBurst(b.x, 1.0, b.z, 0xff5a1f, 3.4, 0.58);
     this.spawnRipple(b.x, b.z, b.blastRadius, 0xff8c00);
 
     let kills = 0;
@@ -480,9 +546,10 @@ export class GameEngine {
       }
     }
     this.cb.onBanner?.(kills >= 2 ? `💥 BARREL MULTI-KILL (x${kills})!` : '💥 FUEL BARREL DETONATED!');
-    this.alertGuardsToLocation(b.x, b.z, 12.0, false);
-    if (this.floor.mode === 'sniper' && this.isObjectiveComplete && !this.transitioning) {
-      setTimeout(() => this.completeFloor(), 850);
+    if (this.sniper?.active) {
+      this.triggerSniperRetaliation(b.x, b.z, '💥 BLAST ALERT! GUARDS RETALIATING — MOVE COVER!');
+    } else {
+      this.alertGuardsToLocation(b.x, b.z, 12.0, false, '💥 BLAST ALERT');
     }
   }
 
@@ -533,6 +600,7 @@ export class GameEngine {
     if (this.ventCD > 0) this.ventCD = Math.max(0, this.ventCD - dt);
     if (this.lockerExitCD > 0) this.lockerExitCD = Math.max(0, this.lockerExitCD - dt);
     if (this.laserHitCD > 0) this.laserHitCD = Math.max(0, this.laserHitCD - dt);
+    if (this.gasTickCD > 0) this.gasTickCD = Math.max(0, this.gasTickCD - dt);
     if (this.damageFlashRem > 0) this.damageFlashRem = Math.max(0, this.damageFlashRem - dt);
     if (this.smokeCD > 0) this.smokeCD = Math.max(0, this.smokeCD - dt);
 
@@ -559,20 +627,78 @@ export class GameEngine {
 
     this.updateRedAlert(dt);
 
-    // 🎯 FLOOR 3 SNIPER OVERWATCH MODE!
+    // 🎯 FLOOR 3 MOBILE SNIPER OVERWATCH MODE (Walkable Balcony + Cover + Lockers + Guard Retaliation!)
     if (this.sniper?.active) {
+      const moving = this.updatePlayer(dt);
+      this.updateHidingSpots(dt);
+
       if (this.sniper.fireCD > 0) this.sniper.fireCD = Math.max(0, this.sniper.fireCD - dt);
       if (this.sniper.recoil > 0) this.sniper.recoil = Math.max(0, this.sniper.recoil - dt * 2.8);
+
+      // Update 3D crosshair & laser sightline
+      if (this.sniper.reticleGroup) {
+        this.sniper.reticleGroup.position.set(this.sniper.aimX, 0.09, this.sniper.aimZ);
+        this.sniper.reticleGroup.rotation.y += dt * 1.8;
+      }
+      if (this.sniper.laserLine) {
+        const showLaser = this.lockerState.mode !== 'inside' && this.lockerState.mode !== 'entering';
+        this.sniper.laserLine.visible = showLaser;
+        if (showLaser) {
+          const pos = this.sniper.laserLine.geometry.attributes.position;
+          pos.setXYZ(0, this.player.x, 1.15, this.player.z);
+          pos.setXYZ(1, this.sniper.aimX, 0.65, this.sniper.aimZ);
+          pos.needsUpdate = true;
+        }
+      }
+
+      // Guard Retaliation Counter-Fire toward player's last firing spot!
+      if (this.sniper.retaliateRem > 0) {
+        this.sniper.retaliateRem = Math.max(0, this.sniper.retaliateRem - dt);
+        this.sniper.retaliateCD -= dt;
+        if (this.sniper.perchWarnMesh) {
+          const pulse = 1 + Math.sin(this.floorTime * 10) * 0.12;
+          this.sniper.perchWarnMesh.scale.setScalar(pulse);
+        }
+        if (this.sniper.retaliateCD <= 0 && this.sniper.lastShotPos) {
+          this.sniper.retaliateCD = 1.05;
+          const shooters = this.floor.enemies.filter(e => e.alive && e.stunRemaining <= 0.01);
+          if (shooters.length > 0) {
+            const shooter = shooters[Math.floor(Math.random() * shooters.length)];
+            // Aim at player's LAST KNOWN firing spot (with slight live tracking if player stayed in the open right there!)
+            const distFromLast = Math.hypot(this.player.x - this.sniper.lastShotPos.x, this.player.z - this.sniper.lastShotPos.z);
+            const aimTarget = (distFromLast < 2.2 && this.lockerState.mode !== 'inside')
+              ? { x: this.player.x, z: this.player.z }
+              : this.sniper.lastShotPos;
+            this.fireRetaliationShot(shooter, aimTarget.x, aimTarget.z);
+          }
+        }
+        if (this.sniper.retaliateRem <= 0.01 && this.sniper.perchWarnMesh) {
+          this.vfxContainer.remove(this.sniper.perchWarnMesh);
+          this.sniper.perchWarnMesh = null;
+        }
+      }
+
+      // Camera: Unzoomed shows BOTH walkable Sniper Balcony (your ninja + cover/lockers) AND Courtyard;
+      // Zoomed (2.5x) locks smoothly into precision Sniper Scope!
       const cam = this.cameraCtrl.camera;
-      const targetFov = this.sniper.zoom > 1.5 ? 21 : 44;
+      const zoomed = this.sniper.zoom > 1.5;
+      const targetFov = zoomed ? 22 : 48;
       cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 10);
       cam.updateProjectionMatrix();
-      cam.position.set(this.sniper.aimX * 0.45, 22.5, this.sniper.aimZ * 0.35 + 14.5);
-      cam.lookAt(this.sniper.aimX, 0.7 + this.sniper.recoil * 1.4, this.sniper.aimZ);
-      this.fillLight.position.set(this.sniper.aimX, 6.0, this.sniper.aimZ);
+      if (zoomed) {
+        cam.position.set(this.sniper.aimX * 0.45, 22.0, this.sniper.aimZ * 0.35 + 16.5);
+        cam.lookAt(this.sniper.aimX, 0.7 + this.sniper.recoil * 1.4, this.sniper.aimZ);
+      } else {
+        const camX = this.player.x * 0.42 + this.sniper.aimX * 0.25;
+        cam.position.set(camX, 22.5, 23.2);
+        cam.lookAt(this.sniper.aimX * 0.55 + this.player.x * 0.25, 0.5, this.sniper.aimZ * 0.45 + 3.2);
+      }
+      this.fillLight.position.set(this.player.x, 6.0, this.player.z - 2.0);
 
       this.updateCorpses(dt);
       this.updateEnemies(dt);
+      this.updateBullets(dt);
+      this.updateExit(dt);
       this.updateCashOrbs(dt);
       this.updateVFX(dt);
       this.updateShards(dt);
@@ -592,13 +718,18 @@ export class GameEngine {
       this.updateBreakables();
       this.updateFuseBoxes(dt);
       this.updateTerminals(dt);
+      this.updateHostages(dt);
+      this.updateSabotageTargets(dt);
       this.updateCashOrbs(dt);
       this.updateExit(dt);
     } else {
+      this.updateSabotageTargets(dt, true); // Armed C4 still ticks down even while hiding in a locker!
       this.updateExit(dt);
     }
     this.updatePlayerProjectiles(dt);
     this.updatePullAnims(dt);
+    this.updateBossBombs(dt);
+    this.updateGasClouds(dt);
     this.updateHazards(dt);
     this.updateCorpses(dt);
     this.updateLasers(dt);
@@ -980,7 +1111,7 @@ export class GameEngine {
     }
   }
 
-  alertGuardsToLocation(tx, tz, radius, isBodyDiscovery) {
+  alertGuardsToLocation(tx, tz, radius, isBodyDiscovery, customLabel = null) {
     let alertedAny = false;
     const dur = isBodyDiscovery ? 15.0 : 8.5;
     for (const e of this.floor.enemies) {
@@ -998,7 +1129,7 @@ export class GameEngine {
     if (alertedAny) {
       this.bodyAlertRem = Math.max(this.bodyAlertRem, dur);
       this.bodyAlertMax = Math.max(this.bodyAlertMax || dur, dur);
-      this.bodyAlertLabel = isBodyDiscovery ? '☠️ BODY ALERT' : '💥 NOISE ALERT';
+      this.bodyAlertLabel = customLabel || (isBodyDiscovery ? 'BODY FOUND ALERT' : 'NOISE ALERT');
     }
   }
 
@@ -1453,16 +1584,26 @@ export class GameEngine {
     };
   }
 
+  getBossCloudKind(bossStyle) {
+    if (bossStyle === 'magma') return 'lava';
+    if (bossStyle === 'cryo') return 'frost';
+    if (bossStyle === 'phantom') return 'plasma';
+    return 'toxic'; // Obsidian Warden drops signature green Toxic Gas trails & bombs!
+  }
+
   triggerBossEscape(e) {
-    // Boss NEVER stands still taking repeated hits! Escapes to the farthest arena corner & drops a hazard trap!
+    // Boss NEVER stands still taking repeated hits! Escapes to farthest arena corner leaving a Toxic/Elemental trail & bomb!
     soundEngine.play('bossEscape', 1.0);
     e.bossInvulnRem = 1.25;
     e.stunRemaining = 0;
 
-    // Leave a glowing telegraphed floor hazard right where the Boss got hit!
-    const hazColor = e.bossStyle === 'cryo' ? 0x38bdf8 : (e.bossStyle === 'phantom' ? 0xe879f9 : 0xff3e00);
-    this.spawnBossHazard(e.x, e.z, 2.35, hazColor);
-    this.spawnPoof(e.x, e.z, hazColor);
+    const oldX = e.x, oldZ = e.z;
+    const cloudKind = this.getBossCloudKind(e.bossStyle);
+    const hazColor = cloudKind === 'toxic' ? 0x52ff6e : (cloudKind === 'frost' ? 0x38bdf8 : (cloudKind === 'plasma' ? 0xe879f9 : 0xff5a1f));
+
+    // Drop a live ticking bomb right where the Boss got hit!
+    this.launchBossBomb(e, oldX, oldZ, 'cluster', 0.45);
+    this.spawnPoof(oldX, oldZ, hazColor);
 
     const escapeSpots = [
       [-8.2, 8.0], [8.2, 8.0], [-8.2, -8.2], [8.2, -8.2],
@@ -1475,15 +1616,271 @@ export class GameEngine {
       if (d > bestDist) { bestDist = d; best = [sx, sz]; }
     }
     const safe = this.pushOutOfWalls(best[0], best[1], 0.72);
-    this.spawnStreak(e.x, 1.1, e.z, safe.x, 1.1, safe.z, hazColor);
+    this.spawnStreak(oldX, 1.1, oldZ, safe.x, 1.1, safe.z, hazColor);
+
+    // Leave a 4-puff lingering Toxic Gas / Magma / Frost / Plasma TRAIL along the Boss's escape path!
+    for (let i = 0; i < 4; i++) {
+      const f = (i + 0.4) / 4.2;
+      const tx = oldX + (safe.x - oldX) * f;
+      const tz = oldZ + (safe.z - oldZ) * f;
+      if (!this.isWallBlocked(tx, tz, 0.55)) {
+        this.spawnLingeringCloud(tx, tz, 1.85, cloudKind, 6.2);
+      }
+    }
+    soundEngine.play('toxicHiss', 0.85);
+
     e.x = safe.x;
     e.z = safe.z;
     e.rig.root.position.set(e.x, 0, e.z);
-    // Face back toward the player from the new corner
     e.yaw = Math.atan2(-(this.player.x - e.x), -(this.player.z - e.z));
     e.rig.root.rotation.y = e.yaw;
     e.searchQueue = this.buildRandomFloorWaypoints(3);
     this.spawnPoof(e.x, e.z, hazColor);
+  }
+
+  launchBossBomb(boss, tx, tz, bombKind = 'toxic', flightDur = 0.82) {
+    if (!this.floor) return;
+    const palette = {
+      toxic:   { body: 0x263829, glow: 0x52ff6e, radius: 2.35, cloud: 'toxic' },
+      cluster: { body: 0x23262e, glow: 0xff3b47, radius: 2.45, cloud: null },
+      lava:    { body: 0x3b1812, glow: 0xff5a1f, radius: 2.35, cloud: 'lava' },
+      frost:   { body: 0x1d3b54, glow: 0x62ecff, radius: 2.35, cloud: 'frost' },
+      plasma:  { body: 0x2a1842, glow: 0xe879f9, radius: 2.40, cloud: 'plasma' }
+    }[bombKind] || { body: 0x23262e, glow: 0xff3b47, radius: 2.35, cloud: null };
+
+    // Animated 3D Bomb / Gas Canister mesh
+    const bombGroup = new THREE.Group();
+    if (bombKind === 'toxic') {
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.52, 12), clayMaterial(palette.body, 0.45));
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.235, 0.16, 12), glowingMaterial(palette.glow, 0.96));
+      bombGroup.add(can, band);
+    } else if (bombKind === 'frost') {
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), glowingMaterial(palette.glow, 0.92));
+      bombGroup.add(crystal);
+    } else {
+      const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.27, 12, 12), clayMaterial(palette.body, 0.35));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.045, 6, 14), glowingMaterial(palette.glow, 0.96));
+      const led = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), glowingMaterial(palette.glow, 1.0));
+      led.position.y = 0.28;
+      bombGroup.add(sphere, ring, led);
+    }
+    bombGroup.position.set(boss.x, 1.45, boss.z);
+
+    // Ground landing telegraph ring
+    const outer = new THREE.Mesh(
+      new THREE.RingGeometry(palette.radius - 0.12, palette.radius, 28),
+      glowingMaterial(palette.glow, 0.90)
+    );
+    outer.rotation.x = -Math.PI / 2;
+    outer.position.set(tx, 0.06, tz);
+    const inner = new THREE.Mesh(
+      new THREE.CircleGeometry(palette.radius, 28),
+      glowingMaterial(palette.glow, 0.25)
+    );
+    inner.rotation.x = -Math.PI / 2;
+    inner.position.set(tx, 0.05, tz);
+    inner.scale.setScalar(0.08);
+
+    this.vfxContainer.add(bombGroup, outer, inner);
+    soundEngine.play('bombLaunch', 0.85);
+
+    this.floor.bossBombs.push({
+      mesh: bombGroup,
+      outer,
+      inner,
+      startX: boss.x,
+      startZ: boss.z,
+      tx, tz,
+      bombKind,
+      color: palette.glow,
+      radius: palette.radius,
+      cloudKind: palette.cloud,
+      age: 0,
+      flightDur,
+      fuseDur: 0.42, // Brief ticking bounce on floor before exploding!
+      trailTimer: 0,
+      exploded: false
+    });
+  }
+
+  updateBossBombs(dt) {
+    if (!this.floor?.bossBombs?.length) return;
+    for (const b of this.floor.bossBombs) {
+      if (b.exploded) continue;
+      b.age += dt;
+      const totalDur = b.flightDur + b.fuseDur;
+      const progress = Math.min(1, b.age / totalDur);
+      b.inner.scale.setScalar(Math.max(0.08, progress));
+      b.inner.material.opacity = 0.20 + progress * 0.48;
+
+      if (b.age <= b.flightDur) {
+        // Parabolic flight arc through the air!
+        const f = b.age / b.flightDur;
+        const px = b.startX + (b.tx - b.startX) * f;
+        const pz = b.startZ + (b.tz - b.startZ) * f;
+        const py = 1.45 * (1 - f) + 0.28 * f + Math.sin(f * Math.PI) * 3.6;
+        b.mesh.position.set(px, py, pz);
+        b.mesh.rotation.x += dt * 9;
+        b.mesh.rotation.z += dt * 7;
+        b.trailTimer -= dt;
+        if (b.trailTimer <= 0) {
+          b.trailTimer = 0.07;
+          this.spawnBurst(px, py, pz, b.color, 0.34, 0.18);
+        }
+      } else {
+        // Landed! Rapid pulsing armed countdown before BOOM!
+        const ft = (b.age - b.flightDur) / Math.max(0.05, b.fuseDur);
+        const pulse = 1 + Math.sin(ft * Math.PI * 6) * 0.25;
+        b.mesh.position.set(b.tx, 0.28 + Math.abs(Math.sin(ft * Math.PI * 2)) * 0.22, b.tz);
+        b.mesh.scale.setScalar(pulse);
+      }
+
+      if (b.age >= totalDur) {
+        b.exploded = true;
+        this.vfxContainer.remove(b.mesh);
+        this.vfxContainer.remove(b.outer);
+        this.vfxContainer.remove(b.inner);
+        this.detonateBossBomb(b);
+      }
+    }
+    this.floor.bossBombs = this.floor.bossBombs.filter(b => !b.exploded);
+  }
+
+  detonateBossBomb(b) {
+    this.cameraCtrl.triggerShake(0.38);
+    if (b.bombKind === 'toxic') {
+      soundEngine.play('toxicHiss', 1.0);
+      soundEngine.play('bombExplode', 0.72);
+    } else if (b.bombKind === 'frost') {
+      soundEngine.play('iceSpike', 1.0);
+      // Erupt dramatic 3D jagged ice crystal spikes!
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const dist = 0.4 + Math.random() * (b.radius * 0.65);
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.20, 1.55, 5), glowingMaterial(0x88f3ff, 0.92));
+        sp.position.set(b.tx + Math.cos(a) * dist, 0.75, b.tz + Math.sin(a) * dist);
+        sp.rotation.set((Math.random() - 0.5) * 0.35, a, (Math.random() - 0.5) * 0.35);
+        this.vfxContainer.add(sp);
+        this.vfx.push({ mesh: sp, mat: sp.material, age: 0, dur: 0.75, startOp: 0.92, scaleTo: 1.15 });
+      }
+    } else if (b.bombKind === 'plasma') {
+      soundEngine.play('lightningStrike', 1.0);
+      // Sky lightning bolt slamming into the blast point!
+      this.spawnStreak(b.tx, 11.0, b.tz, b.tx, 0.2, b.tz, 0xf0abfc);
+      this.spawnStreak(b.tx + 0.5, 11.0, b.tz - 0.4, b.tx, 0.2, b.tz, 0xffe600);
+    } else {
+      soundEngine.play('bombExplode', 1.0);
+    }
+
+    // Multi-layer explosion fireball + shockwave ring + flying shrapnel shards!
+    this.spawnBurst(b.tx, 0.95, b.tz, b.color, b.radius * 1.15, 0.46);
+    this.spawnBurst(b.tx, 1.35, b.tz, 0xfff0b3, b.radius * 0.55, 0.26);
+    this.spawnRipple(b.tx, b.tz, b.radius * 1.1, b.color);
+
+    const shardMat = glowingMaterial(b.color, 0.92);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.random() * 0.3;
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), shardMat);
+      m.position.set(b.tx, 0.45, b.tz);
+      this.vfxContainer.add(m);
+      this.shards.push({
+        mesh: m,
+        vx: Math.cos(a) * (3.5 + Math.random() * 3.0),
+        vy: 3.4 + Math.random() * 2.5,
+        vz: Math.sin(a) * (3.5 + Math.random() * 3.0),
+        rot: (Math.random() - 0.5) * 14,
+        age: 0,
+        dur: 0.65
+      });
+    }
+
+    // Spawn lingering Toxic Gas / Molten Lava / Frost Mist / Electric Plasma cloud!
+    if (b.cloudKind) {
+      this.spawnLingeringCloud(b.tx, b.tz, b.radius * 0.95, b.cloudKind, 6.8);
+    }
+
+    // Blast damage check
+    const safe = this.isDashing || this.lockerState.mode === 'inside' || this.ventAnim.mode !== 'none';
+    if (!safe && Math.hypot(this.player.x - b.tx, this.player.z - b.tz) <= b.radius) {
+      this.applyPlayerDamage(26, `${this.floorState.bossName || 'Boss'} Bomb`);
+    }
+  }
+
+  spawnLingeringCloud(x, z, radius = 2.0, kind = 'toxic', dur = 6.5) {
+    if (!this.floor) return;
+    const cfg = {
+      toxic:  { color: 0x4dff6b, puddle: 0x22c55e, label: 'Toxic Gas', dmg: 10 },
+      lava:   { color: 0xff6b2b, puddle: 0xff3b00, label: 'Molten Lava', dmg: 12 },
+      frost:  { color: 0x70e0ff, puddle: 0x38bdf8, label: 'Blizzard Mist', dmg: 9 },
+      plasma: { color: 0xe879f9, puddle: 0xa855f7, label: 'Plasma Field', dmg: 11 }
+    }[kind] || { color: 0x4dff6b, puddle: 0x22c55e, label: 'Toxic Gas', dmg: 10 };
+
+    const group = new THREE.Group();
+    group.position.set(x, 0, z);
+
+    const puddleMat = glowingMaterial(cfg.puddle, 0.34);
+    const puddle = new THREE.Mesh(new THREE.CircleGeometry(radius, 24), puddleMat);
+    puddle.rotation.x = -Math.PI / 2;
+    puddle.position.y = 0.045;
+    group.add(puddle);
+
+    // 5 billowing animated translucent puffs that drift & swirl!
+    const puffs = [];
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const dist = (i === 0) ? 0.1 : radius * 0.46;
+      const pMat = glowingMaterial(cfg.color, 0.30);
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(radius * (i === 0 ? 0.38 : 0.28), 10, 10), pMat);
+      puff.position.set(Math.cos(a) * dist, 0.36 + (i % 2) * 0.26, Math.sin(a) * dist);
+      group.add(puff);
+      puffs.push({ mesh: puff, mat: pMat, baseAngle: a, baseDist: dist, baseY: puff.position.y });
+    }
+
+    this.vfxContainer.add(group);
+    this.floor.gasClouds.push({
+      x, z, radius, kind, cfg,
+      group, puddleMat, puffs,
+      age: 0, dur, expired: false
+    });
+  }
+
+  updateGasClouds(dt) {
+    if (!this.floor?.gasClouds?.length) return;
+    let inCloud = null;
+    for (const c of this.floor.gasClouds) {
+      if (c.expired) continue;
+      c.age += dt;
+      const fade = c.age > c.dur - 1.2 ? Math.max(0, (c.dur - c.age) / 1.2) : Math.min(1, c.age / 0.35);
+      c.puddleMat.opacity = 0.34 * fade;
+
+      // Swirling, bubbling cloud animation
+      c.group.rotation.y += dt * (c.kind === 'plasma' ? 1.8 : 0.85);
+      for (let i = 0; i < c.puffs.length; i++) {
+        const p = c.puffs[i];
+        const bob = Math.sin(this.floorTime * 3.8 + i * 1.4) * 0.16;
+        p.mesh.position.y = p.baseY + bob;
+        const sc = 0.88 + Math.sin(this.floorTime * 4.2 + i) * 0.18;
+        p.mesh.scale.setScalar(sc);
+        p.mat.opacity = 0.30 * fade;
+      }
+
+      if (c.age >= c.dur) {
+        c.expired = true;
+        this.vfxContainer.remove(c.group);
+        continue;
+      }
+
+      const safe = this.isDashing || this.lockerState.mode === 'inside' || this.ventAnim.mode !== 'none';
+      if (!safe && fade > 0.25 && Math.hypot(this.player.x - c.x, this.player.z - c.z) <= c.radius * 0.92) {
+        inCloud = c;
+      }
+    }
+    this.floor.gasClouds = this.floor.gasClouds.filter(c => !c.expired);
+
+    if (inCloud && this.gasTickCD <= 0) {
+      this.gasTickCD = 0.62;
+      this.applyPlayerDamage(inCloud.cfg.dmg, `${this.floorState.bossName} ${inCloud.cfg.label}`);
+    }
   }
 
   spawnBossHazard(x, z, radius = 2.2, color = 0xff3e00) {
@@ -1522,7 +1919,7 @@ export class GameEngine {
         h.detonated = true;
         this.vfxContainer.remove(h.outer);
         this.vfxContainer.remove(h.inner);
-        soundEngine.play('fireball', 0.85);
+        soundEngine.play('bombExplode', 0.85);
         this.spawnBurst(h.x, 0.8, h.z, h.color, h.radius * 0.9, 0.36);
         this.spawnRipple(h.x, h.z, h.radius, h.color);
         const safe = this.isDashing || this.lockerState.mode === 'inside' || this.ventAnim.mode !== 'none';
@@ -1756,20 +2153,42 @@ export class GameEngine {
         }
       }
 
-      // Boss unique telegraphed arena hazard skills (faster when enraged at <= 2 HP!)
+      // Boss unique animated bomb & toxic/elemental attack volleys (faster when enraged at <= 2 HP!)
       if (e.archetype === 'bossWarden' && !sniperMode) {
-        e.bossSkillCD = (e.bossSkillCD ?? 4.5) - dt;
-        if (e.bossSkillCD <= 0 && dToPlayer < 16.0) {
+        e.bossSkillCD = (e.bossSkillCD ?? 3.8) - dt;
+        if (e.bossSkillCD <= 0 && dToPlayer < 17.5) {
           const enraged = e.health <= 2;
-          e.bossSkillCD = enraged ? 4.2 : 6.0;
-          const hzColor = this.floor.contract?.accentHex ?? 0xff453a;
+          e.bossSkillCD = enraged ? 4.4 : 5.8;
+          e.attackCycle = (e.attackCycle || 0) + 1;
+
+          // Boss arms raise dramatically for bomb throw!
+          if (e.rig.leftArm) e.rig.leftArm.rotation.x = -1.6;
+          if (e.rig.rightArm) e.rig.rightArm.rotation.x = -1.6;
+          setTimeout(() => {
+            if (e.rig?.leftArm) e.rig.leftArm.rotation.x = 0;
+            if (e.rig?.rightArm) e.rig.rightArm.rotation.x = 0;
+          }, 360);
+
+          const primaryKind = this.getBossCloudKind(e.bossStyle);
+          const bombKind = (e.attackCycle % 2 === 1) ? primaryKind : 'cluster';
+          const count = enraged ? 3 : 2;
           const aim1 = this.pushOutOfWalls(this.player.x, this.player.z, 0.7);
-          this.spawnBossHazard(aim1.x, aim1.z, enraged ? 2.45 : 2.15, 1.35, hzColor, enraged ? 30 : 24);
-          const ang = Math.random() * Math.PI * 2;
-          const aim2 = this.pushOutOfWalls(this.player.x + Math.cos(ang) * 3.1, this.player.z + Math.sin(ang) * 3.1, 0.7);
-          this.spawnBossHazard(aim2.x, aim2.z, 2.0, 1.55, hzColor, 22);
-          soundEngine.play('suspicionPing', 0.85);
-          this.cb.onBanner?.(`⚠️ ${this.floorState.bossName} LAUNCHED HAZARD STRIKE! DODGE!`, 1800);
+          this.launchBossBomb(e, aim1.x, aim1.z, bombKind, 0.78);
+          for (let k = 1; k < count; k++) {
+            const ang = (k / (count - 1)) * Math.PI * 1.3 + Math.random() * 1.2;
+            const dist = 2.6 + Math.random() * 1.6;
+            const aimK = this.pushOutOfWalls(this.player.x + Math.cos(ang) * dist, this.player.z + Math.sin(ang) * dist, 0.7);
+            this.launchBossBomb(e, aimK.x, aimK.z, k === 2 ? 'cluster' : bombKind, 0.85 + k * 0.14);
+          }
+
+          const callouts = {
+            toxic:   `☠️ ${this.floorState.bossName.toUpperCase()} LAUNCHED TOXIC GAS BOMBS!`,
+            lava:    `🌋 ${this.floorState.bossName.toUpperCase()} LOBBED MOLTEN LAVA BOMBS!`,
+            frost:   `❄️ ${this.floorState.bossName.toUpperCase()} DEPLOYED CRYO SPIKE MINES!`,
+            plasma:  `⚡ ${this.floorState.bossName.toUpperCase()} DROPPED PLASMA STRIKE BOMBS!`,
+            cluster: `💣 ${this.floorState.bossName.toUpperCase()} THREW CLUSTER BOMBS! DODGE!`
+          };
+          this.cb.onBanner?.(callouts[bombKind] || callouts.cluster, 2100);
         }
       }
 
@@ -1792,13 +2211,11 @@ export class GameEngine {
         e.combatAlert = true;
         e.suspicion = 1.0;
         setAlertBadgeState(e.rig.alertBadge, 'alert');
-        // Refresh 10s Red Alert whenever an enemy actively has eyes on you
         if (this.redAlertRem <= 0.01) {
           this.triggerRedAlert(e.archetype === 'bossWarden' ? this.floorState.bossName : (ENEMY_STATS[e.archetype]?.name || 'Guard'), this.player.x, this.player.z);
         } else {
           this.redAlertRem = Math.max(this.redAlertRem, 10.0);
         }
-        // Slowly close distance if far, otherwise hold aim & fire!
         if (e.archetype !== 'laserSniper' && dToPlayer > 5.2) {
           this.moveEnemyToward(e, this.player.x, this.player.z, effSpeed * 0.72, dt);
         }
@@ -1806,7 +2223,6 @@ export class GameEngine {
           this.fireEnemyBullet(e);
         }
       } else if (e.searchQueue.length > 0 && e.archetype !== 'laserSniper') {
-        // Priority 1: High-Alert / Red-Alert Off-Patrol Search (random floor spots!)
         const tgt = e.searchQueue[0];
         const arrivedOrBlocked = this.moveEnemyToward(e, tgt.x, tgt.z, Math.max(2.7, effSpeed), dt);
         if (arrivedOrBlocked) {
@@ -1872,8 +2288,12 @@ export class GameEngine {
           this.floorState.alerts += 1;
           soundEngine.play('bodyFound', 1.0);
           this.cameraCtrl.triggerShake(0.22);
-          this.cb.onBanner?.('☠️ BODY FOUND! GUARDS ON HIGH ALERT!');
-          this.alertGuardsToLocation(cx, cz, 12.5, true, 'BODY FOUND ALERT');
+          if (sniperMode) {
+            this.triggerSniperRetaliation(cx, cz, '🚨 BODY FOUND! GUARDS RETALIATING — MOVE TO NEW COVER!');
+          } else {
+            this.cb.onBanner?.('☠️ BODY FOUND! GUARDS ON HIGH ALERT!');
+            this.alertGuardsToLocation(cx, cz, 12.5, true, 'BODY FOUND ALERT');
+          }
           break;
         }
       }
@@ -2067,6 +2487,56 @@ export class GameEngine {
     soundEngine.play(e.archetype === 'laserSniper' ? 'laserShot' : 'gunshot', 0.92);
   }
 
+  fireRetaliationShot(e, tx, tz) {
+    // Guard counter-fire directed up at the player's last firing spot on the Sniper Balcony!
+    const dx = tx - e.x;
+    const dz = tz - e.z;
+    const angle = Math.atan2(dx, dz) + (Math.random() - 0.5) * 0.06;
+    e.yaw = Math.atan2(-dx, -dz);
+    e.rig.root.rotation.y = e.yaw;
+    const spd = 17.5;
+    const vx = Math.sin(angle) * spd;
+    const vz = Math.cos(angle) * spd;
+    const startX = e.x + Math.sin(angle) * 0.65;
+    const startZ = e.z + Math.cos(angle) * 0.65;
+    const startY = (e.y || 0) + (e.archetype === 'detectorDrone' ? 1.55 : 1.05);
+    const color = 0xff2e4c;
+
+    const mesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.08, 0.72, 8),
+      glowingMaterial(color, 0.98)
+    );
+    mesh.position.set(startX, startY, startZ);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(vx, 0, vz).normalize());
+    this.vfxContainer.add(mesh);
+
+    this.spawnBurst(startX, startY, startZ, color, 0.55, 0.16);
+    soundEngine.play('laserShot', 0.85);
+    this.bullets.push({
+      mesh,
+      x: startX,
+      y: startY,
+      z: startZ,
+      vx,
+      vz,
+      damage: 24,
+      color,
+      source: 'Retaliating Guard',
+      ignoreParapet: true,
+      age: 0,
+      alive: true
+    });
+  }
+
+  isBulletBlocked(x, z, r, ignoreParapet = false) {
+    for (const w of this.floor.walls) {
+      if (w.active === false) continue;
+      if (ignoreParapet && w.isParapet) continue;
+      if (x >= w.minX - r && x <= w.maxX + r && z >= w.minZ - r && z <= w.maxZ + r) return true;
+    }
+    return false;
+  }
+
   updateBullets(dt) {
     const halfW = this.floor.width * 0.5;
     const halfD = this.floor.depth * 0.5;
@@ -2078,14 +2548,14 @@ export class GameEngine {
       b.mesh.position.set(b.x, b.y, b.z);
 
       // Out of bounds or expired
-      if (b.age > 2.2 || Math.abs(b.x) > halfW || Math.abs(b.z) > halfD) {
+      if (b.age > 2.6 || Math.abs(b.x) > halfW || Math.abs(b.z) > halfD) {
         b.alive = false;
         this.vfxContainer.remove(b.mesh);
         continue;
       }
 
-      // Blocked by solid walls, desks, server racks, or glass partitions!
-      if (this.isWallBlocked(b.x, b.z, 0.14)) {
+      // Blocked by solid walls, sniper cover pillars, desks, server racks, or glass partitions!
+      if (this.isBulletBlocked(b.x, b.z, 0.14, Boolean(b.ignoreParapet))) {
         b.alive = false;
         this.vfxContainer.remove(b.mesh);
         this.spawnBurst(b.x, b.y, b.z, b.color, 0.42, 0.18);
@@ -2408,6 +2878,172 @@ export class GameEngine {
     }
     this.floorState.isHacking = hacking;
     this.floorState.hackProgress = best;
+    if (hacking) this.floorState.interactLabel = '💻 HACKING';
+  }
+
+  updateHostages(dt) {
+    if (!this.floor?.hostages?.length) return;
+    let rescuing = false, best = 0;
+    for (const h of this.floor.hostages) {
+      if (h.rescued) {
+        if (h.extractAnim < 1) {
+          h.extractAnim = Math.min(1, h.extractAnim + dt * 2.4);
+          h.rig.root.position.y = h.extractAnim * 2.2;
+          h.rig.root.scale.setScalar(Math.max(0.02, 1 - h.extractAnim));
+          if (h.extractAnim >= 1) this.floor.root.remove(h.rig.root);
+        }
+        continue;
+      }
+      if (h.label) h.label.position.y = 2.05 + Math.sin(this.floorTime * 3.5) * 0.12;
+      if (h.rig.head) h.rig.head.rotation.y = Math.sin(this.floorTime * 2.1 + h.x) * 0.35;
+
+      if (Math.hypot(this.player.x - h.x, this.player.z - h.z) <= 1.95) {
+        rescuing = true;
+        h.progress = Math.min(1, h.progress + dt / 1.45);
+        best = Math.max(best, h.progress);
+        const sc = 1 - h.progress * 0.30;
+        if (h.ring) h.ring.scale.set(sc, sc, 1);
+        this.hackTickTimer -= dt;
+        if (this.hackTickTimer <= 0) {
+          this.hackTickTimer = 0.32;
+          soundEngine.play('hackTick', 0.72);
+        }
+        if (h.progress >= 1) {
+          h.rescued = true;
+          h.extractAnim = 0;
+          if (h.ring) h.ring.visible = false;
+          if (h.label) h.label.visible = false;
+          soundEngine.play('hostageFree', 1.0);
+          this.spawnPoof(h.x, h.z, 0x38f59e);
+          this.spawnBurst(h.x, 1.0, h.z, 0x4cf5a6, 1.8, 0.45);
+          this.floorState.rescues += 1;
+          this.run.cash += 200;
+          this.run.xp += 60;
+          this.cb.onBanner?.('🆘 HOSTAGE RESCUED & EXTRACTED! +$200', 1800);
+        }
+      } else if (h.progress > 0) {
+        h.progress = Math.max(0, h.progress - dt * 0.40);
+      }
+    }
+    if (rescuing) {
+      this.floorState.isHacking = true;
+      this.floorState.hackProgress = best;
+      this.floorState.interactLabel = '🆘 FREEING HOSTAGE';
+    }
+  }
+
+  updateSabotageTargets(dt, fuseOnly = false) {
+    if (!this.floor?.sabotageTargets?.length) return;
+    let planting = false, best = 0;
+
+    for (const s of this.floor.sabotageTargets) {
+      if (s.label) s.label.position.y = 2.62 + Math.sin(this.floorTime * 3.4) * 0.12;
+      if (s.state !== 'destroyed' && s.rings) {
+        const spin = s.state === 'armed' ? 7.5 : 2.0;
+        s.rings[0].rotation.z += dt * spin;
+        s.rings[1].rotation.z -= dt * spin;
+      }
+
+      if (s.state === 'destroyed') continue;
+
+      if (s.state === 'armed') {
+        s.fuseRem -= dt;
+        s.beepTimer -= dt;
+        if (s.c4Mesh) {
+          const blink = Math.sin(this.floorTime * (s.fuseRem < 1.0 ? 28 : 14)) > 0;
+          s.c4Mesh.scale.setScalar(blink ? 1.25 : 0.92);
+        }
+        if (s.beepTimer <= 0 && s.fuseRem > 0.05) {
+          s.beepTimer = s.fuseRem < 1.0 ? 0.22 : 0.46;
+          soundEngine.play('c4Beep', 0.9);
+        }
+        if (s.fuseRem <= 0) {
+          s.state = 'destroyed';
+          if (s.c4Mesh) s.group.remove(s.c4Mesh);
+          s.coreMesh.material = clayMaterial(0x1f242d, 0.9);
+          s.ring.visible = false;
+          if (s.label) {
+            const done = makeFloatingLabel('✓ DESTROYED', 'rgba(8,36,24,0.92)', '#4cf5a6', '#38f58f');
+            done.position.copy(s.label.position);
+            s.group.add(done);
+            s.group.remove(s.label);
+            s.label = done;
+          }
+
+          // MASSIVE C4 SABOTAGE DETONATION!
+          soundEngine.play('bombExplode', 1.0);
+          soundEngine.play('glassBreak', 0.8);
+          this.cameraCtrl.triggerShake(0.48);
+          this.spawnBurst(s.x, 1.1, s.z, 0xff5a1f, 3.8, 0.60);
+          this.spawnBurst(s.x, 1.5, s.z, 0xfff0b3, 1.8, 0.34);
+          this.spawnRipple(s.x, s.z, 4.8, 0xff8c00);
+
+          // Blast eliminates nearby guards!
+          for (const e of this.floor.enemies) {
+            if (e.alive && Math.hypot(e.x - s.x, e.z - s.z) <= 4.4) {
+              this.damageEnemy(e);
+            }
+          }
+          // Blast hurts player if they didn't run clear!
+          const safe = this.isDashing || this.lockerState.mode === 'inside' || this.ventAnim.mode !== 'none';
+          if (!safe && Math.hypot(this.player.x - s.x, this.player.z - s.z) <= 3.6) {
+            this.applyPlayerDamage(28, 'C4 Blast');
+          }
+
+          this.floorState.sabotages += 1;
+          this.run.cash += 220;
+          this.run.xp += 65;
+          this.cb.onBanner?.('💥 REACTOR CORE DESTROYED! +$220 · RELOCATE!', 2100);
+          this.alertGuardsToLocation(s.x, s.z, 13.0, true, '💥 SABOTAGE ALERT');
+        }
+        continue;
+      }
+
+      // Intact core: stand inside ring for 1.55s to plant C4!
+      if (!fuseOnly && Math.hypot(this.player.x - s.x, this.player.z - s.z) <= 2.05) {
+        planting = true;
+        s.progress = Math.min(1, s.progress + dt / 1.55);
+        best = Math.max(best, s.progress);
+        const sc = 1 - s.progress * 0.28;
+        s.ring.scale.set(sc, sc, 1);
+        this.hackTickTimer -= dt;
+        if (this.hackTickTimer <= 0) {
+          this.hackTickTimer = 0.30;
+          soundEngine.play('c4Beep', 0.65);
+        }
+        if (s.progress >= 1) {
+          s.state = 'armed';
+          s.fuseRem = 2.6;
+          s.beepTimer = 0.1;
+          s.ring.material = glowingMaterial(0xff2e44, 0.92);
+          s.ring.scale.set(1.15, 1.15, 1);
+
+          // Attach visible blinking C4 charge onto core!
+          const c4 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.16), glowingMaterial(0xff2e44, 0.98));
+          c4.position.set(0, 1.05, 0.45);
+          s.group.add(c4);
+          s.c4Mesh = c4;
+
+          if (s.label) {
+            const armedLbl = makeFloatingLabel('⏱️ C4 ARMED — RUN!', 'rgba(68,12,18,0.95)', '#ff7885', '#ff2e44');
+            armedLbl.position.copy(s.label.position);
+            s.group.add(armedLbl);
+            s.group.remove(s.label);
+            s.label = armedLbl;
+          }
+          soundEngine.play('c4Beep', 1.0);
+          this.cb.onBanner?.('💣 C4 PLANTED! 2.6s — GET CLEAR!', 1800);
+        }
+      } else if (s.progress > 0) {
+        s.progress = Math.max(0, s.progress - dt * 0.35);
+      }
+    }
+
+    if (planting) {
+      this.floorState.isHacking = true;
+      this.floorState.hackProgress = best;
+      this.floorState.interactLabel = '💣 PLANTING C4';
+    }
   }
 
   updateCashOrbs(dt) {
@@ -2719,6 +3355,8 @@ export class GameEngine {
       objectiveDone: this.isObjectiveComplete,
       kos: this.floorState.kos,
       hacks: this.floorState.hacks,
+      rescues: this.floorState.rescues,
+      sabotages: this.floorState.sabotages,
       element: this.loadout.element,
       power: this.loadout.power,
       elementLevel: this.loadout.elementLevel || 1,
@@ -2730,16 +3368,19 @@ export class GameEngine {
       damageFlashRem: this.damageFlashRem,
       isHacking: this.floorState.isHacking,
       hackProgress: this.floorState.hackProgress,
+      interactLabel: this.floorState.interactLabel || '💻 HACKING',
       inHideLocker: this.floorState.inHideLocker,
       lockerInside: this.lockerState.mode === 'inside',
       highAlertActive: this.floorState.highAlertActive,
-      lowHpAvailable: this.run.hp > 0 && this.run.hp <= this.run.maxHp * 0.45 && !this.sniper?.active,
+      lowHpAvailable: this.run.hp > 0 && this.run.hp <= this.run.maxHp * 0.45,
       bossHp: this.floorState.bossHp,
       bossMaxHp: this.floorState.bossMaxHp,
       bossName: this.floorState.bossName,
       isSniperMode: Boolean(this.sniper?.active),
+      isSniperZoomed: Boolean(this.sniper?.active && this.sniper.zoom > 1.5),
       sniperZoom: this.sniper?.zoom || 1,
       sniperFireCD: this.sniper?.fireCD || 0,
+      sniperRetaliateRem: this.sniper?.retaliateRem || 0,
       blackoutRem: this.blackoutRem,
       invisRem: this.invisRem
     }, force);

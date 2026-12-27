@@ -128,17 +128,19 @@
     <div id="suspicion-vignette" class="suspicion-vignette"></div>
     <div id="red-alert-overlay" class="red-alert-overlay hidden"></div>
 
-    <!-- SNIPER OVERWATCH SCOPE OVERLAY (FLOOR 3) -->
+    <!-- SNIPER OVERWATCH SCOPE OVERLAY (FLOOR 3 — MOBILE BALCONY + 2.5x SCOPE!) -->
     <div id="sniper-overlay" class="sniper-overlay hidden">
-      <div class="sniper-vignette"></div>
-      <div class="sniper-reticle">
-        <div class="reticle-ring"></div>
-        <div class="reticle-line-h"></div>
-        <div class="reticle-line-v"></div>
-        <div class="reticle-dot"></div>
+      <div id="sniper-lens" class="sniper-lens hidden">
+        <div class="sniper-vignette"></div>
+        <div class="sniper-reticle">
+          <div class="reticle-ring"></div>
+          <div class="reticle-line-h"></div>
+          <div class="reticle-line-v"></div>
+          <div class="reticle-dot"></div>
+        </div>
       </div>
       <div class="sniper-controls">
-        <button id="btn-sniper-zoom" class="sniper-zoom-btn" aria-label="Toggle Scope Zoom">🔍 1.0×</button>
+        <button id="btn-sniper-zoom" class="sniper-zoom-btn" aria-label="Toggle Scope Zoom">🔭 1.0×</button>
         <button id="btn-sniper-fire" class="sniper-fire-btn" aria-label="Fire Sniper Shot">🎯<span>FIRE</span></button>
       </div>
     </div>
@@ -200,7 +202,7 @@
       <div class="mission-drawer-foot">Tap top-right goal anytime to read or hide</div>
     </aside>
 
-    <!-- CONTEXTUAL SUB-BANNERS (RED ALERT, BODY-FOUND ALERT COUNTDOWN, BOSS HP, HACK PROGRESS, ACTION TOASTS) -->
+    <!-- CONTEXTUAL SUB-BANNERS (RED ALERT, BODY-FOUND ALERT COUNTDOWN, BOSS HP, INTERACT PROGRESS, ACTION TOASTS) -->
     <div class="hud-sub-stack">
       <div id="hud-red-alert" class="hud-pill red-alert-pill hidden">
         <span class="red-alert-dot"></span>
@@ -217,7 +219,7 @@
         <div id="boss-pips" class="boss-pips"></div>
       </div>
       <div id="hud-hack" class="hud-pill hack-pill hidden">
-        <span>💻 HACKING <strong id="hack-pct">0%</strong></span>
+        <span><span id="hack-label">💻 HACKING</span> <strong id="hack-pct">0%</strong></span>
         <div class="hack-track"><div id="hack-fill" class="hack-fill"></div></div>
       </div>
       <div id="hud-banner" class="hud-pill banner-pill hidden"></div>

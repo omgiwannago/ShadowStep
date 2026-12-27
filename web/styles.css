@@ -504,13 +504,13 @@ html, body {
 }
 .combo-fill { height: 100%; background: #fff3b0; }
 
-.hud-right { text-align: right; max-width: 48vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-right { text-align: right; max-width: 42vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9.5px; padding: 6px 8px; }
 .hud-right.goal-ready { color: var(--emerald); border-color: rgba(76, 245, 166, 0.55); background: rgba(10, 38, 26, 0.88); }
 
 .hud-goal-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   pointer-events: auto;
   cursor: pointer;
   border-color: rgba(77, 224, 255, 0.42);
@@ -1264,6 +1264,11 @@ html, body {
   position: absolute;
   inset: 0;
   z-index: 8;
+  pointer-events: none;
+}
+.sniper-lens {
+  position: absolute;
+  inset: 0;
   pointer-events: none;
 }
 .sniper-vignette {

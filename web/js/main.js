@@ -60,7 +60,7 @@ function setMissionBrief(data) {
 function renderMissionChecklist(h) {
   if (!currentMission) return;
   const obj = currentMission.objective || {};
-  const key = `${currentMission.title}|${h.kos}|${h.hacks}|${h.objectiveDone}|${h.bossHp}`;
+  const key = `${currentMission.title}|${h.kos}|${h.hacks}|${h.rescues}|${h.sabotages}|${h.objectiveDone}|${h.bossHp}`;
   if (key === lastChecklistKey) return;
   lastChecklistKey = key;
 
@@ -75,6 +75,12 @@ function renderMissionChecklist(h) {
       } else if (obj.type === 'dataHeist') {
         done = (h.hacks || 0) >= (obj.targetHacks || 1);
         suffix = ` (${Math.min(h.hacks || 0, obj.targetHacks)}/${obj.targetHacks})`;
+      } else if (obj.type === 'rescue') {
+        done = (h.rescues || 0) >= (obj.targetRescues || 1);
+        suffix = ` (${Math.min(h.rescues || 0, obj.targetRescues)}/${obj.targetRescues})`;
+      } else if (obj.type === 'sabotage') {
+        done = (h.sabotages || 0) >= (obj.targetSabotages || 1);
+        suffix = ` (${Math.min(h.sabotages || 0, obj.targetSabotages)}/${obj.targetSabotages})`;
       } else if (obj.type === 'boss') {
         done = h.objectiveDone;
       }
@@ -381,17 +387,18 @@ function renderHUD(h) {
   hudGoalBtn.classList.toggle('goal-ready', h.objectiveDone);
   renderMissionChecklist(h);
 
-  // Sniper Overwatch Mode Overlay vs Normal Stealth Controls
+  // Mobile Sniper Overwatch HUD vs Normal Stealth HUD (Joystick & HP STAY ACTIVE on Sniper Balcony!)
   const isSniper = Boolean(h.isSniperMode);
   document.getElementById('sniper-overlay').classList.toggle('hidden', !isSniper);
-  document.getElementById('joy-base').classList.toggle('hidden', isSniper);
+  document.getElementById('sniper-lens').classList.toggle('hidden', !(isSniper && h.isSniperZoomed));
+  document.getElementById('joy-base').classList.remove('hidden');
+  document.getElementById('hud-vitals-row').classList.remove('hidden');
   document.getElementById('hud-power-pill').classList.toggle('hidden', isSniper);
-  document.getElementById('hud-vitals-row').classList.toggle('hidden', isSniper);
   if (isSniper) {
     document.getElementById('btn-recenter').classList.add('hidden');
-    document.getElementById('btn-sniper-zoom').textContent = `🔍 ${(h.sniperZoom || 1).toFixed(1)}×`;
-    document.getElementById('btn-sniper-fire').disabled = (h.sniperFireCD || 0) > 0.05;
-    joyHint.textContent = 'DRAG SCOPE TO AIM · TAP FIRE · SHOOT FUEL BARRELS';
+    document.getElementById('btn-sniper-zoom').textContent = `🔭 ${(h.sniperZoom || 1).toFixed(1)}×`;
+    document.getElementById('btn-sniper-fire').disabled = (h.sniperFireCD || 0) > 0.05 || h.lockerInside;
+    joyHint.textContent = 'BOTTOM: MOVE COVER · TOP: AIM · TAP FIRE';
     joyHint.style.opacity = '0.82';
   } else {
     joyHint.textContent = 'DRAG TO MOVE · RELEASE TO HIDE';
@@ -425,7 +432,7 @@ function renderHUD(h) {
     document.getElementById('red-alert-fill').style.width = `${Math.max(0, Math.min(100, (h.redAlertRem / 10.0) * 100))}%`;
   }
 
-  // Body-Found / Noise Guard High-Alert Countdown Pill!
+  // Body-Found / Retaliation / Sabotage Guard High-Alert Countdown Pill!
   const inBodyAlert = !inRedAlert && (h.bodyAlertRem || 0) > 0.05;
   const bodyPill = document.getElementById('hud-body-alert');
   bodyPill.classList.toggle('hidden', !inBodyAlert);
@@ -451,10 +458,11 @@ function renderHUD(h) {
     bossWrap.classList.add('hidden');
   }
 
-  // Hack Progress
+  // Dynamic Interaction Progress (Hacking / Freeing Hostage / Planting C4)
   const hackEl = document.getElementById('hud-hack');
   if (h.isHacking) {
     hackEl.classList.remove('hidden');
+    document.getElementById('hack-label').textContent = h.interactLabel || '💻 HACKING';
     document.getElementById('hack-pct').textContent = `${Math.round(h.hackProgress * 100)}%`;
     document.getElementById('hack-fill').style.width = `${Math.round(h.hackProgress * 100)}%`;
   } else {
@@ -463,12 +471,15 @@ function renderHUD(h) {
 
   // Status sub-line
   const subStatus = document.getElementById('hud-sub-status');
-  if (isSniper) {
-    subStatus.textContent = '🎯 OVERWATCH ACTIVE · NO MOVEMENT NEEDED';
-    subStatus.style.color = '#70e0ff';
-  } else if (h.lockerInside) {
-    subStatus.textContent = '🗄️ INSIDE LOCKER · MOVE TO EXIT';
+  if (h.lockerInside) {
+    subStatus.textContent = '🗄️ INSIDE LOCKER · SAFE FROM FIRE · MOVE TO EXIT';
     subStatus.style.color = '#4cf5a6';
+  } else if (isSniper && (h.sniperRetaliateRem || 0) > 0.05) {
+    subStatus.textContent = `🚨 UNDER COUNTER-FIRE (${h.sniperRetaliateRem.toFixed(1)}s) · MOVE COVER!`;
+    subStatus.style.color = '#ff5263';
+  } else if (isSniper) {
+    subStatus.textContent = '🎯 SNIPER BALCONY · MOVE BETWEEN COVER & LOCKERS';
+    subStatus.style.color = '#70e0ff';
   } else if (h.inHideLocker) {
     subStatus.textContent = '🗄️ HIDING IN LOCKER';
     subStatus.style.color = '#4cf5a6';
@@ -741,12 +752,19 @@ gameCanvas.addEventListener('touchstart', (e) => {
   e.preventDefault();
   soundEngine.unlock();
 
-  // Sniper Overwatch touch aiming anywhere on canvas!
+  // Mobile Sniper Overwatch: bottom half moves sniper between cover/lockers, top half aims scope!
   if (engine.sniper?.active) {
-    const t = e.changedTouches[0];
-    if (t && sniperTouchId === null) {
-      sniperTouchId = t.identifier;
-      sniperLastPos = { x: t.clientX, y: t.clientY };
+    for (const t of e.changedTouches) {
+      const inBottomHalf = t.clientY >= window.innerHeight * 0.54;
+      if (inBottomHalf && joyTouchId === null) {
+        joyTouchId = t.identifier;
+        joyOrigin = { x: t.clientX, y: t.clientY };
+        joyCommitted = false;
+        updateJoystickVisual(t.clientX, t.clientY, t.clientX, t.clientY);
+      } else if (!inBottomHalf && sniperTouchId === null) {
+        sniperTouchId = t.identifier;
+        sniperLastPos = { x: t.clientX, y: t.clientY };
+      }
     }
     return;
   }
@@ -786,7 +804,19 @@ gameCanvas.addEventListener('touchmove', (e) => {
 
   if (engine.sniper?.active) {
     for (const t of e.changedTouches) {
-      if (t.identifier === sniperTouchId) {
+      if (t.identifier === joyTouchId) {
+        const dx = t.clientX - joyOrigin.x;
+        const dy = t.clientY - joyOrigin.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist >= 10) joyCommitted = true;
+        const clamped = Math.min(dist, MAX_JOY_R);
+        const nx = dist > 0.01 ? (dx / dist) * (clamped / MAX_JOY_R) : 0;
+        const ny = dist > 0.01 ? -(dy / dist) * (clamped / MAX_JOY_R) : 0;
+        const kx = joyOrigin.x + (dist > 0.01 ? (dx / dist) * clamped : 0);
+        const ky = joyOrigin.y + (dist > 0.01 ? (dy / dist) * clamped : 0);
+        engine.setJoystick(nx, ny, true);
+        updateJoystickVisual(joyOrigin.x, joyOrigin.y, kx, ky);
+      } else if (t.identifier === sniperTouchId) {
         const dx = t.clientX - sniperLastPos.x;
         const dy = t.clientY - sniperLastPos.y;
         sniperLastPos = { x: t.clientX, y: t.clientY };
@@ -851,12 +881,15 @@ const keys = new Set();
 window.addEventListener('keydown', (e) => {
   if (engine.phase !== 'playing') return;
   if (engine.sniper?.active) {
-    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); engine.fireSniperShot(); }
-    if (e.code === 'KeyZ') engine.toggleSniperZoom();
-    if (e.code === 'KeyA' || e.code === 'ArrowLeft') engine.panSniperAim(-16, 0);
-    if (e.code === 'KeyD' || e.code === 'ArrowRight') engine.panSniperAim(16, 0);
-    if (e.code === 'KeyW' || e.code === 'ArrowUp') engine.panSniperAim(0, -16);
-    if (e.code === 'KeyS' || e.code === 'ArrowDown') engine.panSniperAim(0, 16);
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); engine.fireSniperShot(); return; }
+    if (e.code === 'KeyZ') { engine.toggleSniperZoom(); return; }
+    if (e.code === 'ArrowLeft') { engine.panSniperAim(-16, 0); return; }
+    if (e.code === 'ArrowRight') { engine.panSniperAim(16, 0); return; }
+    if (e.code === 'ArrowUp') { engine.panSniperAim(0, -16); return; }
+    if (e.code === 'ArrowDown') { engine.panSniperAim(0, 16); return; }
+    // WASD moves the Sniper Ninja along the balcony between cover & lockers!
+    keys.add(e.code);
+    syncKeyboardMove();
     return;
   }
   keys.add(e.code);
@@ -866,14 +899,14 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
-  if (engine.phase === 'playing' && !engine.sniper?.active) syncKeyboardMove();
+  if (engine.phase === 'playing') syncKeyboardMove();
 });
 function syncKeyboardMove() {
   let dx = 0, dy = 0;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) dx -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) dx += 1;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) dy += 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) dy -= 1;
+  if (keys.has('KeyA') || (!engine.sniper?.active && keys.has('ArrowLeft'))) dx -= 1;
+  if (keys.has('KeyD') || (!engine.sniper?.active && keys.has('ArrowRight'))) dx += 1;
+  if (keys.has('KeyW') || (!engine.sniper?.active && keys.has('ArrowUp'))) dy += 1;
+  if (keys.has('KeyS') || (!engine.sniper?.active && keys.has('ArrowDown'))) dy -= 1;
   const held = dx !== 0 || dy !== 0;
   engine.setJoystick(dx, dy, held);
 }
@@ -883,14 +916,14 @@ gameCanvas.addEventListener('wheel', (e) => {
   engine.cameraCtrl.applyZoomRatio(e.deltaY > 0 ? 0.92 : 1.08);
 }, { passive: false });
 
-// Mouse drag fallback on desktop (Joystick on stealth floors, Scope Aim on Sniper floor!)
+// Mouse drag fallback on desktop (Bottom half = Movement Joystick; Top half on Sniper floor = Scope Aim!)
 let mouseJoy = false;
 let mouseSniper = false;
 let mouseLast = { x: 0, y: 0 };
 gameCanvas.addEventListener('mousedown', (e) => {
   if (engine.phase !== 'playing' || e.button !== 0) return;
   soundEngine.unlock();
-  if (engine.sniper?.active) {
+  if (engine.sniper?.active && e.clientY < window.innerHeight * 0.54) {
     mouseSniper = true;
     mouseLast = { x: e.clientX, y: e.clientY };
     return;
