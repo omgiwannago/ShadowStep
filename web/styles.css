@@ -1070,3 +1070,294 @@ html, body {
 .downed-note { font-size: 11px; font-weight: 600; color: var(--text-muted); line-height: 1.4; }
 .btn-gold { background: linear-gradient(180deg, #ffe066, #f5b922); color: #0b0e16; }
 .btn-gold:disabled { opacity: 0.42; cursor: not-allowed; }
+
+/* ---------- V6 CONTRACT PICKER, PREVIEW-BUY, BODY ALERT & SNIPER SCOPE ---------- */
+.contract-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.contract-arrow {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.contract-arrow:active { transform: scale(0.92); }
+.contract-info {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.contract-badge {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--cyan);
+}
+.contract-name {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fff;
+  margin-top: 1px;
+}
+.contract-sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loadout-preview-card { position: relative; }
+.preview-badge {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: rgba(255, 214, 71, 0.94);
+  color: #0b0e16;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.elem-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.elem-filter-btn {
+  padding: 7px 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.elem-filter-btn.active {
+  color: #0b0e16;
+  border-color: transparent;
+}
+
+.loadout-card.previewing {
+  border-color: var(--gold) !important;
+  background: rgba(255, 214, 71, 0.12);
+  box-shadow: 0 0 16px rgba(255, 214, 71, 0.28);
+}
+
+.purchase-confirm-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(28, 36, 56, 0.98), rgba(16, 22, 36, 0.98));
+  border: 1.6px solid var(--gold);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.purchase-confirm-info { flex: 1; min-width: 0; }
+.pc-kicker { font-size: 9px; font-weight: 900; letter-spacing: 0.12em; color: var(--gold); }
+.pc-name { font-size: 13.5px; font-weight: 900; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-desc { font-size: 10.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.purchase-confirm-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.btn-pc-cancel {
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.btn-pc-buy {
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: none;
+  background: linear-gradient(180deg, #ffe066, #f5b922);
+  color: #0b0e16;
+  font-size: 10.5px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(255, 214, 71, 0.35);
+}
+.btn-pc-buy:disabled {
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.45);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* Body-Found / High-Alert Guard Countdown Pill */
+.body-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(68, 34, 8, 0.94);
+  border-color: rgba(255, 168, 46, 0.90);
+  color: #fff0d4;
+  box-shadow: 0 0 16px rgba(255, 148, 38, 0.52);
+}
+.body-alert-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ffaa2b;
+  box-shadow: 0 0 8px #ffaa2b;
+  animation: redAlarmBlink 0.5s ease-in-out infinite alternate;
+}
+.body-alert-track {
+  width: 58px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+.body-alert-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #ff922b, #ffd43b);
+}
+
+/* Bottom-Left Passive Auto-Power Indicator Pill (replaces manual skill button!) */
+.power-auto-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 107, 56, 0.55);
+  background: rgba(12, 18, 28, 0.84);
+  pointer-events: none;
+}
+.power-auto-ico { font-size: 18px; line-height: 1; }
+.power-auto-text { display: flex; flex-direction: column; text-align: left; line-height: 1.15; }
+.power-auto-text strong { font-size: 9.5px; font-weight: 900; color: #fff; letter-spacing: 0.05em; }
+.power-auto-text span { font-size: 8px; font-weight: 800; color: var(--emerald); letter-spacing: 0.08em; }
+
+/* Sniper Overwatch Scope Overlay (Floor 3) */
+.sniper-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+}
+.sniper-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%,
+    rgba(0, 0, 0, 0) 27%,
+    rgba(6, 12, 20, 0.35) 39%,
+    rgba(4, 8, 14, 0.88) 54%,
+    rgba(2, 4, 8, 0.96) 100%
+  );
+}
+.sniper-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(68vw, 270px);
+  height: min(68vw, 270px);
+}
+.reticle-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(98, 236, 255, 0.72);
+  box-shadow: 0 0 22px rgba(98, 236, 255, 0.25), inset 0 0 18px rgba(98, 236, 255, 0.16);
+}
+.reticle-line-h {
+  position: absolute;
+  left: -18%;
+  right: -18%;
+  top: 50%;
+  height: 1.5px;
+  background: linear-gradient(90deg, rgba(98,236,255,0.12), rgba(98,236,255,0.78) 44%, transparent 48%, transparent 52%, rgba(98,236,255,0.78) 56%, rgba(98,236,255,0.12));
+}
+.reticle-line-v {
+  position: absolute;
+  top: -18%;
+  bottom: -18%;
+  left: 50%;
+  width: 1.5px;
+  background: linear-gradient(180deg, rgba(98,236,255,0.12), rgba(98,236,255,0.78) 44%, transparent 48%, transparent 52%, rgba(98,236,255,0.78) 56%, rgba(98,236,255,0.12));
+}
+.reticle-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #ff3b47;
+  box-shadow: 0 0 10px #ff3b47, 0 0 2px #fff;
+}
+.sniper-controls {
+  position: fixed;
+  right: 16px;
+  bottom: calc(var(--safe-bottom) + 34px);
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+}
+.sniper-zoom-btn {
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(98, 236, 255, 0.65);
+  background: rgba(10, 18, 30, 0.90);
+  color: #a5f3fc;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+}
+.sniper-fire-btn {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  border: 3px solid #ff9494;
+  background: radial-gradient(circle at 35% 30%, #ff4757, #b81426);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  cursor: pointer;
+  box-shadow: 0 0 24px rgba(255, 56, 76, 0.65);
+}
+.sniper-fire-btn span { font-size: 10px; letter-spacing: 0.1em; }
+.sniper-fire-btn:active { transform: scale(0.93); }
+.sniper-fire-btn:disabled { opacity: 0.45; }
+

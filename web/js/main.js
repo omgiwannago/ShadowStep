@@ -1,7 +1,10 @@
 import {
+  CONTRACTS,
   ELEMENTS,
-  WEAPONS,
-  SKINS,
+  ELEMENT_SKINS,
+  ELEMENT_POWERS,
+  getSkinsForElement,
+  getPowersForElement,
   MAX_ELEMENT_LEVEL,
   elementUpgradeCost,
   getElementStats,
@@ -48,11 +51,10 @@ function setMissionBrief(data) {
   lastChecklistKey = '';
   missionDrawerTitle.textContent = data.title;
   missionDrawerText.textContent = data.brief;
-  // Pulse the always-pinned top-right goal badge so the player notices it's clickable!
   hudGoalBtn.classList.remove('pulse');
   void hudGoalBtn.offsetWidth;
   hudGoalBtn.classList.add('pulse');
-  renderMissionChecklist({ kos: 0, hacks: 0, objectiveDone: false, bossHp: data.objective?.type === 'boss' ? 4 : 0 });
+  renderMissionChecklist({ kos: 0, hacks: 0, objectiveDone: false, bossHp: data.objective?.type === 'boss' ? 5 : 0 });
 }
 
 function renderMissionChecklist(h) {
@@ -67,7 +69,7 @@ function renderMissionChecklist(h) {
     let done = false;
     let suffix = '';
     if (idx === 0) {
-      if (obj.type === 'elimination' || obj.type === 'hybrid') {
+      if (obj.type === 'elimination' || obj.type === 'hybrid' || obj.type === 'sniper') {
         done = (h.kos || 0) >= (obj.targetKOs || 1);
         suffix = ` (${Math.min(h.kos || 0, obj.targetKOs)}/${obj.targetKOs})`;
       } else if (obj.type === 'dataHeist') {
@@ -96,7 +98,7 @@ const engine = new GameEngine(document.getElementById('game-canvas'), {
   onBanner: (txt, ms) => showBanner(txt, ms),
   onMissionBrief: (data) => setMissionBrief(data),
   onRecenterVisible: (show) => {
-    document.getElementById('btn-recenter').classList.toggle('hidden', !show);
+    document.getElementById('btn-recenter').classList.toggle('hidden', !show || Boolean(engine.sniper?.active));
   },
   onHUD: (h) => renderHUD(h),
   onPerkOffer: (floorCleared, perks) => showPerkModal(floorCleared, perks),
@@ -113,23 +115,41 @@ function setScreen(name) {
   Object.entries(screens).forEach(([k, el]) => el.classList.toggle('hidden', k !== name));
   menuPreview.active = (name === 'menu');
   loadoutPreview.active = (name === 'loadout');
-  if (name === 'menu') refreshMenu();
-  if (name === 'loadout') refreshLoadout();
+  if (name === 'menu') {
+    pendingPurchase = null;
+    refreshMenu();
+  }
+  if (name === 'loadout') {
+    pendingPurchase = null;
+    browseElementId = progression.profile.equippedElement;
+    refreshLoadout();
+  }
 }
 
-// MARK: - Main Menu Rendering
+// MARK: - Main Menu Rendering (4 Distinct Contracts + Equipped Loadout)
 
 function refreshMenu() {
   const p = progression.profile;
   const lo = progression.loadout;
+  const contract = progression.currentContract;
+
   document.getElementById('menu-level').textContent = `LV ${p.level}`;
   document.getElementById('menu-cash').textContent = `$${p.cash.toLocaleString()}`;
+
+  document.getElementById('menu-contract-badge').textContent = `${contract.badge} · 5 FLOORS`;
+  document.getElementById('menu-contract-badge').style.color = contract.accent;
+  document.getElementById('menu-contract-name').textContent = contract.name;
+  document.getElementById('menu-contract-sub').textContent = `${contract.subtitle} · Boss: ${contract.bossName}`;
+
+  document.getElementById('menu-tag-element').textContent = `${lo.element.icon} ${lo.element.name} L${lo.elementLevel}`;
+  document.getElementById('menu-tag-element').style.color = lo.element.color;
   document.getElementById('menu-tag-skin').textContent = lo.skin.name;
-  document.getElementById('menu-tag-weapon').textContent = lo.weapon.name;
-  document.getElementById('menu-tag-skill').textContent = `${lo.element.skillName} Lv.${lo.elementLevel}`;
-  document.getElementById('menu-tag-skill').style.color = lo.element.color;
-  document.getElementById('menu-subtitle').style.color = lo.element.color;
+  document.getElementById('menu-tag-power').textContent = `${lo.power.icon} ${lo.power.name}`;
+  document.getElementById('menu-tag-power').style.color = lo.element.color;
+
+  document.getElementById('menu-subtitle').style.color = contract.accent;
   document.getElementById('btn-start').style.background = lo.element.color;
+  document.getElementById('btn-start').textContent = `▶ START ${contract.name}`;
   document.getElementById('stat-contracts').textContent = p.totalContractsCleared;
   document.getElementById('stat-kos').textContent = p.totalKOs;
   document.getElementById('stat-ghosts').textContent = p.ghostFloorsCleared;
@@ -137,51 +157,115 @@ function refreshMenu() {
   menuPreview.setLoadout(lo);
 }
 
-// MARK: - Loadout Rendering (Strict 1 Skin / 1 Weapon / 1 Element + Lv 1-5 Skill Upgrades!)
+// MARK: - Loadout Rendering (20 Skins + 12 Auto-Powers + Live 3D Preview & Confirm Purchase!)
 
 let activeLoadoutTab = 'elements';
+let browseElementId = progression.profile.equippedElement;
+let pendingPurchase = null; // { category: 'elements'|'skins'|'powers', item }
+
+function getPreviewLoadout() {
+  if (pendingPurchase) {
+    const { category, item } = pendingPurchase;
+    if (category === 'elements') return progression.getLoadoutFor(item.id);
+    if (category === 'skins') return progression.getLoadoutFor(item.elementId, item.id, null);
+    if (category === 'powers') return progression.getLoadoutFor(item.elementId, null, item.id);
+  }
+  if (activeLoadoutTab === 'skins' || activeLoadoutTab === 'powers') {
+    return progression.getLoadoutFor(browseElementId);
+  }
+  return progression.loadout;
+}
+
+function refreshPurchaseBar() {
+  const bar = document.getElementById('purchase-confirm-bar');
+  const badge = document.getElementById('preview-badge');
+  if (!pendingPurchase) {
+    bar.classList.add('hidden');
+    badge.classList.add('hidden');
+    return;
+  }
+  const { category, item } = pendingPurchase;
+  const catLabel = category === 'skins' ? 'SKIN' : category === 'powers' ? 'AUTO-POWER' : 'ELEMENT';
+  const affordable = progression.canAfford(item.cost);
+
+  badge.textContent = `👁 PREVIEWING ${item.name.toUpperCase()}`;
+  badge.classList.remove('hidden');
+
+  document.getElementById('pc-kicker').textContent = `PREVIEWING LOCKED ${catLabel}`;
+  document.getElementById('pc-name').textContent = `${item.icon || '✨'} ${item.name}`;
+  document.getElementById('pc-desc').textContent = item.subtitle || item.summary || item.passive || '';
+
+  const buyBtn = document.getElementById('btn-pc-buy');
+  buyBtn.disabled = !affordable;
+  buyBtn.textContent = affordable ? `CONFIRM BUY $${item.cost}` : `NEED $${item.cost}`;
+
+  bar.classList.remove('hidden');
+}
+
 function refreshLoadout() {
   const p = progression.profile;
-  const lo = progression.loadout;
+  const eqLo = progression.loadout;
+  const pvLo = getPreviewLoadout();
+
   document.getElementById('loadout-level').textContent = `LV ${p.level}`;
   document.getElementById('loadout-xp-fill').style.width = `${Math.round(progression.levelProgress * 100)}%`;
   document.getElementById('loadout-cash').textContent = `$${p.cash.toLocaleString()}`;
-  document.getElementById('slot-skin').textContent = lo.skin.name;
-  document.getElementById('slot-weapon').textContent = lo.weapon.name;
-  document.getElementById('slot-skill').textContent = `${lo.element.skillName} Lv.${lo.elementLevel}`;
-  document.getElementById('slot-skill').style.color = lo.element.color;
-  document.getElementById('btn-deploy').style.background = lo.element.color;
-  loadoutPreview.setLoadout(lo);
+
+  document.getElementById('slot-element').textContent = `${pvLo.element.icon} ${pvLo.element.name} L${pvLo.elementLevel}`;
+  document.getElementById('slot-element').style.color = pvLo.element.color;
+  document.getElementById('slot-skin').textContent = pvLo.skin.name;
+  document.getElementById('slot-power').textContent = `${pvLo.power.icon} ${pvLo.power.name}`;
+  document.getElementById('slot-power').style.color = pvLo.element.color;
+  document.getElementById('btn-deploy').style.background = eqLo.element.color;
+
+  loadoutPreview.setLoadout(pvLo);
+  refreshPurchaseBar();
 
   document.querySelectorAll('.tab-btn').forEach(btn => {
     const active = btn.dataset.tab === activeLoadoutTab;
     btn.classList.toggle('active', active);
-    btn.style.background = active ? lo.element.color : '';
+    btn.style.background = active ? pvLo.element.color : '';
     btn.style.color = active ? '#0b0e16' : '';
   });
+
+  // Show Element Filter bar on Skins (5 per element) and Powers (3 per element) tabs
+  const elemBar = document.getElementById('loadout-elem-bar');
+  const showFilter = activeLoadoutTab === 'skins' || activeLoadoutTab === 'powers';
+  elemBar.classList.toggle('hidden', !showFilter);
+  if (showFilter) {
+    elemBar.querySelectorAll('.elem-filter-btn').forEach(btn => {
+      const eid = btn.dataset.elem;
+      const active = eid === browseElementId;
+      const eColor = ELEMENTS[eid]?.color || '#ff6b38';
+      btn.classList.toggle('active', active);
+      btn.style.background = active ? eColor : '';
+      btn.style.borderColor = active ? eColor : '';
+    });
+  }
 
   const list = document.getElementById('loadout-list');
   list.innerHTML = '';
 
-  const items = activeLoadoutTab === 'elements' ? Object.values(ELEMENTS)
-    : activeLoadoutTab === 'weapons' ? Object.values(WEAPONS)
-    : Object.values(SKINS);
-
-  const equippedId = activeLoadoutTab === 'elements' ? p.equippedElement
-    : activeLoadoutTab === 'weapons' ? p.equippedWeapon
-    : p.equippedSkin;
+  const items = activeLoadoutTab === 'elements'
+    ? Object.values(ELEMENTS)
+    : activeLoadoutTab === 'skins'
+      ? getSkinsForElement(browseElementId)
+      : getPowersForElement(browseElementId);
 
   for (const item of items) {
     const unlocked = progression.isUnlocked(activeLoadoutTab, item.id);
-    const equipped = equippedId === item.id;
-    const canBuy = progression.canUnlock(activeLoadoutTab, item);
-    const accent = activeLoadoutTab === 'elements' ? item.color
-      : activeLoadoutTab === 'skins' ? item.swatchB
-      : lo.element.color;
+    const equipped = activeLoadoutTab === 'elements'
+      ? p.equippedElement === item.id
+      : activeLoadoutTab === 'skins'
+        ? (p.equippedElement === item.elementId && p.equippedSkinByElement[item.elementId] === item.id)
+        : (p.equippedElement === item.elementId && p.equippedPowerByElement[item.elementId] === item.id);
+    const isPreviewing = Boolean(pendingPurchase && pendingPurchase.category === activeLoadoutTab && pendingPurchase.item.id === item.id);
+    const elemObj = activeLoadoutTab === 'elements' ? item : ELEMENTS[item.elementId];
+    const accent = activeLoadoutTab === 'skins' ? item.swatchB : elemObj.color;
 
     const card = document.createElement('div');
-    card.className = `loadout-card ${equipped ? 'equipped' : ''}`;
-    if (equipped) card.style.borderColor = accent;
+    card.className = `loadout-card ${equipped ? 'equipped' : ''} ${isPreviewing ? 'previewing' : ''}`;
+    if (equipped && !isPreviewing) card.style.borderColor = accent;
 
     const leftVisual = activeLoadoutTab === 'skins'
       ? `<div class="skin-swatch" style="background:linear-gradient(135deg,${item.swatchA} 52%,${item.swatchB} 52%)"></div>`
@@ -195,9 +279,9 @@ function refreshLoadout() {
     if (activeLoadoutTab === 'elements') {
       const eLv = progression.getElementLevel(item.id);
       const eStats = getElementStats(item.id, eLv);
-      title = `${item.name} · ${item.skillName} ${unlocked ? `<span class="elem-lv-tag" style="color:${accent}">LV ${eLv}/${MAX_ELEMENT_LEVEL}</span>` : ''}`;
-      desc = `${item.active} (${item.lookTag})`;
-      sub = `${eStats.summary} · ${item.passive}`;
+      title = `${item.name} ${unlocked ? `<span class="elem-lv-tag" style="color:${accent}">LV ${eLv}/${MAX_ELEMENT_LEVEL}</span>` : ''}`;
+      desc = `${item.passive} · 5 Skins & 3 Auto-Powers`;
+      sub = eStats.summary;
 
       if (unlocked) {
         if (eLv < MAX_ELEMENT_LEVEL) {
@@ -208,19 +292,21 @@ function refreshLoadout() {
           upgradeHTML = `<span class="pill-max">★ MAX LV</span>`;
         }
       }
-    } else if (activeLoadoutTab === 'weapons') {
-      sub = item.badge;
+    } else if (activeLoadoutTab === 'powers') {
+      sub = `${item.badge} · AUTO-TRIGGERS IN RANGE`;
+    } else if (activeLoadoutTab === 'skins') {
+      sub = `${elemObj.icon} ${elemObj.name.toUpperCase()} EXCLUSIVE`;
     }
 
     let actionHTML = '';
-    if (equipped) {
+    if (isPreviewing) {
+      actionHTML = `<span class="pill-action pill-buy">👁 PREVIEWING</span>`;
+    } else if (equipped) {
       actionHTML = `<span class="pill-action" style="background:${accent};color:#0b0e16">EQUIPPED</span>`;
     } else if (unlocked) {
       actionHTML = `<span class="pill-action pill-equip">EQUIP</span>`;
-    } else if (canBuy) {
-      actionHTML = `<span class="pill-action pill-buy">UNLOCK $${item.cost}</span>`;
     } else {
-      actionHTML = `<span class="pill-lock">LV ${item.reqLevel}<br>$${item.cost}</span>`;
+      actionHTML = `<span class="pill-action ${progression.canAfford(item.cost) ? 'pill-buy' : 'pill-lock'}">👁 PREVIEW · $${item.cost}</span>`;
     }
 
     card.innerHTML = `
@@ -243,18 +329,32 @@ function refreshLoadout() {
         e.stopPropagation();
         if (progression.upgradeElement(upBtn.dataset.upgrade)) {
           soundEngine.play('levelUp');
+          pendingPurchase = null;
           refreshLoadout();
         } else {
           soundEngine.play('shieldBlock', 0.45);
         }
         return;
       }
-      const res = progression.unlockOrEquip(activeLoadoutTab, item);
-      if (res.ok) {
-        soundEngine.play(res.purchased ? 'levelUp' : 'uiTap');
+
+      if (unlocked) {
+        pendingPurchase = null;
+        // If equipping a skin/power of a locked element, let user preview & buy that element first!
+        if (activeLoadoutTab !== 'elements' && !progression.isUnlocked('elements', item.elementId)) {
+          pendingPurchase = { category: 'elements', item: ELEMENTS[item.elementId] };
+          soundEngine.play('uiTap');
+          refreshLoadout();
+          return;
+        }
+        progression.equip(activeLoadoutTab, item);
+        browseElementId = progression.profile.equippedElement;
+        soundEngine.play('uiTap');
         refreshLoadout();
       } else {
-        soundEngine.play('shieldBlock', 0.45);
+        // Locked item: ALWAYS preview live on the 3D turntable & ask player to confirm purchase!
+        pendingPurchase = { category: activeLoadoutTab, item };
+        soundEngine.play('uiTap');
+        refreshLoadout();
       }
     });
     list.appendChild(card);
@@ -280,6 +380,22 @@ function renderHUD(h) {
   hudGoalText.textContent = h.objectiveText;
   hudGoalBtn.classList.toggle('goal-ready', h.objectiveDone);
   renderMissionChecklist(h);
+
+  // Sniper Overwatch Mode Overlay vs Normal Stealth Controls
+  const isSniper = Boolean(h.isSniperMode);
+  document.getElementById('sniper-overlay').classList.toggle('hidden', !isSniper);
+  document.getElementById('joy-base').classList.toggle('hidden', isSniper);
+  document.getElementById('hud-power-pill').classList.toggle('hidden', isSniper);
+  document.getElementById('hud-vitals-row').classList.toggle('hidden', isSniper);
+  if (isSniper) {
+    document.getElementById('btn-recenter').classList.add('hidden');
+    document.getElementById('btn-sniper-zoom').textContent = `🔍 ${(h.sniperZoom || 1).toFixed(1)}×`;
+    document.getElementById('btn-sniper-fire').disabled = (h.sniperFireCD || 0) > 0.05;
+    joyHint.textContent = 'DRAG SCOPE TO AIM · TAP FIRE · SHOOT FUEL BARRELS';
+    joyHint.style.opacity = '0.82';
+  } else {
+    joyHint.textContent = 'DRAG TO MOVE · RELEASE TO HIDE';
+  }
 
   // Health & Protective Gear (Armor) Bar
   const hpPct = Math.max(0, Math.min(100, (h.hp / Math.max(1, h.maxHp)) * 100));
@@ -309,10 +425,22 @@ function renderHUD(h) {
     document.getElementById('red-alert-fill').style.width = `${Math.max(0, Math.min(100, (h.redAlertRem / 10.0) * 100))}%`;
   }
 
-  // Boss HP
+  // Body-Found / Noise Guard High-Alert Countdown Pill!
+  const inBodyAlert = !inRedAlert && (h.bodyAlertRem || 0) > 0.05;
+  const bodyPill = document.getElementById('hud-body-alert');
+  bodyPill.classList.toggle('hidden', !inBodyAlert);
+  if (inBodyAlert) {
+    const maxT = Math.max(1, h.bodyAlertMax || 12.5);
+    document.getElementById('body-alert-label').textContent = h.bodyAlertLabel || 'BODY ALERT';
+    document.getElementById('body-alert-sec').textContent = `${h.bodyAlertRem.toFixed(1)}s`;
+    document.getElementById('body-alert-fill').style.width = `${Math.max(0, Math.min(100, (h.bodyAlertRem / maxT) * 100))}%`;
+  }
+
+  // Dynamic Contract Boss HP Bar (5 Pips)
   const bossWrap = document.getElementById('hud-boss');
   if (h.bossMaxHp > 0 && h.bossHp > 0) {
     bossWrap.classList.remove('hidden');
+    document.getElementById('boss-name-text').textContent = (h.bossName || 'FACILITY BOSS').toUpperCase();
     const pips = document.getElementById('boss-pips');
     let html = '';
     for (let i = 0; i < h.bossMaxHp; i++) {
@@ -335,7 +463,10 @@ function renderHUD(h) {
 
   // Status sub-line
   const subStatus = document.getElementById('hud-sub-status');
-  if (h.lockerInside) {
+  if (isSniper) {
+    subStatus.textContent = '🎯 OVERWATCH ACTIVE · NO MOVEMENT NEEDED';
+    subStatus.style.color = '#70e0ff';
+  } else if (h.lockerInside) {
     subStatus.textContent = '🗄️ INSIDE LOCKER · MOVE TO EXIT';
     subStatus.style.color = '#4cf5a6';
   } else if (h.inHideLocker) {
@@ -350,22 +481,20 @@ function renderHUD(h) {
   } else if (inRedAlert) {
     subStatus.textContent = `🚨 RED ALERT ${h.redAlertRem.toFixed(1)}s · TAKE COVER!`;
     subStatus.style.color = '#ff5263';
-  } else if (h.highAlertActive) {
-    subStatus.textContent = '⚠ GUARDS SEARCHING';
-    subStatus.style.color = '#ff7847';
+  } else if (inBodyAlert) {
+    subStatus.textContent = `☠️ ${h.bodyAlertLabel || 'GUARDS ALERTED'} · ${h.bodyAlertRem.toFixed(1)}s`;
+    subStatus.style.color = '#ffaa2b';
   } else {
     subStatus.textContent = '';
   }
 
-  // Single Equipped Active Skill Button
-  const btn = document.getElementById('btn-skill');
-  const ready = h.skillRem <= 0.01;
-  btn.disabled = !ready;
-  btn.style.borderColor = ready ? h.element.color : 'rgba(255,255,255,0.22)';
-  btn.style.boxShadow = ready ? `0 0 18px ${h.element.color}66` : 'none';
-  document.getElementById('skill-icon').textContent = ready ? h.element.icon : h.skillRem.toFixed(1);
-  document.getElementById('skill-icon').style.fontSize = ready ? '24px' : '16px';
-  document.getElementById('skill-label').textContent = `${h.element.shortLabel} L${h.elementLevel}`;
+  // Passive Auto-Power Badge (replaces manual skill button!)
+  if (h.power && h.element) {
+    const pPill = document.getElementById('hud-power-pill');
+    pPill.style.borderColor = `${h.element.color}aa`;
+    document.getElementById('hud-power-icon').textContent = h.power.icon;
+    document.getElementById('hud-power-name').textContent = h.power.name.toUpperCase();
+  }
 
   // Suspicion + Hit Flash Vignette
   const vig = document.getElementById('suspicion-vignette');
@@ -376,7 +505,8 @@ function renderHUD(h) {
 
 // MARK: - Low-Health Tactical Supply Shop & Zero-Health Paid Floor Replay
 
-const SUPPLY_COSTS = { bandage: 80, armor: 140, skill: 100 };
+const SUPPLY_COSTS = { bandage: 80, armor: 140, power: 100 };
+const SUPPLY_POWERS = ['fire_fireball', 'water_vortex', 'ice_kunai', 'thunder_strike'];
 let currentDownedInfo = null;
 
 function getAvailableFunds(forReplay = false) {
@@ -440,21 +570,23 @@ function refreshSupplyModal() {
   btnArmor.disabled = armor >= maxArmor || funds < SUPPLY_COSTS.armor;
   document.getElementById('cost-armor').textContent = armor >= maxArmor ? 'EQUIPPED' : `$${SUPPLY_COSTS.armor}`;
 
-  const chipWrap = document.getElementById('supply-skill-chips');
+  const chipWrap = document.getElementById('supply-power-chips');
   chipWrap.innerHTML = '';
-  const curElemId = engine.loadout?.element?.id;
-  for (const elem of Object.values(ELEMENTS)) {
-    const isCurrent = elem.id === curElemId;
+  const curPowId = engine.loadout?.power?.id;
+  for (const pid of SUPPLY_POWERS) {
+    const pow = ELEMENT_POWERS[pid];
+    if (!pow) continue;
+    const isCurrent = pow.id === curPowId;
     const chip = document.createElement('button');
     chip.className = `skill-rent-chip ${isCurrent ? 'active' : ''}`;
-    chip.disabled = isCurrent || funds < SUPPLY_COSTS.skill;
-    chip.innerHTML = `<span>${elem.icon}</span><span>${isCurrent ? `${elem.shortLabel} ✓` : elem.skillName}</span>`;
+    chip.disabled = isCurrent || funds < SUPPLY_COSTS.power;
+    chip.innerHTML = `<span>${pow.icon}</span><span>${isCurrent ? `${pow.name} ✓` : pow.name}</span>`;
     chip.addEventListener('click', () => {
       if (isCurrent) return;
-      const res = spendFunds(SUPPLY_COSTS.skill, false);
+      const res = spendFunds(SUPPLY_COSTS.power, false);
       if (!res.ok) { soundEngine.play('shieldBlock', 0.45); return; }
-      const lv = progression.getElementLevel(elem.id);
-      engine.equipTempSkillForFloor(elem, getElementStats(elem.id, lv));
+      const tempLoadout = progression.getLoadoutFor(pow.elementId, null, pow.id);
+      engine.equipTempPowerForFloor(tempLoadout);
       refreshSupplyModal();
     });
     chipWrap.appendChild(chip);
@@ -526,13 +658,14 @@ function finishRun(victory, reason, run, forfeited = false) {
     });
   if (levelsGained > 0) soundEngine.play('levelUp');
 
+  const nextContract = progression.currentContract;
   document.getElementById('sum-icon').textContent = victory ? '🏆' : (forfeited ? '💀' : '⚠️');
   document.getElementById('sum-title').textContent = victory ? 'CONTRACT COMPLETE' : (forfeited ? 'CONTRACT FORFEITED' : 'COMPROMISED');
-  document.getElementById('sum-sub').textContent = reason || 'All 5 architectural floors infiltrated';
+  document.getElementById('sum-sub').textContent = reason || (victory ? `Next Facility Unlocked: ${nextContract.name}` : 'All 5 architectural floors infiltrated');
 
   const lvlBanner = document.getElementById('sum-levelup');
   if (levelsGained > 0) {
-    lvlBanner.textContent = `LEVEL UP! NOW LV ${newLevel} (+$${levelsGained * 100} BONUS)`;
+    lvlBanner.textContent = `LEVEL UP! NOW LV ${newLevel} (+$${levelsGained * 120} BONUS)`;
     lvlBanner.classList.remove('hidden');
   } else {
     lvlBanner.classList.add('hidden');
@@ -548,12 +681,12 @@ function finishRun(victory, reason, run, forfeited = false) {
   document.getElementById('sum-lvl-label').textContent = `AGENT LEVEL ${progression.profile.level}`;
   document.getElementById('sum-xp-text').textContent = `${progression.profile.xp} / ${progression.xpRequired()} XP`;
   document.getElementById('sum-xp-fill').style.width = `${Math.round(progression.levelProgress * 100)}%`;
-  document.getElementById('btn-sum-retry').textContent = victory ? 'NEXT CONTRACT' : 'RETRY CONTRACT';
+  document.getElementById('btn-sum-retry').textContent = victory ? `▶ NEXT: ${nextContract.name}` : 'RETRY CONTRACT';
   document.getElementById('btn-sum-retry').style.background = progression.loadout.element.color;
   document.getElementById('modal-summary').classList.remove('hidden');
 }
 
-// MARK: - Touch Isolation: Floating Joystick + Simultaneous 2-Finger Orbit/Pinch + Top-Half Scout Pan
+// MARK: - Touch Isolation: Floating Joystick + 2-Finger Orbit/Pinch + Top-Half Scout Pan + Sniper Scope Aim
 
 const gameCanvas = document.getElementById('game-canvas');
 const joyBase = document.getElementById('joy-base');
@@ -567,6 +700,9 @@ let joyCommitted = false;
 
 let panTouchId = null;
 let panLastY = 0;
+
+let sniperTouchId = null;
+let sniperLastPos = { x: 0, y: 0 };
 
 let pinchActive = false;
 let prevPinchDist = 0;
@@ -595,6 +731,7 @@ function updateJoystickVisual(ox, oy, kx, ky) {
 function cancelJoystick() {
   joyTouchId = null;
   joyCommitted = false;
+  sniperTouchId = null;
   engine.setJoystick(0, 0, false);
   resetJoystickVisual();
 }
@@ -604,8 +741,17 @@ gameCanvas.addEventListener('touchstart', (e) => {
   e.preventDefault();
   soundEngine.unlock();
 
+  // Sniper Overwatch touch aiming anywhere on canvas!
+  if (engine.sniper?.active) {
+    const t = e.changedTouches[0];
+    if (t && sniperTouchId === null) {
+      sniperTouchId = t.identifier;
+      sniperLastPos = { x: t.clientX, y: t.clientY };
+    }
+    return;
+  }
+
   const touches = Array.from(e.touches);
-  // Two-finger simultaneous pinch + 360° twist orbit
   if (touches.length >= 2) {
     if (joyTouchId !== null && !joyCommitted) cancelJoystick();
     if (joyTouchId === null) {
@@ -619,7 +765,6 @@ gameCanvas.addEventListener('touchstart', (e) => {
     return;
   }
 
-  // Single touch
   const t = e.changedTouches[0];
   if (!t) return;
   const inBottomHalf = t.clientY >= window.innerHeight * 0.50;
@@ -638,6 +783,18 @@ gameCanvas.addEventListener('touchstart', (e) => {
 gameCanvas.addEventListener('touchmove', (e) => {
   if (engine.phase !== 'playing') return;
   e.preventDefault();
+
+  if (engine.sniper?.active) {
+    for (const t of e.changedTouches) {
+      if (t.identifier === sniperTouchId) {
+        const dx = t.clientX - sniperLastPos.x;
+        const dy = t.clientY - sniperLastPos.y;
+        sniperLastPos = { x: t.clientX, y: t.clientY };
+        engine.panSniperAim(dx, dy);
+      }
+    }
+    return;
+  }
 
   const touches = Array.from(e.touches);
   if (pinchActive && touches.length >= 2 && !joyCommitted) {
@@ -678,6 +835,7 @@ gameCanvas.addEventListener('touchmove', (e) => {
 function handleTouchEnd(e) {
   for (const t of e.changedTouches) {
     if (t.identifier === joyTouchId) cancelJoystick();
+    if (t.identifier === sniperTouchId) sniperTouchId = null;
     if (t.identifier === panTouchId) {
       panTouchId = null;
       engine.cameraCtrl.isPanning = false;
@@ -688,19 +846,27 @@ function handleTouchEnd(e) {
 gameCanvas.addEventListener('touchend', handleTouchEnd, { passive: false });
 gameCanvas.addEventListener('touchcancel', handleTouchEnd, { passive: false });
 
-// Desktop Mouse + Keyboard Fallback (for testing on Windows laptop browser too)
+// Desktop Mouse + Keyboard Fallback
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
   if (engine.phase !== 'playing') return;
+  if (engine.sniper?.active) {
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); engine.fireSniperShot(); }
+    if (e.code === 'KeyZ') engine.toggleSniperZoom();
+    if (e.code === 'KeyA' || e.code === 'ArrowLeft') engine.panSniperAim(-16, 0);
+    if (e.code === 'KeyD' || e.code === 'ArrowRight') engine.panSniperAim(16, 0);
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') engine.panSniperAim(0, -16);
+    if (e.code === 'KeyS' || e.code === 'ArrowDown') engine.panSniperAim(0, 16);
+    return;
+  }
   keys.add(e.code);
-  if (e.code === 'Space') { e.preventDefault(); engine.triggerActiveSkill(); }
   if (e.code === 'KeyQ') engine.cameraCtrl.applyOrbitDelta(0.18);
   if (e.code === 'KeyE') engine.cameraCtrl.applyOrbitDelta(-0.18);
   syncKeyboardMove();
 });
 window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
-  if (engine.phase === 'playing') syncKeyboardMove();
+  if (engine.phase === 'playing' && !engine.sniper?.active) syncKeyboardMove();
 });
 function syncKeyboardMove() {
   let dx = 0, dy = 0;
@@ -712,24 +878,37 @@ function syncKeyboardMove() {
   engine.setJoystick(dx, dy, held);
 }
 gameCanvas.addEventListener('wheel', (e) => {
-  if (engine.phase !== 'playing') return;
+  if (engine.phase !== 'playing' || engine.sniper?.active) return;
   e.preventDefault();
   engine.cameraCtrl.applyZoomRatio(e.deltaY > 0 ? 0.92 : 1.08);
 }, { passive: false });
 
-// Mouse drag joystick fallback on desktop
+// Mouse drag fallback on desktop (Joystick on stealth floors, Scope Aim on Sniper floor!)
 let mouseJoy = false;
+let mouseSniper = false;
+let mouseLast = { x: 0, y: 0 };
 gameCanvas.addEventListener('mousedown', (e) => {
-  if (engine.phase !== 'playing') return;
+  if (engine.phase !== 'playing' || e.button !== 0) return;
   soundEngine.unlock();
-  if (e.button === 0 && e.clientY >= window.innerHeight * 0.45) {
+  if (engine.sniper?.active) {
+    mouseSniper = true;
+    mouseLast = { x: e.clientX, y: e.clientY };
+    return;
+  }
+  if (e.clientY >= window.innerHeight * 0.45) {
     mouseJoy = true;
     joyOrigin = { x: e.clientX, y: e.clientY };
     updateJoystickVisual(e.clientX, e.clientY, e.clientX, e.clientY);
   }
 });
 window.addEventListener('mousemove', (e) => {
-  if (!mouseJoy || engine.phase !== 'playing') return;
+  if (engine.phase !== 'playing') return;
+  if (mouseSniper && engine.sniper?.active) {
+    engine.panSniperAim(e.clientX - mouseLast.x, e.clientY - mouseLast.y);
+    mouseLast = { x: e.clientX, y: e.clientY };
+    return;
+  }
+  if (!mouseJoy) return;
   const dx = e.clientX - joyOrigin.x, dy = e.clientY - joyOrigin.y;
   const dist = Math.hypot(dx, dy), clamped = Math.min(dist, MAX_JOY_R);
   const nx = dist > 0.01 ? (dx / dist) * (clamped / MAX_JOY_R) : 0;
@@ -738,6 +917,7 @@ window.addEventListener('mousemove', (e) => {
   updateJoystickVisual(joyOrigin.x, joyOrigin.y, joyOrigin.x + nx * MAX_JOY_R, joyOrigin.y - ny * MAX_JOY_R);
 });
 window.addEventListener('mouseup', () => {
+  if (mouseSniper) mouseSniper = false;
   if (mouseJoy) { mouseJoy = false; cancelJoystick(); }
 });
 
@@ -755,8 +935,67 @@ function launchRun() {
   setMissionDrawerOpen(false);
   setScreen('game');
   resetJoystickVisual();
-  engine.startNewContract(progression.loadout);
+  engine.startNewContract(progression.loadout, progression.currentContract);
 }
+
+// Contract Selector Arrows on Main Menu
+document.getElementById('btn-contract-prev').addEventListener('click', () => {
+  soundEngine.unlock(); soundEngine.play('uiTap');
+  progression.cycleContract(-1);
+  refreshMenu();
+});
+document.getElementById('btn-contract-next').addEventListener('click', () => {
+  soundEngine.unlock(); soundEngine.play('uiTap');
+  progression.cycleContract(1);
+  refreshMenu();
+});
+
+// Loadout Element Filter Buttons & Purchase Confirmation Controls
+document.querySelectorAll('.elem-filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    soundEngine.unlock(); soundEngine.play('uiTap');
+    browseElementId = btn.dataset.elem;
+    pendingPurchase = null;
+    refreshLoadout();
+  });
+});
+
+document.getElementById('btn-pc-cancel').addEventListener('click', () => {
+  soundEngine.play('uiTap');
+  pendingPurchase = null;
+  refreshLoadout();
+});
+
+document.getElementById('btn-pc-buy').addEventListener('click', () => {
+  if (!pendingPurchase) return;
+  soundEngine.unlock();
+  const res = progression.purchaseAndEquip(pendingPurchase.category, pendingPurchase.item);
+  if (res.ok) {
+    soundEngine.play('levelUp');
+    browseElementId = progression.profile.equippedElement;
+    pendingPurchase = null;
+    refreshLoadout();
+  } else {
+    soundEngine.play('shieldBlock', 0.45);
+  }
+});
+
+// Sniper Overwatch Controls
+const btnSniperFire = document.getElementById('btn-sniper-fire');
+btnSniperFire.addEventListener('click', (e) => {
+  e.stopPropagation();
+  soundEngine.unlock();
+  engine.fireSniperShot();
+});
+btnSniperFire.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+
+const btnSniperZoom = document.getElementById('btn-sniper-zoom');
+btnSniperZoom.addEventListener('click', (e) => {
+  e.stopPropagation();
+  soundEngine.unlock();
+  engine.toggleSniperZoom();
+});
+btnSniperZoom.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
 
 hudGoalBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -838,15 +1077,11 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     soundEngine.play('uiTap');
     activeLoadoutTab = btn.dataset.tab;
+    pendingPurchase = null;
     refreshLoadout();
   });
 });
 
-document.getElementById('btn-skill').addEventListener('click', (e) => {
-  e.stopPropagation();
-  soundEngine.unlock();
-  engine.triggerActiveSkill();
-});
 document.getElementById('btn-recenter').addEventListener('click', (e) => {
   e.stopPropagation();
   soundEngine.play('uiTap');
@@ -884,6 +1119,9 @@ document.getElementById('btn-sum-menu').addEventListener('click', () => {
   engine.phase = 'idle';
   setScreen('menu');
 });
+
+// Expose debug handle on window only for quick automated verification if needed (read-only harmless)
+window.__SHADOW_STEP__ = { engine, progression };
 
 // Register offline PWA Service Worker
 if ('serviceWorker' in navigator) {

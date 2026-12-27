@@ -263,6 +263,39 @@ export class SoundEngine {
         this.tone(now + 0.16, 980, 680, 0.14, 'sawtooth', 0.20 * v);
         break;
 
+      case 'fireball':
+        this.noiseBurst(now, 0.24, 1200, 240, 0.48 * v, 0.9);
+        this.tone(now, 240, 95, 0.22, 'sawtooth', 0.36 * v);
+        break;
+
+      case 'magneticPull':
+        this.tone(now, 220, 980, 0.26, 'sine', 0.36 * v);
+        this.tone(now + 0.06, 480, 1240, 0.22, 'triangle', 0.30 * v);
+        this.noiseBurst(now, 0.22, 1800, 520, 0.26 * v, 1.4);
+        break;
+
+      case 'lightningStrike':
+        this.noiseBurst(now, 0.24, 4800, 600, 0.56 * v, 0.7);
+        this.tone(now, 1520, 140, 0.22, 'sawtooth', 0.44 * v);
+        this.vibrate(40);
+        break;
+
+      case 'iceSpike':
+        this.tone(now, 1900, 2800, 0.14, 'triangle', 0.38 * v);
+        this.noiseBurst(now, 0.18, 5200, 1600, 0.42 * v, 1.2);
+        break;
+
+      case 'sniperShot':
+        this.noiseBurst(now, 0.16, 3600, 420, 0.58 * v, 0.8);
+        this.tone(now, 420, 55, 0.22, 'sawtooth', 0.52 * v);
+        this.vibrate(35);
+        break;
+
+      case 'bossEscape':
+        this.noiseBurst(now, 0.30, 800, 2600, 0.42 * v, 1.0);
+        this.tone(now, 320, 920, 0.24, 'triangle', 0.34 * v);
+        break;
+
       case 'uiTap':
         this.tone(now, 760, 640, 0.045, 'sine', 0.20 * v);
         break;

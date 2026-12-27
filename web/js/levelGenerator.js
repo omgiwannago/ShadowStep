@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { ZONES } from './gameData.js';
+import { CONTRACTS } from './gameData.js';
 import {
   modernFloorMaterial,
   concreteWallMaterial,
@@ -51,9 +51,11 @@ function makeDynamicVisionCone(range, halfAngle, colorHex = 0xffe566, opacity = 
 }
 
 class FloorBuilder {
-  constructor(floorIndex, width, depth, objective, missionBrief, checklist) {
+  constructor(floorIndex, width, depth, objective, missionBrief, checklist, contract = CONTRACTS[0], mode = 'stealth') {
     this.floorIndex = floorIndex;
-    this.zone = ZONES[floorIndex] || ZONES[1];
+    this.contract = contract || CONTRACTS[0];
+    this.mode = mode; // 'stealth' | 'sniper'
+    this.zone = this.contract.zones[floorIndex] || this.contract.zones[1];
     this.width = width;
     this.depth = depth;
     this.objective = objective;
@@ -66,6 +68,7 @@ class FloorBuilder {
     this.hidingSpots = [];
     this.coins = [];
     this.breakables = [];
+    this.barrels = [];
     this.enemies = [];
     this.fuseBoxes = [];
     this.airVents = [];
@@ -75,10 +78,10 @@ class FloorBuilder {
   }
 
   buildBase() {
-    const floorTints = { 1: 0x9aa6b2, 2: 0x8e9ba8, 3: 0x99a8b5, 4: 0xa2a5ad, 5: 0x96a1ae };
+    const floorTint = this.contract.floorTints?.[this.floorIndex] || 0x9aa6b2;
     const slab = new THREE.Mesh(
       new THREE.BoxGeometry(this.width, 0.5, this.depth),
-      modernFloorMaterial(this.width / 2.4, this.depth / 2.4, floorTints[this.floorIndex] || 0x9aa6b2)
+      modernFloorMaterial(this.width / 2.4, this.depth / 2.4, floorTint)
     );
     slab.position.y = -0.25;
     slab.receiveShadow = true;
@@ -86,7 +89,7 @@ class FloorBuilder {
 
     const plinth = new THREE.Mesh(
       new THREE.BoxGeometry(this.width + 0.5, 0.45, this.depth + 0.5),
-      metalMaterial(0x283546, 0.55, 0.25)
+      metalMaterial(this.contract.plinthHex || 0x283546, 0.55, 0.25)
     );
     plinth.position.y = -0.58;
     this.root.add(plinth);
@@ -102,10 +105,11 @@ class FloorBuilder {
     this.addSolidWall([this.width / 2 + wallT / 2 - 0.3, 0], [wallT, 0.72, this.depth]);
   }
 
-  addSolidWall([cx, cz], [sx, sy, sz], tintHex = 0xbecbc8) {
+  addSolidWall([cx, cz], [sx, sy, sz], tintHex = null) {
+    const tint = tintHex ?? this.contract.wallTint ?? 0xbecbc8;
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(sx, sy, sz),
-      concreteWallMaterial(Math.max(1, sx / 3.0), Math.max(1, sy / 2.4), tintHex)
+      concreteWallMaterial(Math.max(1, sx / 3.0), Math.max(1, sy / 2.4), tint)
     );
     mesh.position.set(cx, sy / 2, cz);
     mesh.castShadow = true;
@@ -532,7 +536,7 @@ class FloorBuilder {
     this.airVents.push({ id: idB, linkedId: idA, x: bx, z: bz, glow: vb.glow });
   }
 
-  addTerminal([x, z]) {
+  addTerminal([x, z], opts = {}) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
 
@@ -563,13 +567,51 @@ class FloorBuilder {
     ring.position.y = 0.05;
     g.add(ring);
 
-    const label = makeFloatingLabel('💻 HACK', 'rgba(8,28,42,0.92)', '#63f0ff', '#00f0ff');
+    const label = makeFloatingLabel(opts.label || '💻 HACK', opts.labelBg || 'rgba(8,28,42,0.92)', opts.labelColor || '#63f0ff', opts.labelBorder || '#00f0ff');
     label.position.set(0, 2.55, 0);
     g.add(label);
 
     this.root.add(g);
     this.walls.push({ minX: x - 0.64, maxX: x + 0.64, minZ: z - 0.50, maxZ: z + 0.58, blocksVision: true, isGlass: false, active: true });
-    this.terminals.push({ x, z, screens: [screen, backScreen], ring, label, progress: 0, hacked: false });
+    this.terminals.push({
+      x, z,
+      screens: [screen, backScreen],
+      ring, label,
+      progress: 0,
+      hacked: false,
+      isDisruptor: Boolean(opts.isDisruptor),
+      rechargeTimer: 0
+    });
+  }
+
+  addShieldDisruptor([x, z]) {
+    this.addTerminal([x, z], {
+      isDisruptor: true,
+      label: '⚡ DISRUPT BOSS',
+      labelBg: 'rgba(34,12,48,0.94)',
+      labelColor: '#f0abfc',
+      labelBorder: '#d946ef'
+    });
+  }
+
+  addExplosiveBarrel([x, z]) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 1.18, 14), clayMaterial(0xd62828, 0.42));
+    body.position.y = 0.59; body.castShadow = true;
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.445, 0.445, 0.24, 14), glowingMaterial(0xffb703, 0.92));
+    stripe.position.y = 0.62;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.08, 14), metalMaterial(0x2b303a));
+    cap.position.y = 1.18;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.032, 6, 20), glowingMaterial(0xff5a36, 0.65));
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.04;
+    const label = makeFloatingLabel('💥 FUEL', 'rgba(44,12,12,0.92)', '#ff9442', '#ff4d2e');
+    label.scale.set(1.25, 0.38, 1);
+    label.position.set(0, 1.72, 0);
+    g.add(body, stripe, cap, ring, label);
+    this.root.add(g);
+    this.walls.push({ minX: x - 0.46, maxX: x + 0.46, minZ: z - 0.46, maxZ: z + 0.46, blocksVision: false, isGlass: false, active: true });
+    this.barrels.push({ x, z, node: g, exploded: false, blastRadius: 4.8 });
   }
 
   addLaserGrid([ax, az], [bx, bz], cycle, phase) {
@@ -611,7 +653,7 @@ class FloorBuilder {
         ? Math.atan2(-(waypoints[1][0] - sx), -(waypoints[1][1] - sz))
         : Math.PI;
     }
-    const rig = makeEnemyRig(archetype);
+    const rig = makeEnemyRig(archetype, this.contract.guardStyle, this.contract.bossStyle);
     const baseY = opts.elevatedY || 0;
     rig.root.position.set(sx, baseY, sz);
     rig.root.rotation.y = yaw;
@@ -633,10 +675,12 @@ class FloorBuilder {
       rig.root.add(visionCone);
     }
 
-    const maxHealth = archetype === 'bossWarden' ? 4 : 1;
+    const maxHealth = archetype === 'bossWarden' ? 5 : 1;
     this.enemies.push({
       id: Math.random().toString(36).slice(2),
       archetype, rig,
+      bossStyle: this.contract.bossStyle,
+      bossName: this.contract.bossName,
       x: sx, y: baseY, z: sz, yaw,
       waypoints, wpIndex: 0, speed, visionRange, halfAngle,
       alive: true, health: maxHealth, maxHealth,
@@ -645,6 +689,7 @@ class FloorBuilder {
       highAlertTimer: 0, searchQueue: [],
       sweepBaseYaw: yaw, sweepAngle: opts.sweepAngle || 0, sweepSpeed: opts.sweepSpeed || 0.8, sweepPhase: 0,
       sonarCooldown: 3.2, walkPhase: 0,
+      bossSkillCD: 3.4, bossEscapeRem: 0, bossInvulnRem: 0,
       visionCone, visionGeo, visionMat, laserBeam
     });
   }
@@ -714,9 +759,11 @@ class FloorBuilder {
   }
 
   finish(spawn, exit) {
-    const lift = this.buildExitLift(exit[0], exit[1]);
+    const lift = this.mode === 'sniper' ? null : this.buildExitLift(exit[0], exit[1]);
     return {
       floorIndex: this.floorIndex,
+      contract: this.contract,
+      mode: this.mode,
       zone: this.zone,
       objective: this.objective,
       missionBrief: this.missionBrief,
@@ -733,7 +780,9 @@ class FloorBuilder {
       hidingSpots: this.hidingSpots,
       coins: this.coins,
       breakables: this.breakables,
+      barrels: this.barrels,
       corpses: [],
+      hazards: [],
       enemies: this.enemies,
       fuseBoxes: this.fuseBoxes,
       airVents: this.airVents,
@@ -743,48 +792,43 @@ class FloorBuilder {
   }
 }
 
-export function generateFloor(index, seed = 1) {
+export function generateFloor(index, seed = 1, contract = CONTRACTS[0]) {
   const flip = (seed % 2 === 0) ? 1 : -1;
+  const c = contract || CONTRACTS[0];
 
-  // FLOOR 1: ATRIUM (width 20 -> outer walls at x = ±10)
-  // Glass partition at z = -2.6 seals FLUSH into West/East walls (ZERO side loophole!)
-  // Only way past z = -2.6 is through the guarded center laser gate OR the linked Air Vent!
+  // FLOOR 1: ENTRY WING (Stealth Elimination)
   if (index === 1) {
     const b = new FloorBuilder(
       1, 20, 26,
       { type: 'elimination', targetKOs: 4, targetHacks: 0 },
-      'Eliminate all 4 patrolling guards from behind, then board the north EXIT LIFT. Use the Air Vent to bypass the sealed glass security barrier, hide inside Security Lockers or empty side offices, and avoid shattering glass displays!',
-      ['Eliminate 4 Patrol Guards from behind', 'Use VENT or Fuse Box to cross the glass barrier', 'Board the north EXIT LIFT when unlocked']
+      `${c.name}: Approach guards to auto-unleash your elemental power! Eliminate 4 guards, use the Air Vent to cross the sealed glass barrier, hide inside Security Lockers, and board the EXIT LIFT.`,
+      ['Eliminate 4 guards with your auto-power', 'Use VENT or Fuse Box to cross the sealed glass', 'Board the north EXIT LIFT when unlocked'],
+      c, 'stealth'
     );
     b.addPerimeterWalls();
 
-    // Sealed lower office dividers flush into West/East walls (leaves a clean central doorway + side office alcove!)
-    b.addSolidWall([-6.4, 5.8], [7.2, 2.4, 0.7]);  // x: -10.0 to -2.8 (FLUSH with West wall!)
-    b.addSolidWall([6.4, 5.8], [7.2, 2.4, 0.7]);   // x: +2.8 to +10.0 (FLUSH with East wall!)
+    b.addSolidWall([-6.4, 5.8], [7.2, 2.4, 0.7]);
+    b.addSolidWall([6.4, 5.8], [7.2, 2.4, 0.7]);
     b.addOfficeDesk([0, 1.8], [3.6, 1.1, 1.3]);
 
-    // AIRTIGHT GLASS SECURITY BARRIER at z = -2.6 (FLUSH into West/East outer walls!)
-    b.addGlassPartition([-6.0, -2.6], [8.0, 2.4, 0.24]); // x: -10.0 to -2.0 (NO GAP!)
-    b.addGlassPartition([6.0, -2.6], [8.0, 2.4, 0.24]);  // x: +2.0 to +10.0 (NO GAP!)
+    // AIRTIGHT GLASS SECURITY BARRIER at z = -2.6 (ZERO side gap!)
+    b.addGlassPartition([-6.0, -2.6], [8.0, 2.4, 0.24]);
+    b.addGlassPartition([6.0, -2.6], [8.0, 2.4, 0.24]);
     b.addLaserGrid([-2.0, -2.6], [2.0, -2.6], 4.4, 0.3);
 
-    // Upper corridor cover alcoves (flush side wings create realistic office rooms!)
     b.addSideOfficeAlcove([-6.8, -8.2], 5.6, 4.4, 'east');
     b.addSideOfficeAlcove([6.8, -8.2], 5.6, 4.4, 'west');
 
-    // Office Security Lockers (flush against walls — realistic hiding spots!)
     b.addHideLocker([-8.95, 9.2], 'east');
     b.addHideLocker([8.95, 9.2], 'west');
     b.addHideLocker([-8.95, -0.4], 'east');
     b.addHideLocker([8.95, -5.2], 'west');
 
-    // Realistic Breakable Office Glass Props (clear of guard patrol lines!)
     b.addBreakableOfficeProp([-3.4, 4.6], 'waterCooler');
     b.addBreakableOfficeProp([3.4, 4.6], 'glassDisplay');
     b.addBreakableOfficeProp([5.6, -0.2], 'coffeeTable');
     b.addBreakableOfficeProp([-2.8, -6.2], 'glassDisplay');
 
-    // Collectible Shiny Gold Coins
     b.addCoinLine([
       [-6.0, 8.2], [6.0, 8.2], [-4.8, 0.4], [5.4, 3.0],
       [-6.4, -8.2], [6.4, -8.2], [0, -6.2], [-2.2, -10.8], [2.2, -10.8]
@@ -793,7 +837,6 @@ export function generateFloor(index, seed = 1) {
     b.addSilentCarpet([0, 7.6], 3.2, 6.2);
     b.addMetalGrate([0, -2.6], 3.8, 2.6);
     b.addFuseBox([-8.4, 3.8]);
-    // Air Vent bypasses the airtight glass/laser barrier!
     b.addAirVentPair([-7.8, 1.2], [-7.8, -5.0], 1, 2);
 
     b.addEnemy('patrolGuard', [[-6 * flip, 3.4], [6 * flip, 3.4]], 2.0, 6.4, 0.44);
@@ -803,28 +846,26 @@ export function generateFloor(index, seed = 1) {
     return b.finish([0, 10.6], [0, -12.8]);
   }
 
-  // FLOOR 2: SERVER VAULT (width 22 -> outer walls at x = ±11)
+  // FLOOR 2: DATA HEIST VAULT
   if (index === 2) {
     const b = new FloorBuilder(
       2, 22, 28,
       { type: 'dataHeist', targetKOs: 0, targetHacks: 2 },
-      'DATA HEIST: Hack both blue COMPUTER TERMINALS (stand inside their cyan rings for 2s), then escape via the north EXIT LIFT. Use the West Air Vent to slip past the sealed glass partition. Clear with 0 alarms for a +$220 Ghost Bonus!',
-      ['Hack 2 Computer Terminals (hold 2s each)', 'Use VENT or Fuse Box to bypass central security', 'Board the EXIT LIFT (0 alarms = Ghost Bonus)']
+      `DATA HEIST (${c.name}): Hack both blue COMPUTER TERMINALS (stand in their cyan rings for 2s), then escape via the north EXIT LIFT. Clear with 0 alarms for a +$220 Ghost Bonus!`,
+      ['Hack 2 Computer Terminals (hold 2s each)', 'Use West VENT or Fuse Box past sealed glass', 'Board the EXIT LIFT (0 alarms = Ghost Bonus)'],
+      c, 'stealth'
     );
     b.addPerimeterWalls();
 
-    // Sealed Glass Barrier at z = 4.6 flush into West/East outer walls!
-    b.addGlassPartition([-6.6, 4.6], [8.8, 2.4, 0.24]); // x: -11.0 to -2.2
-    b.addGlassPartition([6.6, 4.6], [8.8, 2.4, 0.24]);  // x: +2.2 to +11.0
+    b.addGlassPartition([-6.6, 4.6], [8.8, 2.4, 0.24]);
+    b.addGlassPartition([6.6, 4.6], [8.8, 2.4, 0.24]);
     b.addLaserGrid([-2.2, 4.6], [2.2, 4.6], 4.4, 0.2);
 
-    // Server rack bays (clean aisles + cover!)
     b.addServerRack([-5.8, -0.4], [3.6, 2.4, 1.4]);
     b.addServerRack([5.8, -0.4], [3.6, 2.4, 1.4]);
     b.addServerRack([0, -4.8], [4.4, 2.4, 1.4]);
     b.addOfficeDesk([0, -9.8], [3.8, 1.1, 1.3]);
 
-    // Security Lockers (flush against perimeter walls)
     b.addHideLocker([-9.95, 9.2], 'east');
     b.addHideLocker([9.95, 9.2], 'west');
     b.addHideLocker([-9.95, 1.4], 'east');
@@ -832,7 +873,6 @@ export function generateFloor(index, seed = 1) {
     b.addHideLocker([-9.95, -9.4], 'east');
     b.addHideLocker([9.95, -9.4], 'west');
 
-    // Breakable Lab Glass Cases & Water Coolers (clear of guard patrol lines)
     b.addBreakableOfficeProp([-3.4, 6.1], 'waterCooler');
     b.addBreakableOfficeProp([3.4, 6.1], 'glassDisplay');
     b.addBreakableOfficeProp([-3.0, -2.6], 'glassDisplay');
@@ -850,7 +890,6 @@ export function generateFloor(index, seed = 1) {
     b.addTerminal([-5.8, -3.2]);
     b.addTerminal([5.8, -3.2]);
     b.addFuseBox([9.2, 7.8]);
-    // West Air Vent bypasses the airtight z=4.6 glass/laser barrier!
     b.addAirVentPair([-9.2, 7.4], [-9.2, -6.2], 1, 2);
 
     b.addEnemy('patrolGuard', [[-7.6 * flip, 7.6], [7.6 * flip, 7.6]], 2.1, 6.5, 0.44);
@@ -860,88 +899,64 @@ export function generateFloor(index, seed = 1) {
     return b.finish([0, 11.6], [0, -13.8]);
   }
 
-  // FLOOR 3: GLASS LAB (width 22 -> outer walls at x = ±11)
-  // TWO airtight glass barriers sealed flush into West/East walls!
+  // FLOOR 3: 🎯 SNIPER OVERWATCH MISSION! (Shoot enemies through Sniper Scope Vision!)
   if (index === 3) {
     const b = new FloorBuilder(
-      3, 22, 30,
-      { type: 'hybrid', targetKOs: 3, targetHacks: 1 },
-      'Eliminate 3 guards AND hack the central COMPUTER TERMINAL, then take the EXIT LIFT. Both glass walls are completely sealed to the outer walls—use the Air Vents or cut the Fuse Box to bypass the laser grids!',
-      ['KO 3 guards (watch out for Laser Snipers)', 'Hack 1 Computer Terminal', 'Use Vents / Fuse Box to cross sealed glass barriers', 'Board the EXIT LIFT']
+      3, 26, 22,
+      { type: 'sniper', targetKOs: 5, targetHacks: 0 },
+      `SNIPER OVERWATCH (${c.name}): Drag anywhere to aim your Sniper Scope, tap ZOOM for precision, and tap FIRE to eliminate all 5 patrolling targets below! Shoot red 💥 FUEL barrels for multi-kills, and watch out—guards who spot a body will sprint for cover!`,
+      ['Snipe all 5 patrolling security targets', 'Shoot red 💥 FUEL barrels for chain explosions', 'Prevent guards from spotting bodies (or snipe them fast!)'],
+      c, 'sniper'
     );
     b.addPerimeterWalls();
 
-    b.addSolidWall([-4.4, 7.6], [3.0, 2.4, 1.0]);
-    b.addSolidWall([4.4, 7.6], [3.0, 2.4, 1.0]);
+    // Courtyard architectural cover, desks, glass skylights & explosive fuel cells!
+    b.addOfficeDesk([-6.2, 4.2], [3.6, 1.1, 1.4]);
+    b.addOfficeDesk([6.2, 4.2], [3.6, 1.1, 1.4]);
+    b.addSolidWall([0, 0.4], [4.2, 2.2, 1.2]);
+    b.addGlassPartition([-7.5, -2.5], [5.8, 2.1, 0.24]);
+    b.addGlassPartition([7.5, -2.5], [5.8, 2.1, 0.24]);
+    b.addServerRack([-5.2, -6.8], [3.4, 2.2, 1.3]);
+    b.addServerRack([5.2, -6.8], [3.4, 2.2, 1.3]);
 
-    // AIRTIGHT GLASS BARRIER #1 at z = 1.5 (x: -11.0 to -2.0 and +2.0 to +11.0 — ZERO GAP!)
-    b.addGlassPartition([-6.5, 1.5], [9.0, 2.4, 0.24]);
-    b.addGlassPartition([6.5, 1.5], [9.0, 2.4, 0.24]);
-    b.addLaserGrid([-2.0, 1.5], [2.0, 1.5], 4.2, 0);
+    // Explosive Fuel Barrels placed near patrol choke points!
+    b.addExplosiveBarrel([-3.4, 3.8]);
+    b.addExplosiveBarrel([3.4, -1.6]);
+    b.addExplosiveBarrel([0, -6.6]);
 
-    b.addSolidWall([0, -3.2], [3.4, 2.4, 2.4]);
+    b.addFuseBox([-9.8, 0.2]);
+    b.addSilentCarpet([0, 6.4], 5.6, 3.2);
+    b.addMetalGrate([0, -3.2], 6.4, 2.6);
 
-    // AIRTIGHT GLASS BARRIER #2 at z = -8.2 (x: -11.0 to -2.4 and +2.4 to +11.0 — ZERO GAP!)
-    b.addGlassPartition([-6.7, -8.2], [8.6, 2.4, 0.24]);
-    b.addGlassPartition([6.7, -8.2], [8.6, 2.4, 0.24]);
-    b.addLaserGrid([-2.4, -8.2], [2.4, -8.2], 4.6, 1.8);
-
-    b.addSniperPlatform([-6.8, -1.4]);
-    b.addSniperPlatform([6.8, -11.0]);
-
-    // Security Lockers (flush against walls)
-    b.addHideLocker([-9.95, 10.6], 'east');
-    b.addHideLocker([9.95, 10.6], 'west');
-    b.addHideLocker([-9.95, -5.8], 'east');
-    b.addHideLocker([9.95, -5.8], 'west');
-
-    // Breakable Glass Lab Displays & Water Coolers
-    b.addBreakableOfficeProp([0, 7.6], 'glassDisplay');
-    b.addBreakableOfficeProp([-3.4, -5.8], 'glassDisplay');
-    b.addBreakableOfficeProp([3.4, -5.8], 'waterCooler');
-
-    b.addCoinLine([
-      [-7.2, 7.6], [7.2, 7.6], [-4.2, 4.4], [4.2, 4.4],
-      [-5.6, -5.6], [7.2, -5.6], [-2.2, -11.6], [2.2, -11.6]
-    ]);
-
-    b.addSilentCarpet([0, 10.2], 3.6, 5.2);
-    b.addMetalGrate([0, 1.5], 3.8, 2.8);
-    b.addMetalGrate([0, -8.2], 4.4, 2.6);
-    b.addTerminal([0, -6.0]);
-    b.addFuseBox([-9.2, 4.4]);
-    b.addAirVentPair([9.0, 5.2], [9.0, -1.8], 1, 2);
-    b.addAirVentPair([-9.0, -3.4], [-9.0, -11.4], 3, 4);
-
-    b.addEnemy('laserSniper', [[-6.8, -1.4]], 0, 11.0, 0.14, { initialYaw: Math.PI + 0.35 * flip, sweepAngle: 0.62, sweepSpeed: 0.72, elevatedY: 1.0 });
-    b.addEnemy('laserSniper', [[6.8, -11.0]], 0, 11.0, 0.14, { initialYaw: Math.PI - 0.3, sweepAngle: 0.58, sweepSpeed: 0.78, elevatedY: 1.0 });
-    b.addEnemy('patrolGuard', [[-7.2, 4.6], [7.2, 4.6]], 2.15, 6.4, 0.44);
-    b.addEnemy('shieldGuard', [[5.2, -1.2], [5.2, -6.2]], 1.85, 6.0, 0.46);
-    b.addEnemy('patrolGuard', [[-5.6, -11.6], [2.6, -11.6]], 2.2, 6.5, 0.45);
-    return b.finish([0, 12.8], [0, -14.8]);
+    // 5 active roaming targets across the sniper courtyard!
+    b.addEnemy('patrolGuard', [[-9.2 * flip, 6.6], [9.2 * flip, 6.6]], 2.25, 6.4, 0.44);
+    b.addEnemy('patrolGuard', [[-9.0, 1.8], [-2.8, 1.8], [-2.8, -4.4], [-9.0, -4.4]], 2.3, 6.4, 0.44);
+    b.addEnemy('shieldGuard', [[9.0, -4.4], [2.8, -4.4], [2.8, 1.8], [9.0, 1.8]], 2.1, 6.0, 0.46);
+    b.addEnemy('detectorDrone', [[-6.5, -8.8], [6.5, -8.8]], 2.4, 5.4, 0.48);
+    b.addEnemy('patrolGuard', [[7.2, -9.2], [-7.2, -9.2]], 2.35, 6.6, 0.45);
+    return b.finish([0, 10.2], [0, -10.8]);
   }
 
-  // FLOOR 4: EXEC WING (width 24 -> outer walls at x = ±12)
+  // FLOOR 4: HIGH-SECURITY HYBRID WING
   if (index === 4) {
     const b = new FloorBuilder(
       4, 24, 32,
       { type: 'hybrid', targetKOs: 4, targetHacks: 2 },
-      'Eliminate 4 security targets (flank Shield Guards from behind!) and hack both COMPUTER TERMINALS, then board the EXIT LIFT. Both floor dividers are sealed to the walls—use Vents or Fuse Boxes!',
-      ['KO 4 guards (flank Shield Guards)', 'Hack 2 Computer Terminals', 'Avoid shattering glass lounge tables', 'Board the EXIT LIFT']
+      `HIGH SECURITY (${c.name}): Eliminate 4 guards (watch Shield Guards & Laser Snipers!) and hack both COMPUTER TERMINALS, then take the EXIT LIFT. Use Vents or Fuse Boxes to cross sealed barriers.`,
+      ['Eliminate 4 security targets', 'Hack 2 Computer Terminals', 'Cross sealed barriers via Vents / Fuse Boxes', 'Board the EXIT LIFT'],
+      c, 'stealth'
     );
     b.addPerimeterWalls();
 
     b.addOfficeDesk([-5.5, 8.6], [3.8, 1.15, 1.4]);
     b.addOfficeDesk([5.5, 8.6], [3.8, 1.15, 1.4]);
 
-    // AIRTIGHT SOLID BARRIER #1 at z = 2.2 (x: -12.0 to -3.4 and +3.4 to +12.0 — ZERO GAP!)
     b.addSolidWall([-7.7, 2.2], [8.6, 2.5, 0.9]);
     b.addSolidWall([7.7, 2.2], [8.6, 2.5, 0.9]);
     b.addLaserGrid([-3.4, 2.2], [3.4, 2.2], 4.0, 0.4);
 
     b.addServerRack([0, -1.8], [4.2, 2.5, 1.6]);
 
-    // AIRTIGHT GLASS BARRIER #2 at z = -6.8 (x: -12.0 to -3.4 and +3.4 to +12.0 — ZERO GAP!)
     b.addGlassPartition([-7.7, -6.8], [8.6, 2.4, 0.24]);
     b.addGlassPartition([7.7, -6.8], [8.6, 2.4, 0.24]);
     b.addLaserGrid([-3.4, -6.8], [3.4, -6.8], 4.4, 2.1);
@@ -949,7 +964,6 @@ export function generateFloor(index, seed = 1) {
     b.addSolidWall([0, -11.0], [4.6, 2.5, 0.9]);
     b.addSniperPlatform([-7.6, -9.4]);
 
-    // Office Lockers (flush against walls)
     b.addHideLocker([-10.95, 11.4], 'east');
     b.addHideLocker([10.95, 11.4], 'west');
     b.addHideLocker([-10.95, -1.8], 'east');
@@ -957,7 +971,6 @@ export function generateFloor(index, seed = 1) {
     b.addHideLocker([-10.95, -13.2], 'east');
     b.addHideLocker([10.95, -13.2], 'west');
 
-    // Breakable Glass Coffee Tables & Displays (clear of patrol lines)
     b.addBreakableOfficeProp([0, 7.2], 'coffeeTable');
     b.addBreakableOfficeProp([-3.4, -2.2], 'glassDisplay');
     b.addBreakableOfficeProp([3.4, -2.2], 'waterCooler');
@@ -987,12 +1000,13 @@ export function generateFloor(index, seed = 1) {
     return b.finish([0, 13.6], [0, -15.8]);
   }
 
-  // FLOOR 5: PENTHOUSE BOSS (width 24 -> outer walls at x = ±12)
+  // FLOOR 5: MULTI-PHASE TOP-FLOOR BOSS PENTHOUSE!
   const b = new FloorBuilder(
     5, 24, 28,
     { type: 'boss', targetKOs: 0, targetHacks: 0 },
-    'PENTHOUSE BOSS: Strike the Obsidian Warden 4 times from behind! Use the rechargeable Fuse Boxes, Security Lockers, and diagonal Air Vents to flank his front energy shield, then escape via the EXIT LIFT!',
-    ['Flank & strike the Obsidian Warden (4 HP)', 'Use Fuse Boxes & Vents to break his shield', 'Board the EXIT LIFT to clear the contract']
+    `TOP FLOOR BOSS — ${c.bossName.toUpperCase()}: Defeat the ${c.bossName} (5 HP)! After every hit, the Boss escapes across the penthouse and unleashes floor hazard strikes. Hack the purple ⚡ DISRUPT BOSS consoles to shatter its shield & stun it, dodge red hazard zones, and escape via the EXIT LIFT!`,
+    [`Defeat ${c.bossName} (5 HP — escapes after each hit!)`, 'Hack ⚡ DISRUPT BOSS consoles to stun & break shield', 'Dodge red hazard strike zones & use Vents/Lockers', 'Board the EXIT LIFT to clear the contract'],
+    c, 'stealth'
   );
   b.addPerimeterWalls();
 
@@ -1003,30 +1017,33 @@ export function generateFloor(index, seed = 1) {
   b.addGlassPartition([-9.8, 0], [0.24, 2.2, 8.8]);
   b.addGlassPartition([9.8, 0], [0.24, 2.2, 8.8]);
 
-  // Security Lockers flanking the penthouse arena (flush against walls)
+  // Dynamic Penthouse Laser Lanes (adds thrilling movement tactics on top floor!)
+  b.addLaserGrid([-4.5, 4.6], [4.5, 4.6], 5.2, 0.5);
+  b.addLaserGrid([-4.5, -4.6], [4.5, -4.6], 5.2, 3.1);
+
+  // Two Hackable Boss Shield Disruptors (optional tactical consoles that stun the Boss for 4.5s!)
+  b.addShieldDisruptor([-8.2, 0]);
+  b.addShieldDisruptor([8.2, 0]);
+
   b.addHideLocker([-10.95, 10.0], 'east');
   b.addHideLocker([10.95, 10.0], 'west');
   b.addHideLocker([-10.95, -10.0], 'east');
   b.addHideLocker([10.95, -10.0], 'west');
 
-  // Breakable Penthouse Glass Displays
-  b.addBreakableOfficeProp([-5.8, 0], 'glassDisplay');
-  b.addBreakableOfficeProp([5.8, 0], 'glassDisplay');
-
   b.addCoinLine([
-    [-8.2, 0], [8.2, 0], [-3.2, 4.6], [3.2, 4.6],
-    [-3.2, -4.6], [3.2, -4.6], [-5.2, -10.4], [5.2, -10.4]
-  ], 45);
+    [-3.2, 7.6], [3.2, 7.6], [-3.2, 0], [3.2, 0],
+    [-3.2, -7.6], [3.2, -7.6], [-5.2, -10.4], [5.2, -10.4]
+  ], 50);
 
   b.addSilentCarpet([0, 0], 6.4, 6.4);
-  b.addMetalGrate([0, 7.2], 6.0, 2.4);
-  b.addMetalGrate([0, -7.2], 6.0, 2.4);
+  b.addMetalGrate([0, 7.6], 6.0, 2.2);
+  b.addMetalGrate([0, -7.6], 6.0, 2.2);
   b.addFuseBox([-10.2, 6.8], true);
   b.addFuseBox([10.2, -6.8], true);
   b.addAirVentPair([-8.0, 8.2], [8.0, -8.2], 1, 2);
   b.addAirVentPair([8.0, 8.2], [-8.0, -8.2], 3, 4);
 
-  b.addEnemy('bossWarden', [[0, -2.5], [3.8 * flip, 0], [0, 2.5], [-3.8 * flip, 0]], 2.1, 8.2, 0.56);
+  b.addEnemy('bossWarden', [[0, -2.5], [3.8 * flip, 0], [0, 2.5], [-3.8 * flip, 0]], 2.35, 8.6, 0.58);
   b.addEnemy('detectorDrone', [[-8.2, -6.2], [-8.2, 6.2]], 2.1, 5.0, 0.48);
   b.addEnemy('detectorDrone', [[8.2, 6.2], [8.2, -6.2]], 2.1, 5.0, 0.48);
   return b.finish([0, 11.4], [0, -13.8]);

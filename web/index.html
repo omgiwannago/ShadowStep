@@ -32,19 +32,29 @@
       <div id="menu-subtitle" class="subtitle">5-FLOOR STEALTH CONTRACT · TRUE 3D</div>
     </div>
 
+    <div class="contract-picker">
+      <button id="btn-contract-prev" class="contract-arrow" aria-label="Previous Contract">‹</button>
+      <div class="contract-info">
+        <div id="menu-contract-badge" class="contract-badge">CONTRACT I</div>
+        <div id="menu-contract-name" class="contract-name">OBSIDIAN SPIRE</div>
+        <div id="menu-contract-sub" class="contract-sub">Corporate HQ · Boss: Obsidian Warden</div>
+      </div>
+      <button id="btn-contract-next" class="contract-arrow" aria-label="Next Contract">›</button>
+    </div>
+
     <div class="preview-stage menu-stage">
       <canvas id="menu-preview-canvas"></canvas>
     </div>
 
     <div class="equipped-strip">
-      <div class="eq-chip"><span class="eq-lbl">SKIN</span><span id="menu-tag-skin" class="eq-val">Midnight Clay</span></div>
-      <div class="eq-chip"><span class="eq-lbl">WEAPON</span><span id="menu-tag-weapon" class="eq-val">Katana</span></div>
-      <div class="eq-chip"><span class="eq-lbl">SKILL</span><span id="menu-tag-skill" class="eq-val">Fire Dash</span></div>
+      <div class="eq-chip"><span class="eq-lbl">ELEMENT</span><span id="menu-tag-element" class="eq-val">🔥 Fire Lv.1</span></div>
+      <div class="eq-chip"><span class="eq-lbl">SKIN</span><span id="menu-tag-skin" class="eq-val">Ember Shinobi</span></div>
+      <div class="eq-chip"><span class="eq-lbl">AUTO-POWER</span><span id="menu-tag-power" class="eq-val">Pyro Blade Dash</span></div>
     </div>
 
     <div class="menu-actions">
       <button id="btn-start" class="btn-primary">▶ START CONTRACT</button>
-      <button id="btn-loadout" class="btn-secondary">LOADOUT &amp; UNLOCKS</button>
+      <button id="btn-loadout" class="btn-secondary">SKINS, POWERS &amp; ELEMENTS</button>
     </div>
 
     <div class="career-stats">
@@ -54,7 +64,7 @@
     </div>
   </section>
 
-  <!-- SCREEN 2: LOADOUT & UNLOCKS -->
+  <!-- SCREEN 2: LOADOUT & UNLOCKS (LIVE 3D PREVIEW + CONFIRM PURCHASE) -->
   <section id="screen-loadout" class="screen screen-loadout hidden">
     <div class="loadout-header">
       <button id="btn-loadout-back" class="icon-circle" aria-label="Back">‹</button>
@@ -65,25 +75,47 @@
         </div>
         <div class="xp-track"><div id="loadout-xp-fill" class="xp-fill"></div></div>
       </div>
-      <div class="profile-pill"><span id="loadout-cash" class="cash-val">$150</span></div>
+      <div class="profile-pill"><span id="loadout-cash" class="cash-val">$450</span></div>
     </div>
 
     <div class="loadout-preview-card">
+      <div id="preview-badge" class="preview-badge hidden">👁 PREVIEWING</div>
       <canvas id="loadout-preview-canvas"></canvas>
       <div class="slot-bar">
-        <div class="slot-item"><span>SKIN</span><strong id="slot-skin">Midnight Clay</strong></div>
-        <div class="slot-item"><span>WEAPON</span><strong id="slot-weapon">Katana</strong></div>
-        <div class="slot-item"><span>SKILL</span><strong id="slot-skill">Fire Dash</strong></div>
+        <div class="slot-item"><span>ELEMENT</span><strong id="slot-element">🔥 Fire</strong></div>
+        <div class="slot-item"><span>SKIN</span><strong id="slot-skin">Ember Shinobi</strong></div>
+        <div class="slot-item"><span>AUTO-POWER</span><strong id="slot-power">Pyro Blade Dash</strong></div>
       </div>
     </div>
 
     <div class="tab-bar">
       <button class="tab-btn active" data-tab="elements">ELEMENTS</button>
-      <button class="tab-btn" data-tab="weapons">WEAPONS</button>
-      <button class="tab-btn" data-tab="skins">SKINS</button>
+      <button class="tab-btn" data-tab="skins">SKINS (5)</button>
+      <button class="tab-btn" data-tab="powers">POWERS (3)</button>
+    </div>
+
+    <!-- Element Filter Row (shown on Skins & Powers tabs so players can preview all 20 skins & 12 powers!) -->
+    <div id="loadout-elem-bar" class="elem-filter-bar hidden">
+      <button class="elem-filter-btn active" data-elem="fire">🔥 FIRE</button>
+      <button class="elem-filter-btn" data-elem="water">💧 WATER</button>
+      <button class="elem-filter-btn" data-elem="ice">❄️ ICE</button>
+      <button class="elem-filter-btn" data-elem="thunder">⚡ THUNDER</button>
     </div>
 
     <div id="loadout-list" class="loadout-list"></div>
+
+    <!-- Live Preview & Confirm Purchase Bar -->
+    <div id="purchase-confirm-bar" class="purchase-confirm-bar hidden">
+      <div class="purchase-confirm-info">
+        <div id="pc-kicker" class="pc-kicker">PREVIEWING SKIN</div>
+        <div id="pc-name" class="pc-name">Oni Warlord</div>
+        <div id="pc-desc" class="pc-desc">Crimson samurai plates &amp; horned mask</div>
+      </div>
+      <div class="purchase-confirm-actions">
+        <button id="btn-pc-cancel" class="btn-pc-cancel">CANCEL</button>
+        <button id="btn-pc-buy" class="btn-pc-buy">CONFIRM BUY $350</button>
+      </div>
+    </div>
 
     <div class="loadout-footer">
       <button id="btn-deploy" class="btn-primary">▶ DEPLOY CONTRACT</button>
@@ -95,6 +127,21 @@
     <canvas id="game-canvas"></canvas>
     <div id="suspicion-vignette" class="suspicion-vignette"></div>
     <div id="red-alert-overlay" class="red-alert-overlay hidden"></div>
+
+    <!-- SNIPER OVERWATCH SCOPE OVERLAY (FLOOR 3) -->
+    <div id="sniper-overlay" class="sniper-overlay hidden">
+      <div class="sniper-vignette"></div>
+      <div class="sniper-reticle">
+        <div class="reticle-ring"></div>
+        <div class="reticle-line-h"></div>
+        <div class="reticle-line-v"></div>
+        <div class="reticle-dot"></div>
+      </div>
+      <div class="sniper-controls">
+        <button id="btn-sniper-zoom" class="sniper-zoom-btn" aria-label="Toggle Scope Zoom">🔍 1.0×</button>
+        <button id="btn-sniper-fire" class="sniper-fire-btn" aria-label="Fire Sniper Shot">🎯<span>FIRE</span></button>
+      </div>
+    </div>
 
     <!-- TOP MINIMAL HUD -->
     <header class="hud-top">
@@ -122,7 +169,7 @@
     </header>
 
     <!-- COMPACT HEALTH & ARMOR VITALS BAR -->
-    <div class="hud-vitals-row">
+    <div id="hud-vitals-row" class="hud-vitals-row">
       <div id="hud-hp-pill" class="hud-pill hp-pill">
         <span class="hp-heart">❤️</span>
         <div class="hp-bars-col">
@@ -153,15 +200,20 @@
       <div class="mission-drawer-foot">Tap top-right goal anytime to read or hide</div>
     </aside>
 
-    <!-- CONTEXTUAL SUB-BANNERS (RED ALERT, BOSS HP, HACK PROGRESS, ACTION TOASTS) -->
+    <!-- CONTEXTUAL SUB-BANNERS (RED ALERT, BODY-FOUND ALERT COUNTDOWN, BOSS HP, HACK PROGRESS, ACTION TOASTS) -->
     <div class="hud-sub-stack">
       <div id="hud-red-alert" class="hud-pill red-alert-pill hidden">
         <span class="red-alert-dot"></span>
         <span>🚨 RED ALERT <strong id="red-alert-sec">10.0s</strong></span>
         <div class="red-alert-track"><div id="red-alert-fill" class="red-alert-fill"></div></div>
       </div>
+      <div id="hud-body-alert" class="hud-pill body-alert-pill hidden">
+        <span class="body-alert-dot"></span>
+        <span>☠️ <span id="body-alert-label">BODY ALERT</span> <strong id="body-alert-sec">12.0s</strong></span>
+        <div class="body-alert-track"><div id="body-alert-fill" class="body-alert-fill"></div></div>
+      </div>
       <div id="hud-boss" class="hud-pill boss-pill hidden">
-        <span class="boss-name">OBSIDIAN WARDEN</span>
+        <span id="boss-name-text" class="boss-name">OBSIDIAN WARDEN</span>
         <div id="boss-pips" class="boss-pips"></div>
       </div>
       <div id="hud-hack" class="hud-pill hack-pill hidden">
@@ -176,12 +228,15 @@
       <div id="joy-knob" class="joy-knob"></div>
     </div>
 
-    <!-- BOTTOM CONTROLS -->
+    <!-- BOTTOM CONTROLS (AUTO-POWER PASSIVE BADGE — NO MANUAL SKILL BUTTON!) -->
     <footer class="hud-bottom">
-      <button id="btn-skill" class="skill-btn" aria-label="Active Skill">
-        <span id="skill-icon" class="skill-icon">🔥</span>
-        <span id="skill-label" class="skill-label">DASH</span>
-      </button>
+      <div id="hud-power-pill" class="hud-pill power-auto-pill">
+        <span id="hud-power-icon" class="power-auto-ico">🔥</span>
+        <div class="power-auto-text">
+          <strong id="hud-power-name">PYRO DASH</strong>
+          <span>AUTO-TRIGGER</span>
+        </div>
+      </div>
 
       <div class="bottom-hint-col">
         <div id="hud-sub-status" class="sub-status"></div>
@@ -197,9 +252,9 @@
         <h2>CONTRACT PAUSED</h2>
         <div class="controls-guide">
           <div>• <strong>Bottom Half Drag:</strong> 360° Move (Release to Hide)</div>
-          <div>• <strong>Two-Finger Twist:</strong> 360° Camera Orbit</div>
-          <div>• <strong>Two-Finger Pinch:</strong> Tactical Zoom</div>
-          <div>• <strong>Top Half Vertical Drag:</strong> Scout Ahead</div>
+          <div>• <strong>Auto-Powers:</strong> Trigger automatically near guards</div>
+          <div>• <strong>Two-Finger Twist/Pinch:</strong> 360° Orbit &amp; Zoom</div>
+          <div>• <strong>Sniper Floor:</strong> Drag scope to aim · Tap FIRE</div>
         </div>
         <button id="btn-resume" class="btn-primary">RESUME</button>
         <div class="modal-btn-row">
@@ -241,12 +296,12 @@
           <div class="supply-skill-box">
             <div class="supply-skill-head">
               <div>
-                <strong>⚡ Equip Skill for This Level</strong>
-                <span>Instantly swap active skill (0s cooldown)</span>
+                <strong>⚡ Swap Auto-Power for This Level</strong>
+                <span>Triggers automatically near enemies</span>
               </div>
               <span class="supply-price">$100</span>
             </div>
-            <div id="supply-skill-chips" class="supply-skill-chips"></div>
+            <div id="supply-power-chips" class="supply-skill-chips"></div>
           </div>
         </div>
 
