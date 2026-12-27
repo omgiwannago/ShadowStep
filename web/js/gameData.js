@@ -1,4 +1,52 @@
-// Core game definitions & localStorage persistence (mirrors iOS SwiftData ProgressionStore)
+// Core game definitions, Elemental Skill Upgrade Tiers (Lv 1–5), & localStorage persistence
+
+export const MAX_ELEMENT_LEVEL = 5;
+
+export function elementUpgradeCost(currentLevel) {
+  return [0, 250, 450, 700, 1050][currentLevel] || 9999;
+}
+
+export function getElementStats(elementId, level = 1) {
+  const lv = Math.max(1, Math.min(MAX_ELEMENT_LEVEL, level));
+  const step = lv - 1;
+  if (elementId === 'fire') {
+    return {
+      level: lv,
+      cooldown: Math.max(4.5, 7.5 - step * 0.65),
+      dashRange: 5.4 + step * 0.65,
+      scorchRadius: 1.65 + step * 0.22,
+      burnDuration: 3.5 + step * 0.8,
+      summary: `Dash ${(5.4 + step * 0.65).toFixed(1)}m · CD ${Math.max(4.5, 7.5 - step * 0.65).toFixed(1)}s`
+    };
+  }
+  if (elementId === 'water') {
+    return {
+      level: lv,
+      cooldown: Math.max(6.2, 10.0 - step * 0.8),
+      veilDuration: 3.5 + step * 0.75,
+      veilSpeedMul: 1.0 + step * 0.06,
+      summary: `Cloak ${(3.5 + step * 0.75).toFixed(1)}s · CD ${Math.max(6.2, 10.0 - step * 0.8).toFixed(1)}s`
+    };
+  }
+  if (elementId === 'ice') {
+    return {
+      level: lv,
+      cooldown: Math.max(4.2, 6.5 - step * 0.55),
+      stunDuration: 4.5 + step * 0.85,
+      aoeRadius: lv >= 3 ? 2.4 + (lv - 3) * 0.75 : 0,
+      summary: `Stun ${(4.5 + step * 0.85).toFixed(1)}s${lv >= 3 ? ' + Frost AoE' : ''} · CD ${Math.max(4.2, 6.5 - step * 0.55).toFixed(1)}s`
+    };
+  }
+  // thunder
+  return {
+    level: lv,
+    cooldown: Math.max(5.5, 8.5 - step * 0.7),
+    blinkRange: 6.6 + step * 0.75,
+    chainRadius: 4.6 + step * 0.8,
+    stunDuration: 3.0 + step * 0.55,
+    summary: `Blink ${(6.6 + step * 0.75).toFixed(1)}m · Chain ${(4.6 + step * 0.8).toFixed(1)}m · CD ${Math.max(5.5, 8.5 - step * 0.7).toFixed(1)}s`
+  };
+}
 
 export const ELEMENTS = {
   fire: {
@@ -12,6 +60,7 @@ export const ELEMENTS = {
     cooldown: 7.5,
     reqLevel: 1,
     cost: 0,
+    lookTag: 'Ember Horns · Blazing Scarf',
     passive: 'Ember trails & burn damage over time on strikes.',
     active: 'Explosive forward lunge that scorches & breaks guard stances.'
   },
@@ -26,8 +75,9 @@ export const ELEMENTS = {
     cooldown: 10.0,
     reqLevel: 2,
     cost: 450,
+    lookTag: 'Tidal Crest · Mist Halo',
     passive: 'Fluid trails & 55% quieter footsteps on metal grates.',
-    active: 'Vanish in a mist cloak for 3.5s (invisible to cones & sonar).'
+    active: 'Vanish in a translucent mist cloak (invisible to cones & sonar).'
   },
   ice: {
     id: 'ice',
@@ -40,8 +90,9 @@ export const ELEMENTS = {
     cooldown: 6.5,
     reqLevel: 3,
     cost: 850,
+    lookTag: 'Crystal Crown · Frost Pauldrons',
     passive: 'Chills and slows nearby guards & drones.',
-    active: 'Throw a freezing kunai dart that stuns a target for 4.5s.'
+    active: 'Throw a freezing kunai dart that stuns targets (AoE at Lv 3+).'
   },
   thunder: {
     id: 'thunder',
@@ -54,8 +105,9 @@ export const ELEMENTS = {
     cooldown: 8.5,
     reqLevel: 4,
     cost: 1300,
+    lookTag: 'Volt Fins · Arc Rings',
     passive: 'Strikes chain-stun nearby electronics, fuse boxes & drones.',
-    active: 'Instant lightning gap-closer that chains a 3.0s stun.'
+    active: 'Instant lightning gap-closer that chains stun to nearby foes.'
   }
 };
 
@@ -66,7 +118,7 @@ export const WEAPONS = {
     badge: 'BALANCED',
     icon: '⚔️',
     summary: 'Balanced strike range & crisp takedown speed.',
-    strikeRange: 2.4,
+    strikeRange: 2.45,
     takedownDuration: 0.17,
     speedMul: 1.0,
     sweepRadius: 0,
@@ -79,7 +131,7 @@ export const WEAPONS = {
     badge: 'FAST KO',
     icon: '🗡️',
     summary: 'Fastest takedown (-35% dash time) & +8% move speed.',
-    strikeRange: 2.15,
+    strikeRange: 2.20,
     takedownDuration: 0.11,
     speedMul: 1.08,
     sweepRadius: 0,
@@ -92,7 +144,7 @@ export const WEAPONS = {
     badge: 'LONG REACH',
     icon: '🎯',
     summary: 'Extended strike reach (+24% auto-strike radius).',
-    strikeRange: 2.95,
+    strikeRange: 3.0,
     takedownDuration: 0.19,
     speedMul: 1.02,
     sweepRadius: 0,
@@ -105,10 +157,10 @@ export const WEAPONS = {
     badge: 'WIDE SWEEP',
     icon: '🥢',
     summary: 'Wide sweep radius that briefly stuns nearby guards.',
-    strikeRange: 2.65,
+    strikeRange: 2.70,
     takedownDuration: 0.21,
     speedMul: 0.98,
-    sweepRadius: 2.7,
+    sweepRadius: 2.75,
     reqLevel: 4,
     cost: 1100
   }
@@ -180,10 +232,10 @@ export const SKINS = {
 export const PERKS = [
   { id: 'silentSpeed', title: '+25% Silent Speed', desc: 'Move 25% faster while staying quiet.', icon: '💨', tint: '#59e0b8' },
   { id: 'smokeOnRelease', title: 'Smoke on Release', desc: 'Lifting your thumb drops a 2.5s stealth smoke puff (6s CD).', icon: '🌫️', tint: '#adc2e0' },
-  { id: 'coinMagnet', title: 'Wider Coin Magnet', desc: 'Pull cash orbs from 2.5× range and earn +20% cash.', icon: '🪙', tint: '#ffcc40' },
+  { id: 'coinMagnet', title: 'Wider Coin Magnet', desc: 'Pull coins & cash from 2.5× range and earn +20% cash.', icon: '🪙', tint: '#ffcc40' },
   { id: 'quickCooldown', title: 'Overclocked Skill', desc: 'Active elemental skill recharges 25% faster.', icon: '⏱️', tint: '#73b8ff' },
   { id: 'extendedReach', title: 'Shadow Reach', desc: '+20% auto-strike takedown range.', icon: '🎯', tint: '#ff7373' },
-  { id: 'ghostStep', title: 'Ghost Step', desc: 'Silent on metal grates & +25% faster cover hide.', icon: '👣', tint: '#9e8fff' },
+  { id: 'ghostStep', title: 'Ghost Step', desc: 'Silent on metal grates & faster bush/shadow hiding.', icon: '👣', tint: '#9e8fff' },
   { id: 'comboMaster', title: 'Chain Momentum', desc: '+3s combo decay window & bigger combo steps.', icon: '⚡', tint: '#ff9e3d' },
   { id: 'blackoutAmp', title: 'Grid Saboteur', desc: 'Fuse box blackouts last +4s and stun nearby drones.', icon: '💡', tint: '#f5e052' }
 ];
@@ -216,7 +268,7 @@ export class ProgressionStore {
     return {
       xp: 0,
       level: 1,
-      cash: 150,
+      cash: 250,
       totalContractsCleared: 0,
       totalKOs: 0,
       totalHacks: 0,
@@ -225,6 +277,7 @@ export class ProgressionStore {
       unlockedSkins: ['midnightClay'],
       unlockedWeapons: ['katana'],
       unlockedElements: ['fire'],
+      elementLevels: { fire: 1, water: 1, ice: 1, thunder: 1 },
       equippedSkin: 'midnightClay',
       equippedWeapon: 'katana',
       equippedElement: 'fire',
@@ -236,7 +289,12 @@ export class ProgressionStore {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return this.defaultProfile();
-      return { ...this.defaultProfile(), ...JSON.parse(raw) };
+      const parsed = JSON.parse(raw);
+      return {
+        ...this.defaultProfile(),
+        ...parsed,
+        elementLevels: { fire: 1, water: 1, ice: 1, thunder: 1, ...(parsed.elementLevels || {}) }
+      };
     } catch {
       return this.defaultProfile();
     }
@@ -256,6 +314,7 @@ export class ProgressionStore {
     if (!p.unlockedSkins.includes(p.equippedSkin)) p.equippedSkin = 'midnightClay';
     if (!p.unlockedWeapons.includes(p.equippedWeapon)) p.equippedWeapon = 'katana';
     if (!p.unlockedElements.includes(p.equippedElement)) p.equippedElement = 'fire';
+    p.elementLevels = { fire: 1, water: 1, ice: 1, thunder: 1, ...(p.elementLevels || {}) };
     this.save();
   }
 
@@ -267,11 +326,18 @@ export class ProgressionStore {
     return Math.min(1, Math.max(0, this.profile.xp / Math.max(1, this.xpRequired())));
   }
 
+  getElementLevel(id) {
+    return Math.max(1, Math.min(MAX_ELEMENT_LEVEL, this.profile.elementLevels?.[id] || 1));
+  }
+
   get loadout() {
+    const elemId = this.profile.equippedElement;
     return {
       skin: SKINS[this.profile.equippedSkin],
       weapon: WEAPONS[this.profile.equippedWeapon],
-      element: ELEMENTS[this.profile.equippedElement]
+      element: ELEMENTS[elemId],
+      elementLevel: this.getElementLevel(elemId),
+      elementStats: getElementStats(elemId, this.getElementLevel(elemId))
     };
   }
 
@@ -284,6 +350,24 @@ export class ProgressionStore {
     return !this.isUnlocked(category, item.id) &&
       this.profile.level >= item.reqLevel &&
       this.profile.cash >= item.cost;
+  }
+
+  canUpgradeElement(id) {
+    if (!this.isUnlocked('elements', id)) return false;
+    const cur = this.getElementLevel(id);
+    if (cur >= MAX_ELEMENT_LEVEL) return false;
+    return this.profile.cash >= elementUpgradeCost(cur);
+  }
+
+  upgradeElement(id) {
+    if (!this.canUpgradeElement(id)) return false;
+    const cur = this.getElementLevel(id);
+    const cost = elementUpgradeCost(cur);
+    this.profile.cash -= cost;
+    this.profile.elementLevels[id] = cur + 1;
+    this.profile.equippedElement = id;
+    this.save();
+    return true;
   }
 
   unlockOrEquip(category, item) {

@@ -127,6 +127,18 @@ export class SoundEngine {
       case 'busted':
         this.tone(now, 260, 72, 0.45, 'sawtooth', 0.28 * v);
         break;
+      case 'vaseBreak':
+        this.noiseBurst(now, 0.16, 4600, 1400, 0.34 * v);
+        this.tone(now, 2400, 980, 0.09, 'triangle', 0.22 * v);
+        this.tone(now + 0.04, 3100, 1300, 0.11, 'sine', 0.18 * v);
+        this.tone(now + 0.08, 1850, 760, 0.10, 'triangle', 0.16 * v);
+        this.vibrate(35);
+        break;
+      case 'bodyFound':
+        this.tone(now, 480, 760, 0.16, 'sawtooth', 0.24 * v);
+        this.tone(now + 0.18, 760, 560, 0.22, 'sawtooth', 0.24 * v);
+        this.vibrate([35, 30, 50]);
+        break;
       case 'uiTap':
         this.tone(now, 740, 620, 0.04, 'sine', 0.10 * v);
         break;

@@ -1,4 +1,12 @@
-import { ELEMENTS, WEAPONS, SKINS, ProgressionStore } from './gameData.js';
+import {
+  ELEMENTS,
+  WEAPONS,
+  SKINS,
+  MAX_ELEMENT_LEVEL,
+  elementUpgradeCost,
+  getElementStats,
+  ProgressionStore
+} from './gameData.js';
 import { soundEngine } from './soundEngine.js';
 import { GameEngine, NinjaPreviewRenderer } from './gameEngine.js';
 
@@ -67,7 +75,7 @@ function refreshMenu() {
   document.getElementById('menu-cash').textContent = `$${p.cash.toLocaleString()}`;
   document.getElementById('menu-tag-skin').textContent = lo.skin.name;
   document.getElementById('menu-tag-weapon').textContent = lo.weapon.name;
-  document.getElementById('menu-tag-skill').textContent = lo.element.skillName;
+  document.getElementById('menu-tag-skill').textContent = `${lo.element.skillName} Lv.${lo.elementLevel}`;
   document.getElementById('menu-tag-skill').style.color = lo.element.color;
   document.getElementById('menu-subtitle').style.color = lo.element.color;
   document.getElementById('btn-start').style.background = lo.element.color;
@@ -78,7 +86,7 @@ function refreshMenu() {
   menuPreview.setLoadout(lo);
 }
 
-// MARK: - Loadout Rendering (Strict 1 Skin / 1 Weapon / 1 Element)
+// MARK: - Loadout Rendering (Strict 1 Skin / 1 Weapon / 1 Element + Lv 1-5 Skill Upgrades!)
 
 let activeLoadoutTab = 'elements';
 function refreshLoadout() {
@@ -89,7 +97,7 @@ function refreshLoadout() {
   document.getElementById('loadout-cash').textContent = `$${p.cash.toLocaleString()}`;
   document.getElementById('slot-skin').textContent = lo.skin.name;
   document.getElementById('slot-weapon').textContent = lo.weapon.name;
-  document.getElementById('slot-skill').textContent = lo.element.skillName;
+  document.getElementById('slot-skill').textContent = `${lo.element.skillName} Lv.${lo.elementLevel}`;
   document.getElementById('slot-skill').style.color = lo.element.color;
   document.getElementById('btn-deploy').style.background = lo.element.color;
   loadoutPreview.setLoadout(lo);
@@ -120,7 +128,7 @@ function refreshLoadout() {
       : activeLoadoutTab === 'skins' ? item.swatchB
       : lo.element.color;
 
-    const card = document.createElement('button');
+    const card = document.createElement('div');
     card.className = `loadout-card ${equipped ? 'equipped' : ''}`;
     if (equipped) card.style.borderColor = accent;
 
@@ -128,13 +136,30 @@ function refreshLoadout() {
       ? `<div class="skin-swatch" style="background:linear-gradient(135deg,${item.swatchA} 52%,${item.swatchB} 52%)"></div>`
       : `<div class="item-icon" style="background:${accent}26;color:${accent}">${item.icon}</div>`;
 
-    const title = activeLoadoutTab === 'elements' ? `${item.name} · ${item.skillName}` : item.name;
-    const desc = activeLoadoutTab === 'elements' ? item.active
-      : activeLoadoutTab === 'weapons' ? item.summary
-      : item.subtitle;
-    const sub = activeLoadoutTab === 'elements' ? `Passive: ${item.passive}`
-      : activeLoadoutTab === 'weapons' ? item.badge
-      : '';
+    let title = item.name;
+    let desc = item.subtitle || item.summary || '';
+    let sub = '';
+    let upgradeHTML = '';
+
+    if (activeLoadoutTab === 'elements') {
+      const eLv = progression.getElementLevel(item.id);
+      const eStats = getElementStats(item.id, eLv);
+      title = `${item.name} · ${item.skillName} ${unlocked ? `<span class="elem-lv-tag" style="color:${accent}">LV ${eLv}/${MAX_ELEMENT_LEVEL}</span>` : ''}`;
+      desc = `${item.active} (${item.lookTag})`;
+      sub = `${eStats.summary} · ${item.passive}`;
+
+      if (unlocked) {
+        if (eLv < MAX_ELEMENT_LEVEL) {
+          const upCost = elementUpgradeCost(eLv);
+          const canUp = progression.canUpgradeElement(item.id);
+          upgradeHTML = `<button class="btn-upgrade ${canUp ? 'ready' : ''}" data-upgrade="${item.id}">⬆ UPGRADE $${upCost}</button>`;
+        } else {
+          upgradeHTML = `<span class="pill-max">★ MAX LV</span>`;
+        }
+      }
+    } else if (activeLoadoutTab === 'weapons') {
+      sub = item.badge;
+    }
 
     let actionHTML = '';
     if (equipped) {
@@ -154,11 +179,25 @@ function refreshLoadout() {
         <div class="card-desc">${desc}</div>
         ${sub ? `<div class="card-sub" style="color:${accent}">${sub}</div>` : ''}
       </div>
-      ${actionHTML}
+      <div class="card-actions-col">
+        ${actionHTML}
+        ${upgradeHTML}
+      </div>
     `;
 
-    card.addEventListener('click', () => {
+    card.addEventListener('click', (e) => {
+      const upBtn = e.target.closest('[data-upgrade]');
       soundEngine.unlock();
+      if (upBtn) {
+        e.stopPropagation();
+        if (progression.upgradeElement(upBtn.dataset.upgrade)) {
+          soundEngine.play('levelUp');
+          refreshLoadout();
+        } else {
+          soundEngine.play('shieldBlock', 0.45);
+        }
+        return;
+      }
       const res = progression.unlockOrEquip(activeLoadoutTab, item);
       if (res.ok) {
         soundEngine.play(res.purchased ? 'levelUp' : 'uiTap');
@@ -218,11 +257,17 @@ function renderHUD(h) {
   // Status sub-line
   const subStatus = document.getElementById('hud-sub-status');
   if (h.blackoutRem > 0.05) {
-    subStatus.textContent = `BLACKOUT ${h.blackoutRem.toFixed(1)}s`;
+    subStatus.textContent = `⚡ BLACKOUT ${h.blackoutRem.toFixed(1)}s`;
     subStatus.style.color = '#ffd64d';
   } else if (h.invisRem > 0.05) {
-    subStatus.textContent = `MIST VEIL ${h.invisRem.toFixed(1)}s`;
+    subStatus.textContent = `💧 MIST VEIL ${h.invisRem.toFixed(1)}s`;
     subStatus.style.color = '#3dc7f5';
+  } else if (h.inHideBush) {
+    subStatus.textContent = '🌿 HIDDEN IN COVER';
+    subStatus.style.color = '#4cf5a6';
+  } else if (h.highAlertActive) {
+    subStatus.textContent = '⚠ GUARDS ON HIGH ALERT';
+    subStatus.style.color = '#ff7847';
   } else {
     subStatus.textContent = '';
   }
@@ -235,7 +280,7 @@ function renderHUD(h) {
   btn.style.boxShadow = ready ? `0 0 18px ${h.element.color}66` : 'none';
   document.getElementById('skill-icon').textContent = ready ? h.element.icon : h.skillRem.toFixed(1);
   document.getElementById('skill-icon').style.fontSize = ready ? '24px' : '16px';
-  document.getElementById('skill-label').textContent = h.element.shortLabel;
+  document.getElementById('skill-label').textContent = `${h.element.shortLabel} L${h.elementLevel}`;
 
   // Suspicion Vignette
   const vig = document.getElementById('suspicion-vignette');
