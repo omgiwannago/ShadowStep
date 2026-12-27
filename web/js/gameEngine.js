@@ -1,0 +1,1170 @@
+import * as THREE from '../vendor/three.module.min.js';
+import { ENEMY_STATS, PERKS } from './gameData.js';
+import { soundEngine } from './soundEngine.js';
+import { makeNinjaRig, setAlertBadgeState } from './clayCharacters.js';
+import { CameraController } from './cameraController.js';
+import { generateFloor } from './levelGenerator.js';
+import { glowingMaterial, metalMaterial } from './textures.js';
+
+export class GameEngine {
+  constructor(canvas, callbacks) {
+    this.canvas = canvas;
+    this.cb = callbacks;
+
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b0e16);
+    this.scene.fog = new THREE.Fog(0x0b0e16, 26, 62);
+
+    this.cameraCtrl = new CameraController(window.innerWidth / Math.max(1, window.innerHeight));
+    this.cameraCtrl.onOffsetChange = (isOffset) => this.cb.onRecenterVisible?.(isOffset);
+
+    this.floorContainer = new THREE.Group();
+    this.vfxContainer = new THREE.Group();
+    this.scene.add(this.floorContainer, this.vfxContainer);
+
+    // Nocturnal Lighting
+    this.ambientLight = new THREE.AmbientLight(0x2a3447, 1.45);
+    this.scene.add(this.ambientLight);
+
+    this.hemiLight = new THREE.HemisphereLight(0x88b2e8, 0x1a2030, 0.72);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xc7dcff, 1.75);
+    this.sunLight.position.set(10, 24, 12);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.left = -20;
+    this.sunLight.shadow.camera.right = 20;
+    this.sunLight.shadow.camera.top = 20;
+    this.sunLight.shadow.camera.bottom = -20;
+    this.sunLight.shadow.camera.near = 2;
+    this.sunLight.shadow.camera.far = 56;
+    this.scene.add(this.sunLight);
+
+    this.fillLight = new THREE.PointLight(0x94c2ff, 2.2, 13, 1.5);
+    this.fillLight.position.set(0, 4.5, 1.2);
+    this.scene.add(this.fillLight);
+
+    // Runtime state
+    this.phase = 'idle'; // idle | playing | paused | perk | finished
+    this.floor = null;
+    this.ninja = null;
+    this.loadout = null;
+    this.player = { x: 0, z: 0, yaw: 0, walkPhase: 0 };
+    this.input = { dx: 0, dy: 0, held: false, wasHeld: false };
+
+    this.vfx = [];
+    this.cashOrbs = [];
+    this.run = null;
+
+    this.lastTime = 0;
+    this.rafId = null;
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    this.loop = this.loop.bind(this);
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  resize() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.cameraCtrl.resize(w, h);
+  }
+
+  setJoystick(dx, dy, held) {
+    this.input.dx = dx;
+    this.input.dy = dy;
+    this.input.held = held;
+  }
+
+  hasPerk(id) {
+    return this.run && this.run.perks.includes(id);
+  }
+
+  startNewContract(loadout) {
+    this.loadout = loadout;
+    this.run = {
+      seed: Math.floor(Math.random() * 99999) + 1,
+      floorIndex: 1,
+      totalFloors: 5,
+      cash: 0,
+      xp: 0,
+      combo: 1.0,
+      comboTimer: 0,
+      comboMax: 6.0,
+      maxCombo: 1.0,
+      perks: [],
+      kos: 0,
+      hacks: 0,
+      ghostFloors: 0,
+      floorsCleared: 0
+    };
+    this.loadFloor(1);
+    this.phase = 'playing';
+    this.pushHUD(true);
+  }
+
+  selectPerkAndAdvance(perkId) {
+    if (!this.run) return;
+    this.run.perks.push(perkId);
+    if (perkId === 'comboMaster') this.run.comboMax = 9.0;
+    this.run.floorIndex += 1;
+    this.loadFloor(this.run.floorIndex);
+    this.phase = 'playing';
+    const perkObj = PERKS.find(p => p.id === perkId);
+    if (perkObj) this.cb.onBanner?.(`PERK: ${perkObj.title.toUpperCase()}`);
+    this.pushHUD(true);
+  }
+
+  loadFloor(index) {
+    this.floorContainer.clear();
+    this.vfxContainer.clear();
+    this.vfx = [];
+    this.cashOrbs = [];
+
+    this.floor = generateFloor(index, this.run.seed + index * 31);
+    this.floorContainer.add(this.floor.root);
+
+    this.ninja = makeNinjaRig(this.loadout);
+    this.player = { x: this.floor.spawn.x, z: this.floor.spawn.z, yaw: 0, walkPhase: 0 };
+    this.ninja.root.position.set(this.player.x, 0, this.player.z);
+    this.floorContainer.add(this.ninja.root);
+
+    this.ambientLight.color.setHex(this.floor.zone.ambient);
+    this.ambientLight.intensity = 1.35;
+    this.sunLight.intensity = 1.75;
+
+    this.cameraCtrl.configureForFloor(this.floor.spawn, this.floor.width * 0.5, this.floor.depth * 0.5);
+
+    this.floorTime = 0;
+    this.isDashing = false;
+    this.dashTimer = 0;
+    this.dashDuration = 0.17;
+    this.dashStart = { x: 0, z: 0 };
+    this.dashEnd = { x: 0, z: 0 };
+    this.dashTarget = null;
+    this.autoStrikeCD = 0;
+    this.ventCD = 0;
+    this.smokeCD = 0;
+    this.smokePos = null;
+    this.smokeRem = 0;
+    this.invisRem = 0;
+    this.blackoutRem = 0;
+    this.footstepTimer = 0;
+    this.trailTimer = 0;
+    this.hackTickTimer = 0;
+    this.exitUnlocked = false;
+    this.transitioning = false;
+    this.input.wasHeld = false;
+
+    const cdTotal = this.loadout.element.cooldown * (this.hasPerk('quickCooldown') ? 0.75 : 1.0);
+    this.skillCDTotal = cdTotal;
+    this.skillCDRem = 0;
+
+    this.floorState = {
+      kos: 0,
+      hacks: 0,
+      bossDefeated: false,
+      alerts: 0,
+      suspicion: 0,
+      isHiding: true,
+      isHacking: false,
+      hackProgress: 0,
+      bossHp: 0,
+      bossMaxHp: 0
+    };
+    const boss = this.floor.enemies.find(e => e.archetype === 'bossWarden');
+    if (boss) {
+      this.floorState.bossHp = boss.health;
+      this.floorState.bossMaxHp = boss.maxHealth;
+    }
+
+    this.cb.onBanner?.(`FLOOR ${index}/5 · ${this.floor.zone.name}`);
+  }
+
+  get isObjectiveComplete() {
+    if (!this.floor) return false;
+    const obj = this.floor.objective;
+    const fs = this.floorState;
+    if (obj.type === 'elimination') return fs.kos >= obj.targetKOs;
+    if (obj.type === 'dataHeist') return fs.hacks >= obj.targetHacks;
+    if (obj.type === 'hybrid') return fs.kos >= obj.targetKOs && fs.hacks >= obj.targetHacks;
+    if (obj.type === 'boss') return fs.bossDefeated;
+    return false;
+  }
+
+  get objectiveText() {
+    if (!this.floor) return '';
+    if (this.isObjectiveComplete) return 'GOAL: REACH EXIT';
+    const obj = this.floor.objective;
+    const fs = this.floorState;
+    if (obj.type === 'elimination') return `GOAL: KO ${Math.min(fs.kos, obj.targetKOs)}/${obj.targetKOs}`;
+    if (obj.type === 'dataHeist') return `GOAL: HACK ${Math.min(fs.hacks, obj.targetHacks)}/${obj.targetHacks}`;
+    if (obj.type === 'hybrid') return `GOAL: KO ${Math.min(fs.kos, obj.targetKOs)}/${obj.targetKOs} - HACK ${Math.min(fs.hacks, obj.targetHacks)}/${obj.targetHacks}`;
+    return 'GOAL: DEFEAT WARDEN';
+  }
+
+  get isStealthed() {
+    if (this.invisRem > 0.01) return true;
+    if (this.smokePos && this.smokeRem > 0.01) {
+      if (Math.hypot(this.player.x - this.smokePos.x, this.player.z - this.smokePos.z) <= 1.85) return true;
+    }
+    return false;
+  }
+
+  // MARK: - Active Elemental Skill (Strictly 1 Equipped)
+
+  triggerActiveSkill() {
+    if (this.phase !== 'playing' || this.transitioning || this.skillCDRem > 0.01 || !this.floor) return;
+    const elem = this.loadout.element;
+    this.skillCDTotal = elem.cooldown * (this.hasPerk('quickCooldown') ? 0.75 : 1.0);
+    this.skillCDRem = this.skillCDTotal;
+
+    if (elem.id === 'fire') this.doFireDash();
+    else if (elem.id === 'water') this.doMistVeil();
+    else if (elem.id === 'ice') this.doFrostKunai();
+    else if (elem.id === 'thunder') this.doArcBlink();
+  }
+
+  doFireDash() {
+    soundEngine.play('fireDash');
+    this.cameraCtrl.triggerShake(0.25);
+    const fx = -Math.sin(this.player.yaw);
+    const fz = -Math.cos(this.player.yaw);
+    let destX = this.player.x, destZ = this.player.z;
+    for (let i = 1; i <= 12; i++) {
+      const cx = this.player.x + fx * (5.6 * i / 12);
+      const cz = this.player.z + fz * (5.6 * i / 12);
+      if (this.isWallBlocked(cx, cz, 0.42)) break;
+      destX = cx; destZ = cz;
+      this.spawnBurst(cx, 0.7, cz, 0xff6b38, 0.44, 0.35);
+    }
+    for (const e of this.floor.enemies) {
+      if (!e.alive) continue;
+      if (this.distPointSeg(e.x, e.z, this.player.x, this.player.z, destX, destZ) < 1.65) {
+        if (e.archetype === 'bossWarden') {
+          e.stunRemaining = Math.max(e.stunRemaining, 2.0);
+          e.burnRemaining = 4.0;
+        }
+        this.damageEnemy(e);
+      }
+    }
+    this.dashStart = { x: this.player.x, z: this.player.z };
+    this.dashEnd = { x: destX, z: destZ };
+    this.dashDuration = 0.16;
+    this.dashTimer = 0;
+    this.isDashing = true;
+    this.dashTarget = null;
+    this.cb.onBanner?.('FIRE DASH!');
+  }
+
+  doMistVeil() {
+    soundEngine.play('mistVeil');
+    this.invisRem = 3.5;
+    this.setNinjaOpacity(0.32);
+    this.spawnBurst(this.player.x, 0.7, this.player.z, 0x3dc7f5, 1.3, 0.45);
+    this.cb.onBanner?.('MIST VEIL · 3.5s');
+  }
+
+  doFrostKunai() {
+    soundEngine.play('frostKunai');
+    const fx = -Math.sin(this.player.yaw);
+    const fz = -Math.cos(this.player.yaw);
+    let best = null, bestScore = Infinity;
+    for (const e of this.floor.enemies) {
+      if (!e.alive) continue;
+      const dx = e.x - this.player.x, dz = e.z - this.player.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 12.5 || !this.hasLOS(this.player.x, this.player.z, e.x, e.z)) continue;
+      const align = (dx / d) * fx + (dz / d) * fz;
+      if (align > -0.15) {
+        const s = d - align * 3.5;
+        if (s < bestScore) { bestScore = s; best = e; }
+      }
+    }
+    let ex = this.player.x + fx * 9.5, ez = this.player.z + fz * 9.5;
+    if (best) {
+      ex = best.x; ez = best.z;
+      best.stunRemaining = Math.max(best.stunRemaining, 4.5);
+      best.chillRemaining = 6.0;
+      setAlertBadgeState(best.rig.alertBadge, 'stunned');
+      this.spawnBurst(ex, 0.9, ez, 0x8fe6ff, 1.15, 0.55);
+      this.cb.onBanner?.('FROST STUN!');
+    }
+    this.spawnStreak(this.player.x, 0.9, this.player.z, ex, 0.9, ez, 0x8fe6ff);
+  }
+
+  doArcBlink() {
+    soundEngine.play('arcBlink');
+    this.cameraCtrl.triggerShake(0.24);
+    const fx = -Math.sin(this.player.yaw);
+    const fz = -Math.cos(this.player.yaw);
+    let destX = this.player.x, destZ = this.player.z, snapped = false;
+    let bestDist = 7.4;
+    for (const e of this.floor.enemies) {
+      if (!e.alive) continue;
+      const d = Math.hypot(e.x - this.player.x, e.z - this.player.z);
+      if (d < bestDist && d > 1.2) {
+        const bx = e.x + Math.sin(e.yaw) * 1.15;
+        const bz = e.z + Math.cos(e.yaw) * 1.15;
+        if (!this.isWallBlocked(bx, bz, 0.42)) {
+          bestDist = d; destX = bx; destZ = bz; snapped = true;
+        }
+      }
+    }
+    if (!snapped) {
+      for (let i = 10; i >= 1; i--) {
+        const cx = this.player.x + fx * (6.6 * i / 10);
+        const cz = this.player.z + fz * (6.6 * i / 10);
+        if (!this.isWallBlocked(cx, cz, 0.42)) { destX = cx; destZ = cz; break; }
+      }
+    }
+    this.spawnStreak(this.player.x, 0.85, this.player.z, destX, 0.85, destZ, 0xfad63d);
+    this.player.x = destX; this.player.z = destZ;
+    this.ninja.root.position.set(destX, 0, destZ);
+    this.spawnBurst(destX, 0.8, destZ, 0xfad63d, 1.6, 0.4);
+    this.triggerThunderChain(destX, destZ, 4.8);
+    this.cb.onBanner?.('ARC BLINK!');
+  }
+
+  triggerThunderChain(ox, oz, radius) {
+    for (const e of this.floor.enemies) {
+      if (!e.alive) continue;
+      if (Math.hypot(e.x - ox, e.z - oz) <= radius) {
+        e.stunRemaining = Math.max(e.stunRemaining, 3.0);
+        setAlertBadgeState(e.rig.alertBadge, 'stunned');
+        this.spawnStreak(ox, 0.9, oz, e.x, 0.9, e.z, 0xfad63d);
+      }
+    }
+    for (const f of this.floor.fuseBoxes) {
+      if (!f.triggered && Math.hypot(f.x - ox, f.z - oz) <= radius + 1.2) {
+        this.activateFuseBox(f);
+      }
+    }
+  }
+
+  setNinjaOpacity(alpha) {
+    if (!this.ninja) return;
+    this.ninja.root.traverse(obj => {
+      if (obj.isMesh && obj.material && obj !== this.ninja.aura) {
+        obj.material.transparent = alpha < 0.99;
+        obj.material.opacity = alpha;
+      }
+    });
+  }
+
+  // MARK: - Main 60fps Loop
+
+  loop(now) {
+    this.rafId = requestAnimationFrame(this.loop);
+    const dt = this.lastTime ? Math.min(0.05, (now - this.lastTime) / 1000) : 1 / 60;
+    this.lastTime = now;
+
+    if (this.phase === 'playing' && this.floor && !this.transitioning) {
+      this.step(dt);
+    }
+    if (this.floor) {
+      this.renderer.render(this.scene, this.cameraCtrl.camera);
+    }
+  }
+
+  step(dt) {
+    this.floorTime += dt;
+    if (this.autoStrikeCD > 0) this.autoStrikeCD = Math.max(0, this.autoStrikeCD - dt);
+    if (this.ventCD > 0) this.ventCD = Math.max(0, this.ventCD - dt);
+    if (this.smokeCD > 0) this.smokeCD = Math.max(0, this.smokeCD - dt);
+    if (this.skillCDRem > 0) this.skillCDRem = Math.max(0, this.skillCDRem - dt);
+
+    if (this.invisRem > 0) {
+      this.invisRem = Math.max(0, this.invisRem - dt);
+      if (this.invisRem <= 0.01) this.setNinjaOpacity(1.0);
+    }
+    if (this.smokeRem > 0) {
+      this.smokeRem = Math.max(0, this.smokeRem - dt);
+      if (this.smokeRem <= 0.01) this.smokePos = null;
+    }
+    if (this.blackoutRem > 0) {
+      this.blackoutRem = Math.max(0, this.blackoutRem - dt);
+      if (this.blackoutRem <= 0.01) {
+        this.ambientLight.intensity = 1.35;
+        this.sunLight.intensity = 1.75;
+      }
+    }
+    if (this.run.comboTimer > 0) {
+      this.run.comboTimer = Math.max(0, this.run.comboTimer - dt);
+      if (this.run.comboTimer <= 0.01) this.run.combo = 1.0;
+    }
+
+    const moving = this.updatePlayer(dt);
+    this.cameraCtrl.update(dt, this.player, moving);
+    this.fillLight.position.set(this.player.x, 4.5, this.player.z + 1.2);
+
+    if (!this.isDashing && this.autoStrikeCD <= 0) this.checkAutoStrike();
+    this.updateLasers();
+    this.updateFuseBoxes(dt);
+    this.updateVents();
+    this.updateTerminals(dt);
+    this.updateCashOrbs(dt);
+    this.updateExit();
+    this.updateEnemies(dt);
+    this.updateVFX(dt);
+    this.pushHUD(false);
+  }
+
+  updatePlayer(dt) {
+    if (this.isDashing) {
+      this.dashTimer += dt;
+      const t = Math.min(1, this.dashTimer / Math.max(0.01, this.dashDuration));
+      const e = 1 - Math.pow(1 - t, 3);
+      this.player.x = this.dashStart.x + (this.dashEnd.x - this.dashStart.x) * e;
+      this.player.z = this.dashStart.z + (this.dashEnd.z - this.dashStart.z) * e;
+      this.ninja.root.position.set(this.player.x, 0, this.player.z);
+      this.ninja.bodyPivot.scale.set(0.86, 1.18, 1.15);
+      if (t >= 1) {
+        this.isDashing = false;
+        this.ninja.bodyPivot.scale.set(1, 1, 1);
+        if (this.dashTarget) {
+          const tgt = this.dashTarget;
+          this.dashTarget = null;
+          this.finishAutoStrike(tgt);
+        }
+      }
+      return true;
+    }
+
+    if (this.input.wasHeld && !this.input.held) {
+      soundEngine.play('hideDuck', 0.75);
+      if (this.hasPerk('smokeOnRelease') && this.smokeCD <= 0) {
+        this.smokeCD = 6.0;
+        this.smokePos = { x: this.player.x, z: this.player.z };
+        this.smokeRem = 2.5;
+        this.spawnBurst(this.player.x, 0.7, this.player.z, 0xc2ccd6, 1.6, 2.5);
+        this.cb.onBanner?.('SMOKE COVER');
+      }
+    }
+    this.input.wasHeld = this.input.held;
+
+    const dir = this.cameraCtrl.worldMoveDir(this.input.dx, this.input.dy);
+    const moving = this.input.held && dir.mag > 0.07;
+
+    if (moving) {
+      this.floorState.isHiding = false;
+      const speed = 5.4 * this.loadout.weapon.speedMul * (this.hasPerk('silentSpeed') ? 1.25 : 1.0);
+      const next = this.resolveWalls(this.player.x, this.player.z, dir.x * speed * dt, dir.z * speed * dt, 0.42);
+      this.player.x = next.x;
+      this.player.z = next.z;
+      this.ninja.root.position.set(this.player.x, 0, this.player.z);
+
+      const targetYaw = Math.atan2(-dir.x, -dir.z);
+      this.player.yaw = this.lerpAngle(this.player.yaw, targetYaw, Math.min(1, dt * 15));
+      this.ninja.root.rotation.y = this.player.yaw;
+
+      this.player.walkPhase += dt * 14 * dir.mag;
+      const sw = Math.sin(this.player.walkPhase) * 0.55;
+      this.ninja.leftLeg.rotation.x = sw;
+      this.ninja.rightLeg.rotation.x = -sw;
+      this.ninja.leftArm.rotation.x = -sw * 0.65;
+      this.ninja.rightArm.rotation.x = sw * 0.45;
+      this.ninja.bodyPivot.position.y = Math.abs(Math.sin(this.player.walkPhase)) * 0.09;
+      this.ninja.bodyPivot.scale.set(1, 1, 1);
+
+      this.footstepTimer -= dt;
+      if (this.footstepTimer <= 0) {
+        this.footstepTimer = 0.27;
+        this.handleFootstep();
+      }
+      this.trailTimer -= dt;
+      if (this.trailTimer <= 0) {
+        this.trailTimer = 0.14;
+        this.spawnBurst(this.player.x, 0.14, this.player.z, this.loadout.element.hex, 0.16, 0.34);
+      }
+    } else {
+      this.floorState.isHiding = true;
+      const r = Math.min(1, dt * (this.hasPerk('ghostStep') ? 14 : 10));
+      const s = this.ninja.bodyPivot.scale;
+      s.x += (1.10 - s.x) * r;
+      s.y += (0.72 - s.y) * r;
+      s.z += (1.10 - s.z) * r;
+      this.ninja.bodyPivot.position.y = 0;
+      this.ninja.leftLeg.rotation.x = 0;
+      this.ninja.rightLeg.rotation.x = 0;
+    }
+
+    const pulse = 1 + Math.sin(this.floorTime * 4) * 0.05;
+    this.ninja.aura.scale.set(pulse, pulse, 1);
+    return moving;
+  }
+
+  handleFootstep() {
+    const px = this.player.x, pz = this.player.z;
+    if (this.floor.silentCarpets.some(z => px >= z.minX && px <= z.maxX && pz >= z.minZ && pz <= z.maxZ)) {
+      soundEngine.play('footstepCarpet', 0.45);
+      return;
+    }
+    if (this.floor.metalGrates.some(z => px >= z.minX && px <= z.maxX && pz >= z.minZ && pz <= z.maxZ)) {
+      const water = this.loadout.element.id === 'water';
+      const ghost = this.hasPerk('ghostStep');
+      soundEngine.play('footstepGrate', ghost ? 0.2 : (water ? 0.45 : 0.9));
+      if (!ghost) {
+        const radius = water ? 2.8 : 6.2;
+        this.spawnRipple(px, pz, radius * 0.55, 0xfac747);
+        for (const e of this.floor.enemies) {
+          if (!e.alive || e.stunRemaining > 0 || e.archetype === 'detectorDrone') continue;
+          if (Math.hypot(e.x - px, e.z - pz) <= radius) {
+            e.investigateTarget = { x: px, z: pz };
+            e.investigateTimer = 2.6;
+            setAlertBadgeState(e.rig.alertBadge, 'suspicious');
+            soundEngine.play('suspicionPing', 0.5);
+          }
+        }
+      }
+    } else {
+      soundEngine.play('footstepTile', 0.55);
+    }
+  }
+
+  checkAutoStrike() {
+    const range = this.loadout.weapon.strikeRange * (this.hasPerk('extendedReach') ? 1.2 : 1.0);
+    for (const e of this.floor.enemies) {
+      if (!e.alive) continue;
+      const dx = e.x - this.player.x, dz = e.z - this.player.z;
+      const d = Math.hypot(dx, dz);
+      if (d > range || !this.hasLOS(this.player.x, this.player.z, e.x, e.z)) continue;
+
+      const eFwdX = -Math.sin(e.yaw), eFwdZ = -Math.cos(e.yaw);
+      const toPX = (this.player.x - e.x) / Math.max(0.01, d);
+      const toPZ = (this.player.z - e.z) / Math.max(0.01, d);
+      const frontDot = eFwdX * toPX + eFwdZ * toPZ;
+      const shielded = (e.archetype === 'shieldGuard' || e.archetype === 'bossWarden') && e.stunRemaining <= 0.01;
+
+      if (shielded && frontDot > 0.25 && !this.isStealthed) {
+        this.autoStrikeCD = 0.55;
+        soundEngine.play('shieldBlock');
+        this.spawnBurst((this.player.x + e.x) * 0.5, 0.8, (this.player.z + e.z) * 0.5, 0xffc738, 0.8, 0.28);
+        const pushed = this.resolveWalls(this.player.x, this.player.z, toPX * 0.75, toPZ * 0.75, 0.42);
+        this.player.x = pushed.x; this.player.z = pushed.z;
+        this.ninja.root.position.set(this.player.x, 0, this.player.z);
+        this.cb.onBanner?.('SHIELDED! FLANK FROM BEHIND');
+        return;
+      }
+
+      const inBlindSpot = frontDot < Math.cos(e.halfAngle * 0.85) || e.stunRemaining > 0.01 || this.isStealthed;
+      if (!inBlindSpot) continue;
+
+      const nx = dx / Math.max(0.01, d), nz = dz / Math.max(0.01, d);
+      this.player.yaw = Math.atan2(-nx, -nz);
+      this.ninja.root.rotation.y = this.player.yaw;
+
+      this.dashStart = { x: this.player.x, z: this.player.z };
+      this.dashEnd = { x: e.x - nx * 0.55, z: e.z - nz * 0.55 };
+      this.dashDuration = this.loadout.weapon.takedownDuration;
+      this.dashTimer = 0;
+      this.isDashing = true;
+      this.dashTarget = e;
+      this.autoStrikeCD = 0.30;
+
+      soundEngine.play('bladeSlash');
+      this.spawnSlashArc(e.x, e.z, this.player.yaw, this.loadout.element.hex);
+      return;
+    }
+  }
+
+  finishAutoStrike(e) {
+    if (!e.alive) return;
+    if (this.loadout.weapon.sweepRadius > 0.1) {
+      const sr = this.loadout.weapon.sweepRadius;
+      for (const o of this.floor.enemies) {
+        if (o.alive && o.id !== e.id && Math.hypot(o.x - e.x, o.z - e.z) <= sr) {
+          o.stunRemaining = Math.max(o.stunRemaining, 2.2);
+          setAlertBadgeState(o.rig.alertBadge, 'stunned');
+        }
+      }
+      this.spawnRipple(e.x, e.z, sr, this.loadout.element.hex);
+    }
+
+    const elemId = this.loadout.element.id;
+    if (elemId === 'fire') {
+      e.burnRemaining = 3.5;
+      this.spawnBurst(e.x, 0.8, e.z, 0xff6b38, 1.1, 0.4);
+    } else if (elemId === 'thunder') {
+      this.triggerThunderChain(e.x, e.z, 4.5);
+    } else if (elemId === 'ice') {
+      e.chillRemaining = 4.0;
+    } else if (elemId === 'water') {
+      this.spawnBurst(e.x, 0.8, e.z, 0x3dc7f5, 0.9, 0.35);
+    }
+    this.damageEnemy(e);
+  }
+
+  damageEnemy(e) {
+    if (!e.alive) return;
+    e.health -= 1;
+    soundEngine.play('takedownImpact');
+    this.cameraCtrl.triggerShake(e.archetype === 'bossWarden' ? 0.36 : 0.20);
+
+    if (e.health > 0) {
+      e.stunRemaining = Math.max(e.stunRemaining, 1.3);
+      this.floorState.bossHp = e.health;
+      this.spawnCashOrbs(e.x, e.z, 100, 3);
+      this.cb.onBanner?.(`WARDEN HIT! (${e.health}/${e.maxHealth} HP)`);
+      return;
+    }
+
+    e.alive = false;
+    if (e.visionCone) e.visionCone.visible = false;
+    if (e.laserBeam) e.laserBeam.visible = false;
+    setAlertBadgeState(e.rig.alertBadge, 'none');
+    this.spawnBurst(e.x, 0.8, e.z, 0xffffff, 1.1, 0.25);
+    this.floor.root.remove(e.rig.root);
+
+    const step = this.hasPerk('comboMaster') ? 0.5 : 0.25;
+    this.run.combo = Math.min(4.0, this.run.combo + step);
+    this.run.comboTimer = this.run.comboMax;
+    if (this.run.combo > this.run.maxCombo) this.run.maxCombo = this.run.combo;
+
+    const stats = ENEMY_STATS[e.archetype] || ENEMY_STATS.patrolGuard;
+    this.run.kos += 1;
+    this.run.xp += stats.xp;
+    this.floorState.kos += 1;
+    if (e.archetype === 'bossWarden') {
+      this.floorState.bossDefeated = true;
+      this.floorState.bossHp = 0;
+      this.cb.onBanner?.('OBSIDIAN WARDEN DEFEATED!');
+    }
+    this.spawnCashOrbs(e.x, e.z, Math.round(stats.cash * this.run.combo), e.archetype === 'bossWarden' ? 8 : 4);
+  }
+
+  updateEnemies(dt) {
+    let maxSusp = 0;
+    const blackout = this.blackoutRem > 0.01;
+
+    for (const e of this.floor.enemies) {
+      if (!e.alive) continue;
+      if (e.rig.alertBadge.visible) {
+        e.rig.alertBadge.lookAt(this.cameraCtrl.camera.position);
+      }
+
+      if (e.stunRemaining > 0) {
+        e.stunRemaining = Math.max(0, e.stunRemaining - dt);
+        if (e.visionCone) e.visionCone.visible = false;
+        if (e.laserBeam) e.laserBeam.visible = false;
+        if (e.stunRemaining <= 0.01) {
+          if (e.visionCone) e.visionCone.visible = true;
+          if (e.laserBeam) e.laserBeam.visible = true;
+          setAlertBadgeState(e.rig.alertBadge, 'none');
+        }
+        continue;
+      }
+
+      const dToPlayer = Math.hypot(this.player.x - e.x, this.player.z - e.z);
+      if (this.loadout.element.id === 'ice' && dToPlayer < 4.4) {
+        e.chillRemaining = Math.max(e.chillRemaining, 0.35);
+      }
+      if (e.chillRemaining > 0) e.chillRemaining = Math.max(0, e.chillRemaining - dt);
+
+      if (e.burnRemaining > 0) {
+        e.burnRemaining = Math.max(0, e.burnRemaining - dt);
+        e.burnAccum += dt;
+        if (e.burnAccum >= 1.8) {
+          e.burnAccum = 0;
+          this.spawnBurst(e.x, 0.8, e.z, 0xff6b38, 0.65, 0.25);
+          if (e.archetype === 'bossWarden' && e.health > 1) this.damageEnemy(e);
+        }
+      }
+
+      const spMul = e.chillRemaining > 0.01 ? 0.6 : 1.0;
+
+      if (e.investigateTarget && e.investigateTimer > 0) {
+        e.investigateTimer -= dt;
+        const ty = Math.atan2(-(e.investigateTarget.x - e.x), -(e.investigateTarget.z - e.z));
+        e.yaw = this.lerpAngle(e.yaw, ty, Math.min(1, dt * 5));
+        if (e.investigateTimer <= 0) {
+          e.investigateTarget = null;
+          setAlertBadgeState(e.rig.alertBadge, 'none');
+        }
+      } else if (e.archetype === 'laserSniper') {
+        e.sweepPhase += dt * e.sweepSpeed * spMul;
+        e.yaw = e.sweepBaseYaw + Math.sin(e.sweepPhase) * e.sweepAngle;
+      } else if (e.waypoints.length >= 2) {
+        const [wx, wz] = e.waypoints[e.wpIndex];
+        const dx = wx - e.x, dz = wz - e.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.22) {
+          e.wpIndex = (e.wpIndex + 1) % e.waypoints.length;
+        } else {
+          const step = e.speed * spMul * dt;
+          e.x += (dx / dist) * step;
+          e.z += (dz / dist) * step;
+          e.yaw = this.lerpAngle(e.yaw, Math.atan2(-dx, -dz), Math.min(1, dt * 6.5));
+          if (e.archetype !== 'detectorDrone') {
+            e.walkPhase += dt * 8.5 * spMul;
+            const sw = Math.sin(e.walkPhase) * 0.4;
+            e.rig.leftLeg.rotation.x = sw;
+            e.rig.rightLeg.rotation.x = -sw;
+          }
+        }
+      }
+
+      if (e.archetype === 'detectorDrone') {
+        e.rig.bodyPivot.position.y = 1.15 + Math.sin(this.floorTime * 2.8) * 0.12;
+      }
+      e.rig.root.position.set(e.x, 0, e.z);
+      e.rig.root.rotation.y = e.yaw;
+
+      // Sonar ring
+      if (e.archetype === 'detectorDrone' || e.archetype === 'bossWarden') {
+        e.sonarCooldown -= dt * spMul;
+        if (e.sonarCooldown <= 0) {
+          e.sonarCooldown = e.archetype === 'bossWarden' ? 4.4 : 3.4;
+          const rad = (e.archetype === 'bossWarden' ? 6.2 : 5.0) * (blackout ? 0.55 : 1.0);
+          this.spawnRipple(e.x, e.z, rad, 0xff6b3d);
+          soundEngine.play('sonarPing', 0.48);
+          if (!this.isStealthed && dToPlayer <= rad && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
+            e.suspicion = Math.min(1, e.suspicion + 0.62);
+            setAlertBadgeState(e.rig.alertBadge, 'suspicious');
+            soundEngine.play('suspicionPing');
+          }
+        }
+      }
+
+      // Vision cone scaling during blackout
+      const bScale = blackout ? 0.45 : 1.0;
+      const effRange = e.visionRange * bScale;
+      if (e.visionCone) e.visionCone.scale.set(bScale, 1, bScale);
+      if (e.laserBeam) {
+        e.laserBeam.scale.set(1, bScale, 1);
+        e.laserBeam.position.z = -effRange * 0.5;
+      }
+
+      const sees = this.checkVision(e, effRange);
+      if (sees) {
+        const rate = e.archetype === 'laserSniper' ? 2.5 : (this.floorState.isHiding ? 1.45 : 2.1);
+        const prev = e.suspicion;
+        e.suspicion = Math.min(1, e.suspicion + rate * dt);
+        if (prev < 0.2 && e.suspicion >= 0.2) {
+          soundEngine.play('suspicionPing', 0.7);
+          setAlertBadgeState(e.rig.alertBadge, 'suspicious');
+        }
+        this.updateConeColor(e);
+        if (e.suspicion >= 1.0) {
+          this.triggerCaught(ENEMY_STATS[e.archetype]?.name || 'Guard');
+          return;
+        }
+      } else if (e.suspicion > 0) {
+        e.suspicion = Math.max(0, e.suspicion - 1.1 * dt);
+        this.updateConeColor(e);
+        if (e.suspicion <= 0.01 && !e.investigateTarget) setAlertBadgeState(e.rig.alertBadge, 'none');
+      }
+      maxSusp = Math.max(maxSusp, e.suspicion);
+    }
+    this.floorState.suspicion = maxSusp;
+  }
+
+  checkVision(e, range) {
+    if (this.isStealthed || this.isDashing) return false;
+    const dx = this.player.x - e.x, dz = this.player.z - e.z;
+    const d = Math.hypot(dx, dz);
+    if (d > range || d < 0.01) return false;
+    const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
+    const dot = (dx / d) * fx + (dz / d) * fz;
+    if (dot < Math.cos(e.halfAngle)) return false;
+    return this.hasLOS(e.x, e.z, this.player.x, this.player.z);
+  }
+
+  updateConeColor(e) {
+    if (!e.visionMat) return;
+    if (e.archetype === 'laserSniper') {
+      e.visionMat.color.setHex(e.suspicion > 0.35 ? 0xffebeb : 0xff2e3d);
+      return;
+    }
+    if (e.suspicion > 0.65) e.visionMat.color.setHex(0xff333d);
+    else if (e.suspicion > 0.15) e.visionMat.color.setHex(0xff8f29);
+    else e.visionMat.color.setHex(e.archetype === 'bossWarden' ? 0xff5c3d : 0xffe03d);
+  }
+
+  updateLasers() {
+    const blackout = this.blackoutRem > 0.01;
+    for (const g of this.floor.laserGrids) {
+      if (blackout) { g.active = false; g.beamGroup.visible = false; continue; }
+      const pos = ((this.floorTime + g.phase) % g.cycle) / g.cycle;
+      g.active = pos < g.activeFraction;
+      g.beamGroup.visible = g.active;
+      if (g.active && !this.isDashing && this.invisRem <= 0.01) {
+        if (this.distPointSeg(this.player.x, this.player.z, g.ax, g.az, g.bx, g.bz) < 0.42) {
+          this.triggerCaught('Laser Security Grid');
+          return;
+        }
+      }
+    }
+  }
+
+  updateFuseBoxes(dt) {
+    for (const f of this.floor.fuseBoxes) {
+      if (f.triggered) {
+        if (f.canRecharge) {
+          f.rechargeTimer -= dt;
+          if (f.rechargeTimer <= 0) {
+            f.triggered = false;
+            f.indicator.material = glowingMaterial(0xffc72e);
+          }
+        }
+        continue;
+      }
+      if (Math.hypot(this.player.x - f.x, this.player.z - f.z) <= 1.38) {
+        this.activateFuseBox(f);
+      }
+    }
+  }
+
+  activateFuseBox(f) {
+    if (f.triggered) return;
+    f.triggered = true;
+    f.rechargeTimer = 14.0;
+    f.indicator.material = metalMaterial(0x444444);
+    const dur = 6.0 + (this.hasPerk('blackoutAmp') ? 4.0 : 0);
+    this.blackoutRem = Math.max(this.blackoutRem, dur);
+    this.ambientLight.intensity = 0.42;
+    this.sunLight.intensity = 0.55;
+    if (this.hasPerk('blackoutAmp')) {
+      for (const e of this.floor.enemies) {
+        if (e.alive && e.archetype === 'detectorDrone') {
+          e.stunRemaining = Math.max(e.stunRemaining, 4.5);
+          setAlertBadgeState(e.rig.alertBadge, 'stunned');
+        }
+      }
+    }
+    this.spawnBurst(f.x, 0.9, f.z, 0xffe040, 1.4, 0.45);
+    soundEngine.play('fuseCut');
+    this.cb.onBanner?.(`BLACKOUT · VISION SHRUNK (${Math.round(dur)}s)`);
+  }
+
+  updateVents() {
+    for (const v of this.floor.airVents) {
+      const s = 1 + Math.sin(this.floorTime * 3.5) * 0.07;
+      v.glow.scale.set(s, s, 1);
+    }
+    if (this.ventCD > 0 || this.isDashing) return;
+    for (const v of this.floor.airVents) {
+      if (Math.hypot(this.player.x - v.x, this.player.z - v.z) <= 0.88) {
+        const dest = this.floor.airVents.find(o => o.id === v.linkedId);
+        if (!dest) continue;
+        this.ventCD = 2.4;
+        soundEngine.play('ventWarp');
+        this.spawnBurst(this.player.x, 0.6, this.player.z, 0x47e0ff, 0.9, 0.35);
+        this.player.x = dest.x; this.player.z = dest.z;
+        this.ninja.root.position.set(dest.x, 0, dest.z);
+        this.spawnBurst(dest.x, 0.6, dest.z, 0x47e0ff, 1.1, 0.4);
+        this.cb.onBanner?.('VENT WARP');
+        return;
+      }
+    }
+  }
+
+  updateTerminals(dt) {
+    let hacking = false, best = 0;
+    for (const t of this.floor.terminals) {
+      if (t.hacked) continue;
+      if (Math.hypot(this.player.x - t.x, this.player.z - t.z) <= 1.65) {
+        hacking = true;
+        t.progress = Math.min(1, t.progress + dt / 2.0);
+        best = Math.max(best, t.progress);
+        const sc = 1 - t.progress * 0.25;
+        t.ring.scale.set(sc, sc, 1);
+        this.hackTickTimer -= dt;
+        if (this.hackTickTimer <= 0) {
+          this.hackTickTimer = 0.34;
+          soundEngine.play('hackTick', 0.75);
+        }
+        if (t.progress >= 1) {
+          t.hacked = true;
+          const green = glowingMaterial(0x38f58f);
+          t.screen.material = green;
+          t.ring.material = green;
+          soundEngine.play('hackComplete');
+          this.run.hacks += 1;
+          this.floorState.hacks += 1;
+          this.run.xp += 45;
+          this.spawnCashOrbs(t.x, t.z, 160, 5);
+          this.cb.onBanner?.('TERMINAL HACKED!');
+        }
+      } else if (t.progress > 0) {
+        t.progress = Math.max(0, t.progress - dt * 0.35);
+      }
+    }
+    this.floorState.isHacking = hacking;
+    this.floorState.hackProgress = best;
+  }
+
+  updateCashOrbs(dt) {
+    const rad = this.hasPerk('coinMagnet') ? 6.2 : 2.5;
+    const bonus = this.hasPerk('coinMagnet') ? 1.2 : 1.0;
+    for (const o of this.cashOrbs) {
+      if (o.collected) continue;
+      o.age += dt;
+      o.mesh.rotation.y += dt * 3.2;
+      const dx = this.player.x - o.x, dz = this.player.z - o.z;
+      const d = Math.hypot(dx, dz);
+      if (d < rad) {
+        o.x += (dx / Math.max(0.01, d)) * 11.5 * dt;
+        o.z += (dz / Math.max(0.01, d)) * 11.5 * dt;
+        o.mesh.position.set(o.x, 0.55 + Math.sin(o.age * 6) * 0.08, o.z);
+      }
+      if (d < 0.72) {
+        o.collected = true;
+        this.vfxContainer.remove(o.mesh);
+        this.run.cash += Math.round(o.value * bonus);
+        soundEngine.play('coinPickup', 0.7);
+      }
+    }
+    this.cashOrbs = this.cashOrbs.filter(o => !o.collected);
+  }
+
+  updateExit() {
+    if (!this.exitUnlocked && this.isObjectiveComplete) {
+      this.exitUnlocked = true;
+      this.floor.exitRing.material = glowingMaterial(0x38f59e);
+      this.floor.exitBeacon.visible = true;
+      soundEngine.play('floorClear', 0.75);
+      this.cb.onBanner?.('OBJECTIVE COMPLETE · REACH EXIT!');
+    }
+    if (!this.exitUnlocked) return;
+    if (Math.hypot(this.player.x - this.floor.exit.x, this.player.z - this.floor.exit.z) <= 1.35) {
+      this.completeFloor();
+    }
+  }
+
+  completeFloor() {
+    if (this.transitioning) return;
+    this.transitioning = true;
+    soundEngine.play('floorClear');
+
+    this.run.floorsCleared += 1;
+    this.run.cash += 120 + this.run.floorIndex * 35;
+    this.run.xp += 55 + this.run.floorIndex * 18;
+    if (this.floorState.alerts === 0 && this.floor.objective.type !== 'boss') {
+      this.run.ghostFloors += 1;
+      this.run.cash += 220;
+      this.run.xp += 55;
+      this.cb.onBanner?.('GHOST BONUS! +$220');
+    }
+
+    if (this.run.floorIndex >= this.run.totalFloors) {
+      this.phase = 'finished';
+      this.cb.onRunFinished?.(true, null, this.run);
+    } else {
+      const pool = PERKS.filter(p => !this.run.perks.includes(p.id)).sort(() => Math.random() - 0.5).slice(0, 3);
+      this.phase = 'perk';
+      this.cb.onPerkOffer?.(this.run.floorIndex, pool);
+    }
+  }
+
+  triggerCaught(source) {
+    if (this.transitioning) return;
+    this.transitioning = true;
+    this.floorState.alerts += 1;
+    soundEngine.play('alertAlarm');
+    soundEngine.play('busted');
+    this.cameraCtrl.triggerShake(0.45);
+    this.cb.onBanner?.(`SPOTTED BY ${source.toUpperCase()}!`);
+    setTimeout(() => {
+      this.phase = 'finished';
+      this.cb.onRunFinished?.(false, `Spotted by ${source}`, this.run);
+    }, 620);
+  }
+
+  // MARK: - 3D VFX
+
+  spawnCashOrbs(cx, cz, total, count) {
+    const each = Math.max(15, Math.round(total / Math.max(1, count)));
+    const mat = glowingMaterial(0xffd638);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+      const dist = 0.7 + Math.random() * 0.8;
+      const x = cx + Math.cos(a) * dist, z = cz + Math.sin(a) * dist;
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.06, 12), mat);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.set(x, 0.55, z);
+      this.vfxContainer.add(mesh);
+      this.cashOrbs.push({ mesh, x, z, value: each, age: 0, collected: false });
+    }
+  }
+
+  spawnBurst(x, y, z, color, radius, dur) {
+    const mat = glowingMaterial(color, 0.55);
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.45, 10, 10), mat);
+    mesh.position.set(x, y, z);
+    this.vfxContainer.add(mesh);
+    this.vfx.push({ mesh, mat, age: 0, dur, startOp: 0.55, scaleTo: 2.2 });
+  }
+
+  spawnSlashArc(x, z, yaw, color) {
+    const mat = glowingMaterial(color, 0.9);
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.07, 8, 20), mat);
+    mesh.position.set(x, 0.9, z);
+    mesh.rotation.set(Math.PI / 2.3, yaw, 0.2);
+    mesh.scale.setScalar(0.5);
+    this.vfxContainer.add(mesh);
+    this.vfx.push({ mesh, mat, age: 0, dur: 0.2, startOp: 0.9, scaleTo: 1.65, spinY: 6 });
+  }
+
+  spawnRipple(x, z, maxR, color) {
+    const mat = glowingMaterial(color, 0.82);
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.032, 8, 28), mat);
+    mesh.rotation.x = Math.PI / 2;
+    mesh.position.set(x, 0.08, z);
+    this.vfxContainer.add(mesh);
+    this.vfx.push({ mesh, mat, age: 0, dur: 0.55, startOp: 0.82, scaleTo: Math.max(1.2, maxR * 2) });
+  }
+
+  spawnStreak(ax, ay, az, bx, by, bz, color) {
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const len = Math.max(0.1, Math.hypot(dx, dy, dz));
+    const mat = glowingMaterial(color, 0.92);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, len, 8), mat);
+    mesh.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize());
+    this.vfxContainer.add(mesh);
+    this.vfx.push({ mesh, mat, age: 0, dur: 0.24, startOp: 0.92, scaleTo: 1.0 });
+  }
+
+  updateVFX(dt) {
+    for (const v of this.vfx) {
+      v.age += dt;
+      const t = Math.min(1, v.age / v.dur);
+      const s = 1 + (v.scaleTo - 1) * t;
+      v.mesh.scale.setScalar(s);
+      if (v.spinY) v.mesh.rotation.z += v.spinY * dt;
+      v.mat.opacity = v.startOp * (1 - t);
+      if (t >= 1) this.vfxContainer.remove(v.mesh);
+    }
+    this.vfx = this.vfx.filter(v => v.age < v.dur);
+  }
+
+  // MARK: - Math & Collision
+
+  isWallBlocked(x, z, r) {
+    for (const w of this.floor.walls) {
+      if (x >= w.minX - r && x <= w.maxX + r && z >= w.minZ - r && z <= w.maxZ + r) return true;
+    }
+    return false;
+  }
+
+  resolveWalls(x, z, dx, dz, r) {
+    let rx = x, rz = z;
+    if (!this.isWallBlocked(x + dx, z, r)) rx = x + dx;
+    if (!this.isWallBlocked(rx, z + dz, r)) rz = z + dz;
+    return { x: rx, z: rz };
+  }
+
+  hasLOS(ax, az, bx, bz) {
+    for (let i = 1; i < 12; i++) {
+      const t = i / 12;
+      const px = ax + (bx - ax) * t;
+      const pz = az + (bz - az) * t;
+      for (const w of this.floor.walls) {
+        if (w.blocksVision && px >= w.minX && px <= w.maxX && pz >= w.minZ && pz <= w.maxZ) return false;
+      }
+    }
+    return true;
+  }
+
+  distPointSeg(px, pz, ax, az, bx, bz) {
+    const vx = bx - ax, vz = bz - az;
+    const l2 = vx * vx + vz * vz;
+    if (l2 < 0.0001) return Math.hypot(px - ax, pz - az);
+    const t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / l2));
+    return Math.hypot(px - (ax + t * vx), pz - (az + t * vz));
+  }
+
+  lerpAngle(a, b, t) {
+    return a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+  }
+
+  pushHUD(force) {
+    if (!this.run || !this.floor) return;
+    this.cb.onHUD?.({
+      floorHeader: `FLOOR ${this.run.floorIndex}/${this.run.totalFloors} - ${this.floor.zone.name}`,
+      cash: this.run.cash,
+      combo: this.run.combo,
+      comboRatio: this.run.comboTimer / Math.max(0.1, this.run.comboMax),
+      objectiveText: this.objectiveText,
+      objectiveDone: this.isObjectiveComplete,
+      skillRem: this.skillCDRem,
+      skillTotal: this.skillCDTotal,
+      element: this.loadout.element,
+      suspicion: this.floorState.suspicion,
+      isHacking: this.floorState.isHacking,
+      hackProgress: this.floorState.hackProgress,
+      bossHp: this.floorState.bossHp,
+      bossMaxHp: this.floorState.bossMaxHp,
+      blackoutRem: this.blackoutRem,
+      invisRem: this.invisRem
+    }, force);
+  }
+}
+
+// Live 3D Ninja Turntable Preview for Menu & Loadout
+export class NinjaPreviewRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 40);
+    this.camera.position.set(0, 1.45, 4.15);
+    this.camera.lookAt(0, 0.84, 0);
+
+    this.scene.add(new THREE.AmbientLight(0x66789c, 1.45));
+    const key = new THREE.DirectionalLight(0xf2f7ff, 2.1);
+    key.position.set(2.5, 4.2, 3.5);
+    this.scene.add(key);
+
+    this.rimLight = new THREE.PointLight(0xff6b38, 3.5, 10);
+    this.rimLight.position.set(-1.8, 2.0, -1.8);
+    this.scene.add(this.rimLight);
+
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.14, 28), metalMaterial(0x232836, 0.32));
+    pedestal.position.y = -0.07;
+    this.scene.add(pedestal);
+
+    this.turntable = new THREE.Group();
+    this.scene.add(this.turntable);
+
+    this.active = true;
+    this.animate = this.animate.bind(this);
+    requestAnimationFrame(this.animate);
+  }
+
+  setLoadout(loadout) {
+    this.turntable.clear();
+    const rig = makeNinjaRig(loadout);
+    rig.root.rotation.y = Math.PI;
+    this.turntable.add(rig.root);
+    this.rimLight.color.setHex(loadout.element.hex);
+  }
+
+  resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width > 10 && rect.height > 10) {
+      this.renderer.setSize(rect.width, rect.height, false);
+      this.camera.aspect = rect.width / rect.height;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  animate() {
+    requestAnimationFrame(this.animate);
+    if (!this.active) return;
+    this.resize();
+    this.turntable.rotation.y += 0.011;
+    this.renderer.render(this.scene, this.camera);
+  }
+}

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Shadow Step" />
+  <meta name="theme-color" content="#0b0e16" />
+  <meta name="description" content="Shadow Step — 3D claymation mobile stealth arcade game with full 3D orbit/zoom camera and elemental loadouts." />
+  <title>Shadow Step</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+
+  <!-- SCREEN 1: MAIN MENU -->
+  <section id="screen-menu" class="screen screen-menu">
+    <div class="menu-top-bar">
+      <div class="profile-pill">
+        <span id="menu-level" class="lvl-badge">LV 1</span>
+        <span class="pill-sep"></span>
+        <span id="menu-cash" class="cash-val">$150</span>
+      </div>
+      <button id="btn-sound" class="icon-circle" aria-label="Toggle Sound">🔊</button>
+    </div>
+
+    <div class="title-block">
+      <h1>SHADOW STEP</h1>
+      <div id="menu-subtitle" class="subtitle">5-FLOOR STEALTH CONTRACT · TRUE 3D</div>
+    </div>
+
+    <div class="preview-stage menu-stage">
+      <canvas id="menu-preview-canvas"></canvas>
+    </div>
+
+    <div class="equipped-strip">
+      <div class="eq-chip"><span class="eq-lbl">SKIN</span><span id="menu-tag-skin" class="eq-val">Midnight Clay</span></div>
+      <div class="eq-chip"><span class="eq-lbl">WEAPON</span><span id="menu-tag-weapon" class="eq-val">Katana</span></div>
+      <div class="eq-chip"><span class="eq-lbl">SKILL</span><span id="menu-tag-skill" class="eq-val">Fire Dash</span></div>
+    </div>
+
+    <div class="menu-actions">
+      <button id="btn-start" class="btn-primary">▶ START CONTRACT</button>
+      <button id="btn-loadout" class="btn-secondary">LOADOUT &amp; UNLOCKS</button>
+    </div>
+
+    <div class="career-stats">
+      <div><strong id="stat-contracts">0</strong><span>CONTRACTS</span></div>
+      <div><strong id="stat-kos">0</strong><span>TAKEDOWNS</span></div>
+      <div><strong id="stat-ghosts">0</strong><span>GHOST FLOORS</span></div>
+    </div>
+  </section>
+
+  <!-- SCREEN 2: LOADOUT & UNLOCKS -->
+  <section id="screen-loadout" class="screen screen-loadout hidden">
+    <div class="loadout-header">
+      <button id="btn-loadout-back" class="icon-circle" aria-label="Back">‹</button>
+      <div class="loadout-title-col">
+        <div class="loadout-title-row">
+          <span class="section-heading">LOADOUT</span>
+          <span id="loadout-level" class="lvl-pill">LV 1</span>
+        </div>
+        <div class="xp-track"><div id="loadout-xp-fill" class="xp-fill"></div></div>
+      </div>
+      <div class="profile-pill"><span id="loadout-cash" class="cash-val">$150</span></div>
+    </div>
+
+    <div class="loadout-preview-card">
+      <canvas id="loadout-preview-canvas"></canvas>
+      <div class="slot-bar">
+        <div class="slot-item"><span>SKIN</span><strong id="slot-skin">Midnight Clay</strong></div>
+        <div class="slot-item"><span>WEAPON</span><strong id="slot-weapon">Katana</strong></div>
+        <div class="slot-item"><span>SKILL</span><strong id="slot-skill">Fire Dash</strong></div>
+      </div>
+    </div>
+
+    <div class="tab-bar">
+      <button class="tab-btn active" data-tab="elements">ELEMENTS</button>
+      <button class="tab-btn" data-tab="weapons">WEAPONS</button>
+      <button class="tab-btn" data-tab="skins">SKINS</button>
+    </div>
+
+    <div id="loadout-list" class="loadout-list"></div>
+
+    <div class="loadout-footer">
+      <button id="btn-deploy" class="btn-primary">▶ DEPLOY CONTRACT</button>
+    </div>
+  </section>
+
+  <!-- SCREEN 3: 3D GAMEPLAY + MINIMAL HUD -->
+  <section id="screen-game" class="screen screen-game hidden">
+    <canvas id="game-canvas"></canvas>
+    <div id="suspicion-vignette" class="suspicion-vignette"></div>
+
+    <!-- TOP MINIMAL HUD -->
+    <header class="hud-top">
+      <button id="btn-pause" class="hud-pill hud-left" aria-label="Pause">
+        <span class="pause-glyph">❚❚</span>
+        <span id="hud-floor">FLOOR 1/5 - ATRIUM</span>
+      </button>
+
+      <div class="hud-pill hud-center">
+        <div class="cash-combo-row">
+          <span id="hud-cash" class="cash-val">$0</span>
+          <span id="hud-combo" class="combo-val hidden">x1.5</span>
+        </div>
+        <div id="hud-combo-bar" class="combo-track hidden">
+          <div id="hud-combo-fill" class="combo-fill"></div>
+        </div>
+      </div>
+
+      <div id="hud-goal" class="hud-pill hud-right">GOAL: KO 0/4</div>
+    </header>
+
+    <!-- CONTEXTUAL SUB-BANNERS -->
+    <div class="hud-sub-stack">
+      <div id="hud-boss" class="hud-pill boss-pill hidden">
+        <span class="boss-name">OBSIDIAN WARDEN</span>
+        <div id="boss-pips" class="boss-pips"></div>
+      </div>
+      <div id="hud-hack" class="hud-pill hack-pill hidden">
+        <span>HACKING <strong id="hack-pct">0%</strong></span>
+        <div class="hack-track"><div id="hack-fill" class="hack-fill"></div></div>
+      </div>
+      <div id="hud-banner" class="hud-pill banner-pill hidden"></div>
+    </div>
+
+    <!-- FLOATING TRANSLUCENT JOYSTICK VISUAL -->
+    <div id="joy-base" class="joy-base">
+      <div id="joy-knob" class="joy-knob"></div>
+    </div>
+
+    <!-- BOTTOM CONTROLS -->
+    <footer class="hud-bottom">
+      <button id="btn-skill" class="skill-btn" aria-label="Active Skill">
+        <span id="skill-icon" class="skill-icon">🔥</span>
+        <span id="skill-label" class="skill-label">DASH</span>
+      </button>
+
+      <div class="bottom-hint-col">
+        <div id="hud-sub-status" class="sub-status"></div>
+        <div id="joy-hint" class="joy-hint">DRAG TO MOVE · RELEASE TO HIDE</div>
+      </div>
+
+      <button id="btn-recenter" class="hud-pill recenter-btn hidden">⌖ RECENTER</button>
+    </footer>
+
+    <!-- PAUSE MODAL -->
+    <div id="modal-pause" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <h2>CONTRACT PAUSED</h2>
+        <div class="controls-guide">
+          <div>• <strong>Bottom Half Drag:</strong> 360° Move (Release to Hide)</div>
+          <div>• <strong>Two-Finger Twist:</strong> 360° Camera Orbit</div>
+          <div>• <strong>Two-Finger Pinch:</strong> Tactical Zoom</div>
+          <div>• <strong>Top Half Vertical Drag:</strong> Scout Ahead</div>
+        </div>
+        <button id="btn-resume" class="btn-primary">RESUME</button>
+        <div class="modal-btn-row">
+          <button id="btn-restart" class="btn-secondary">RESTART</button>
+          <button id="btn-abort" class="btn-danger">ABORT</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- BETWEEN-FLOOR ROGUELIKE PERK MODAL -->
+    <div id="modal-perk" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div id="perk-header" class="perk-kicker">FLOOR 1 CLEARED</div>
+        <h2>CHOOSE 1 RUN PERK</h2>
+        <p class="modal-sub">Temporary boost for the rest of this contract</p>
+        <div id="perk-cards" class="perk-list"></div>
+      </div>
+    </div>
+
+    <!-- RUN SUMMARY MODAL -->
+    <div id="modal-summary" class="modal-backdrop hidden">
+      <div class="modal-card summary-card">
+        <div id="sum-icon" class="sum-icon">🏆</div>
+        <h2 id="sum-title">CONTRACT COMPLETE</h2>
+        <p id="sum-sub" class="modal-sub"></p>
+        <div id="sum-levelup" class="levelup-pill hidden"></div>
+
+        <div class="metrics-grid two-col">
+          <div class="metric"><strong id="sum-cash" class="gold">+$0</strong><span>CASH EARNED</span></div>
+          <div class="metric"><strong id="sum-xp" class="cyan">+0 XP</strong><span>XP GAINED</span></div>
+        </div>
+        <div class="metrics-grid three-col">
+          <div class="metric"><strong id="sum-floors">0/5</strong><span>FLOORS</span></div>
+          <div class="metric"><strong id="sum-kos">0</strong><span>TAKEDOWNS</span></div>
+          <div class="metric"><strong id="sum-hacks">0</strong><span>HACKS</span></div>
+        </div>
+        <div class="metrics-grid two-col">
+          <div class="metric"><strong id="sum-ghosts" class="emerald">0</strong><span>GHOST FLOORS</span></div>
+          <div class="metric"><strong id="sum-combo" class="amber">x1.0</strong><span>MAX COMBO</span></div>
+        </div>
+
+        <div class="sum-xp-wrap">
+          <div class="sum-xp-labels">
+            <span id="sum-lvl-label">AGENT LEVEL 1</span>
+            <span id="sum-xp-text" class="cyan">0 / 150 XP</span>
+          </div>
+          <div class="xp-track"><div id="sum-xp-fill" class="xp-fill"></div></div>
+        </div>
+
+        <button id="btn-sum-retry" class="btn-primary">NEXT CONTRACT</button>
+        <div class="modal-btn-row">
+          <button id="btn-sum-loadout" class="btn-secondary">LOADOUT</button>
+          <button id="btn-sum-menu" class="btn-subtle">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
