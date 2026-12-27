@@ -45,38 +45,82 @@ export function setAlertBadgeState(badge, state) {
   spStun.visible = (state === 'stunned');
 }
 
-// Builds a handcrafted claymation Ninja whose headgear, shoulder armor, scarf, aura,
-// orbiting orbs, and blade visibly transform based on the equipped Element & Upgrade Level!
+export function setNinjaExpression(rig, mode) {
+  if (!rig || !rig.eyes) return;
+  const [lEye, rEye] = rig.eyes;
+  if (mode === 'stealth') {
+    lEye.scale.set(1.0, 0.45, 0.6);
+    rEye.scale.set(1.0, 0.45, 0.6);
+  } else if (mode === 'alert') {
+    lEye.scale.set(1.35, 1.05, 0.8);
+    rEye.scale.set(1.35, 1.05, 0.8);
+  } else {
+    // focus (default crisp angled ninja eyes)
+    lEye.scale.set(1.25, 0.72, 0.7);
+    rEye.scale.set(1.25, 0.72, 0.7);
+  }
+}
+
+// Protagonist Ninja Rig modeled directly after the Shadow Step Reference Sheet:
+// - Athletic sleek hooded shadow-ninja silhouette (Midnight Navy #0F172A base)
+// - Full elemental outfit transformations:
+//   * Fire  -> Ember / Pyro Blade (#FF3E00): horned Oni visor, fiery torn sash & blazing scarf, magma cuffs
+//   * Water -> Base Shadow / Cyber Cyan (#00F0FF): midnight stealth suit, flowing cyber-cyan scarf & glowing cyan blades
+//   * Ice   -> Frost Spectre (#70E0FF): frost-white & glacial armor plates, spiked crystalline pauldrons, icy cloak
+//   * Thunder -> Storm Shaman (#FFE600): dark storm coat with Volt Yellow lapels & chevrons, horned mask, braided tails
 export function makeNinjaRig(loadout) {
   const skin = loadout.skin;
   const elem = loadout.element;
   const elemLv = loadout.elementLevel || 1;
   const weapon = loadout.weapon;
 
-  // Blend skin primary with subtle elemental trim so every equipped skill feels immediately iconic!
-  const elemAccents = {
-    fire: { trim: 0xff6b38, glow: 0xff9438, eye: 0xffb84d },
-    water: { trim: 0x2cb5e8, glow: 0x5ee4ff, eye: 0x70f0ff },
-    ice: { trim: 0x8ad8f5, glow: 0xc2f5ff, eye: 0xb5f5ff },
-    thunder: { trim: 0xf2c82e, glow: 0xffe85c, eye: 0xfff066 }
+  const palettes = {
+    water: {
+      suit: skin.id === 'midnightClay' ? 0x0f172a : skin.primary,
+      armor: 0x1e293b,
+      scarf: 0x00d8e8,
+      glow: 0x00f0ff,
+      trim: 0x00f0ff
+    },
+    fire: {
+      suit: 0x1c1718,
+      armor: 0x2b2020,
+      scarf: 0xd93016,
+      glow: 0xff3e00,
+      trim: 0xff7b29
+    },
+    ice: {
+      suit: 0xd8ecf7,
+      armor: 0x9ed4ee,
+      scarf: 0xb8e6fa,
+      glow: 0x70e0ff,
+      trim: 0xeaf8ff
+    },
+    thunder: {
+      suit: 0x1d1630,
+      armor: 0x2b2144,
+      scarf: 0xffe600,
+      glow: 0xffe600,
+      trim: 0xffd000
+    }
   };
-  const ea = elemAccents[elem.id] || elemAccents.fire;
+  const pal = palettes[elem.id] || palettes.water;
 
-  const primary = clayMaterial(skin.primary, 0.72);
-  const secondary = clayMaterial(skin.secondary, 0.68);
-  const elemMat = clayMaterial(ea.trim, 0.56, 0.14);
-  const elemGlow = glowingMaterial(ea.glow);
-  const face = clayMaterial(0xe8c3a3, 0.70);
-  const eyeMat = glowingMaterial(ea.eye);
+  const suitMat = clayMaterial(pal.suit, 0.68, 0.08);
+  const armorMat = clayMaterial(pal.armor, 0.52, 0.22);
+  const scarfMat = clayMaterial(pal.scarf, 0.62, 0.06);
+  const glowMat = glowingMaterial(pal.glow);
+  const maskMat = clayMaterial(elem.id === 'ice' ? 0x8ecae6 : 0x141b29, 0.55, 0.12);
+  const bootMat = clayMaterial(0x0d111a, 0.58, 0.15);
 
   const root = new THREE.Group();
-  root.add(makeShadowDisc(0.50));
+  root.add(makeShadowDisc(0.46));
 
-  // Element-specific ground aura ring
-  const auraSegs = elem.id === 'ice' ? 6 : (elem.id === 'thunder' ? 8 : 28);
+  // Clean Cyber/Elemental Floor Ring
+  const auraSegs = elem.id === 'ice' ? 6 : (elem.id === 'thunder' ? 8 : 32);
   const aura = new THREE.Mesh(
-    new THREE.TorusGeometry(0.52, 0.032, 8, auraSegs),
-    glowingMaterial(ea.glow, 0.72)
+    new THREE.TorusGeometry(0.48, 0.028, 8, auraSegs),
+    glowingMaterial(pal.glow, 0.72)
   );
   aura.rotation.x = Math.PI / 2;
   aura.position.y = 0.05;
@@ -85,263 +129,268 @@ export function makeNinjaRig(loadout) {
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
 
-  // Orbiting Elemental Orbs unlocked at Upgrade Lv 2+ (1 orb at Lv 2-3, 2 orbs at Lv 4-5!)
+  // Orbiting Elemental Energy Orbs unlocked at Upgrade Lv 2+ (1 at Lv 2-3, 2 at Lv 4-5)
   const orbitGroup = new THREE.Group();
-  orbitGroup.position.y = 0.95;
+  orbitGroup.position.y = 1.05;
   const orbCount = elemLv >= 4 ? 2 : (elemLv >= 2 ? 1 : 0);
   for (let i = 0; i < orbCount; i++) {
     const a = (i / Math.max(1, orbCount)) * Math.PI * 2;
     const orbGeo = elem.id === 'ice'
-      ? new THREE.OctahedronGeometry(0.11, 0)
-      : new THREE.SphereGeometry(0.095, 10, 10);
-    const orb = new THREE.Mesh(orbGeo, elemGlow);
-    orb.position.set(Math.cos(a) * 0.64, Math.sin(a) * 0.08, Math.sin(a) * 0.64);
+      ? new THREE.OctahedronGeometry(0.10, 0)
+      : new THREE.SphereGeometry(0.085, 10, 10);
+    const orb = new THREE.Mesh(orbGeo, glowMat);
+    orb.position.set(Math.cos(a) * 0.60, Math.sin(a) * 0.08, Math.sin(a) * 0.60);
     orbitGroup.add(orb);
   }
   bodyPivot.add(orbitGroup);
 
-  const legGeo = new THREE.CapsuleGeometry(0.135, 0.22, 8, 12);
-  const leftLeg = new THREE.Mesh(legGeo, primary);
-  leftLeg.position.set(-0.16, 0.22, 0);
-  leftLeg.castShadow = true;
-  const rightLeg = new THREE.Mesh(legGeo, primary);
-  rightLeg.position.set(0.16, 0.22, 0);
-  rightLeg.castShadow = true;
+  // Athletic Legs + Shin Guards
+  const makeLeg = (x) => {
+    const leg = new THREE.Group();
+    leg.position.set(x, 0.50, 0);
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.20, 8, 12), suitMat);
+    thigh.position.y = -0.10;
+    thigh.castShadow = true;
+    const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.092, 0.22, 8, 12), bootMat);
+    shin.position.y = -0.34;
+    shin.castShadow = true;
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.098, 0.022, 6, 14), glowMat);
+    strap.rotation.x = Math.PI / 2;
+    strap.position.y = -0.26;
+    leg.add(thigh, shin, strap);
+    return leg;
+  };
+  const leftLeg = makeLeg(-0.15);
+  const rightLeg = makeLeg(0.15);
   bodyPivot.add(leftLeg, rightLeg);
 
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.29, 0.30, 10, 16), primary);
-  torso.position.set(0, 0.66, 0);
-  torso.scale.set(1.04, 0.96, 0.92);
+  // Athletic V-Tapered Ninja Torso + Chest Armor + Utility Belt
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.20, 0.56, 14), suitMat);
+  torso.position.set(0, 0.82, 0);
+  torso.scale.set(1.06, 1.0, 0.78);
   torso.castShadow = true;
   bodyPivot.add(torso);
 
-  // Belt & glowing elemental core clasp
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.064, 10, 20), elemMat);
-  belt.rotation.x = Math.PI / 2;
-  belt.position.set(0, 0.53, 0);
-  bodyPivot.add(belt);
+  // Crossed Shinobi Vest Lapels
+  const lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.44, 0.08), armorMat);
+  lapelL.position.set(-0.08, 0.84, -0.19);
+  lapelL.rotation.z = 0.26;
+  const lapelR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.44, 0.08), armorMat);
+  lapelR.position.set(0.08, 0.84, -0.19);
+  lapelR.rotation.z = -0.26;
+  bodyPivot.add(lapelL, lapelR);
 
-  const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), elemGlow);
-  clasp.position.set(0, 0.53, -0.31);
-  bodyPivot.add(clasp);
+  // Waist Sash + Glowing Buckle
+  const sash = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.055, 8, 20), scarfMat);
+  sash.rotation.x = Math.PI / 2;
+  sash.position.set(0, 0.58, 0);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.09, 0.06), glowMat);
+  buckle.position.set(0, 0.58, -0.24);
+  bodyPivot.add(sash, buckle);
 
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.075, 10, 20), secondary);
+  // Wrapped Flowing Scarf Collar + Dynamic Swept Twin Scarf Ribbons!
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.072, 10, 22), scarfMat);
   collar.rotation.x = Math.PI / 2;
-  collar.position.set(0, 0.96, 0);
+  collar.position.set(0, 1.10, 0);
   bodyPivot.add(collar);
 
-  // Flowing clay scarf tails tinted with equipped element tips
-  const tailGeo = new THREE.CapsuleGeometry(0.058, 0.30, 6, 10);
-  const tailL = new THREE.Mesh(tailGeo, elem.id === 'fire' ? elemGlow : secondary);
-  tailL.position.set(-0.09, 0.88, 0.32);
-  tailL.rotation.set(0.72, 0, 0.24);
-  const tailR = new THREE.Mesh(tailGeo, elemMat);
-  tailR.position.set(0.09, 0.85, 0.35);
-  tailR.rotation.set(0.86, 0, -0.26);
-  bodyPivot.add(tailL, tailR);
+  const ribbonMat = elem.id === 'fire' ? glowMat : scarfMat;
+  const tail1 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.04, 0.58), ribbonMat);
+  tail1.position.set(-0.10, 1.06, 0.36);
+  tail1.rotation.set(0.26, -0.22, 0.14);
+  const tail2 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.035, 0.48), elem.id === 'thunder' ? glowMat : scarfMat);
+  tail2.position.set(0.12, 1.00, 0.32);
+  tail2.rotation.set(0.38, 0.28, -0.18);
+  bodyPivot.add(tail1, tail2);
 
-  // Head
+  // Sleek Hooded Ninja Head & Angular Faceplate Mask (Matches Master Avatar Icon!)
   const head = new THREE.Group();
-  head.position.set(0, 1.24, 0);
+  head.position.set(0, 1.36, 0);
   bodyPivot.add(head);
 
-  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.33, 18, 16), primary);
-  cowl.scale.set(1.05, 0.96, 1.0);
-  cowl.castShadow = true;
-  head.add(cowl);
+  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.27, 18, 16), suitMat);
+  hood.scale.set(0.96, 1.06, 1.04);
+  hood.castShadow = true;
+  head.add(hood);
 
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.046, 8, 22), elemMat);
-  band.rotation.x = Math.PI / 2;
-  band.position.y = 0.09;
-  head.add(band);
+  // Pointed Hood Peak at top-back
+  const hoodPeak = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.34, 12), suitMat);
+  hoodPeak.position.set(0, 0.16, 0.10);
+  hoodPeak.rotation.x = -0.58;
+  head.add(hoodPeak);
 
-  const slit = new THREE.Mesh(new THREE.BoxGeometry(0.37, 0.14, 0.12), face);
-  slit.position.set(0, -0.01, -0.26);
-  head.add(slit);
+  // Angular Dark Faceplate Mask
+  const mask = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.18), maskMat);
+  mask.position.set(0, -0.04, -0.19);
+  head.add(mask);
 
-  const eyeGeo = new THREE.SphereGeometry(0.048, 10, 10);
-  const lEye = new THREE.Mesh(eyeGeo, eyeMat);
-  lEye.position.set(-0.09, 0, -0.315);
-  lEye.scale.set(1.15, 0.85, 0.7);
-  const rEye = new THREE.Mesh(eyeGeo, eyeMat);
-  rEye.position.set(0.09, 0, -0.315);
-  rEye.scale.set(1.15, 0.85, 0.7);
+  // Forehead Armor Plate
+  const brow = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.10, 0.12), armorMat);
+  brow.position.set(0, 0.11, -0.22);
+  brow.rotation.x = 0.22;
+  head.add(brow);
+
+  // Glowing Piercing Angled Ninja Eyes (Left & Right slanted inward like reference sheet!)
+  const eyeGeo = new THREE.BoxGeometry(0.095, 0.045, 0.04);
+  const lEye = new THREE.Mesh(eyeGeo, glowMat);
+  lEye.position.set(-0.088, 0.02, -0.275);
+  lEye.rotation.z = -0.22;
+  const rEye = new THREE.Mesh(eyeGeo, glowMat);
+  rEye.position.set(0.088, 0.02, -0.275);
+  rEye.rotation.z = 0.22;
   head.add(lEye, rEye);
 
-  // DISTINCT ELEMENTAL AVATAR APPEARANCE (Headgear + Shoulders + Back Ornament!)
+  // ELEMENT-SPECIFIC PROGRESSION SKIN DETAILS (Directly matching Reference Sheet!)
   if (elem.id === 'fire') {
-    // Blazing Ember Oni Horns + Molten Shoulder Guards
-    const hornGeo = new THREE.ConeGeometry(0.065, 0.32, 8);
-    const hL = new THREE.Mesh(hornGeo, elemGlow);
-    hL.position.set(-0.18, 0.28, -0.08);
-    hL.rotation.set(-0.25, 0, 0.45);
-    const hR = new THREE.Mesh(hornGeo, elemGlow);
-    hR.position.set(0.18, 0.28, -0.08);
-    hR.rotation.set(-0.25, 0, -0.45);
+    // Ember / Pyro Blade: Curved Glowing Horns + Torn Flame Waist Coat + Blazing Shoulder Flame Spikes
+    const hornGeo = new THREE.ConeGeometry(0.055, 0.30, 8);
+    const hL = new THREE.Mesh(hornGeo, glowMat);
+    hL.position.set(-0.15, 0.26, -0.10); hL.rotation.set(-0.20, 0, 0.35);
+    const hR = new THREE.Mesh(hornGeo, glowMat);
+    hR.position.set(0.15, 0.26, -0.10); hR.rotation.set(-0.20, 0, -0.35);
     head.add(hL, hR);
 
-    const flameCrest = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.24, 6), elemGlow);
-    flameCrest.position.set(0, 0.32, -0.15);
-    flameCrest.rotation.x = -0.35;
-    head.add(flameCrest);
-
-    const pGeo = new THREE.SphereGeometry(0.14, 10, 10);
-    const pL = new THREE.Mesh(pGeo, elemMat); pL.position.set(-0.34, 0.92, 0);
-    const pR = new THREE.Mesh(pGeo, elemMat); pR.position.set(0.34, 0.92, 0);
-    bodyPivot.add(pL, pR);
-  } else if (elem.id === 'water') {
-    // Sleek Tidal Wave Forehead Fin + Translucent Floating Water Ribbon Halo on Back!
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.24, 0.34), elemGlow);
-    fin.position.set(0, 0.30, -0.04);
-    fin.rotation.x = 0.28;
-    head.add(fin);
-
-    const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.46, 0.045, 10, 28),
-      glowingMaterial(0x5ee4ff, 0.62)
-    );
-    halo.position.set(0, 1.05, 0.26);
-    bodyPivot.add(halo);
-
-    const pGeo = new THREE.SphereGeometry(0.12, 10, 10);
-    const pL = new THREE.Mesh(pGeo, elemGlow); pL.position.set(-0.35, 0.90, 0); pL.scale.set(1.2, 0.65, 1.1);
-    const pR = new THREE.Mesh(pGeo, elemGlow); pR.position.set(0.35, 0.90, 0); pR.scale.set(1.2, 0.65, 1.1);
-    bodyPivot.add(pL, pR);
+    // Torn ember waist tassets
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.32, 8, 1, true), scarfMat);
+    skirt.position.set(0, 0.44, 0);
+    bodyPivot.add(skirt);
   } else if (elem.id === 'ice') {
-    // Faceted Frost Crystal Crown + Icy Crystal Shoulder Spikes!
-    const crystalMat = new THREE.MeshStandardMaterial({
-      color: 0xaef2ff,
-      emissive: 0x45c8f5,
-      emissiveIntensity: 0.45,
-      roughness: 0.15,
-      metalness: 0.25,
-      transparent: true,
-      opacity: 0.90
+    // Frost Spectre: Glacial Spiked Pauldrons + Layered Ice Armor + Flowing Frost Cape!
+    const iceCrystal = new THREE.MeshStandardMaterial({
+      color: 0xb8f0ff,
+      emissive: 0x38c2f0,
+      emissiveIntensity: 0.35,
+      roughness: 0.18,
+      metalness: 0.25
     });
-    for (let i = -1; i <= 1; i++) {
-      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(i === 0 ? 0.13 : 0.095, 0), crystalMat);
-      shard.scale.set(0.75, 1.85, 0.75);
-      shard.position.set(i * 0.16, 0.28 + (i === 0 ? 0.06 : 0), -0.14);
-      shard.rotation.z = -i * 0.38;
-      head.add(shard);
-    }
-    const spGeo = new THREE.ConeGeometry(0.11, 0.36, 5);
-    const sL = new THREE.Mesh(spGeo, crystalMat); sL.position.set(-0.38, 0.96, 0); sL.rotation.z = 0.65;
-    const sR = new THREE.Mesh(spGeo, crystalMat); sR.position.set(0.38, 0.96, 0); sR.rotation.z = -0.65;
-    bodyPivot.add(sL, sR);
+    const pL = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.36, 5), iceCrystal);
+    pL.position.set(-0.34, 1.04, 0); pL.rotation.z = 0.68;
+    const pR = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.36, 5), iceCrystal);
+    pR.position.set(0.34, 1.04, 0); pR.rotation.z = -0.68;
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.72, 0.05), iceCrystal);
+    cape.position.set(0, 0.68, 0.25);
+    cape.rotation.x = 0.22;
+    bodyPivot.add(pL, pR, cape);
   } else if (elem.id === 'thunder') {
-    // Golden Twin Lightning Bolt Ear-Fins + Crackling Back Volt Ring & Gauntlets!
-    const boltGeo = new THREE.ConeGeometry(0.055, 0.36, 4);
-    const bL = new THREE.Mesh(boltGeo, elemGlow);
-    bL.position.set(-0.30, 0.22, -0.02);
-    bL.rotation.z = 0.82;
-    const bR = new THREE.Mesh(boltGeo, elemGlow);
-    bR.position.set(0.30, 0.22, -0.02);
-    bR.rotation.z = -0.82;
-    head.add(bL, bR);
+    // Storm Shaman: High Volt-Yellow Trench Coat Collar + Lightning Coat Tails + Horned Volt Crown!
+    const coatSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.36, 0.44, 10, 1, true), suitMat);
+    coatSkirt.position.set(0, 0.42, 0);
+    const coatTrim = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.025, 6, 12), glowMat);
+    coatTrim.rotation.x = Math.PI / 2;
+    coatTrim.position.set(0, 0.22, 0);
+    // High spiked collar lapels
+    const colL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.26, 0.18), glowMat);
+    colL.position.set(-0.22, 1.18, -0.02); colL.rotation.z = 0.28;
+    const colR = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.26, 0.18), glowMat);
+    colR.position.set(0.22, 1.18, -0.02); colR.rotation.z = -0.28;
+    bodyPivot.add(coatSkirt, coatTrim, colL, colR);
 
-    // Mini lightning drums ring on back (Raijin ninja aesthetic!)
-    const arcRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.025, 6, 8), elemGlow);
-    arcRing.position.set(0, 1.05, 0.28);
-    bodyPivot.add(arcRing);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const node = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), elemGlow);
-      node.position.set(Math.cos(a) * 0.42, 1.05 + Math.sin(a) * 0.42, 0.28);
-      bodyPivot.add(node);
-    }
+    const vHornL = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.28, 4), glowMat);
+    vHornL.position.set(-0.18, 0.25, -0.08); vHornL.rotation.z = 0.48;
+    const vHornR = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.28, 4), glowMat);
+    vHornR.position.set(0.18, 0.25, -0.08); vHornR.rotation.z = -0.48;
+    head.add(vHornL, vHornR);
+  } else {
+    // Base Shadow / Cyber Cyan: Clean armored pauldrons
+    const pGeo = new THREE.SphereGeometry(0.13, 10, 10);
+    const pL = new THREE.Mesh(pGeo, armorMat); pL.position.set(-0.31, 1.02, 0); pL.scale.set(1.1, 0.72, 1.0);
+    const pR = new THREE.Mesh(pGeo, armorMat); pR.position.set(0.31, 1.02, 0); pR.scale.set(1.1, 0.72, 1.0);
+    bodyPivot.add(pL, pR);
   }
 
-  // Arms
-  const armGeo = new THREE.CapsuleGeometry(0.105, 0.24, 8, 12);
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.34, 0.82, 0);
-  const lMesh = new THREE.Mesh(armGeo, primary);
-  lMesh.position.set(0, -0.14, -0.06);
-  lMesh.rotation.set(0.35, 0, 0.18);
-  const lCuff = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.028, 6, 14), elemGlow);
-  lCuff.rotation.x = Math.PI / 2;
-  lCuff.position.set(0, -0.22, -0.10);
-  leftArm.add(lMesh, lCuff);
-  bodyPivot.add(leftArm);
-
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.34, 0.82, 0);
-  const rMesh = new THREE.Mesh(armGeo, primary);
-  rMesh.position.set(0, -0.14, -0.06);
-  rMesh.rotation.set(0.35, 0, -0.18);
-  const rCuff = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.028, 6, 14), elemGlow);
-  rCuff.rotation.x = Math.PI / 2;
-  rCuff.position.set(0, -0.22, -0.10);
-  rightArm.add(rMesh, rCuff);
-  bodyPivot.add(rightArm);
+  // Athletic Arms + Armored Gauntlets
+  const makeArm = (side) => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.31, 0.98, 0);
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.18, 8, 10), suitMat);
+    upper.position.set(0, -0.10, -0.04);
+    upper.rotation.set(0.32, 0, -side * 0.15);
+    const bracer = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.18, 8, 10), armorMat);
+    bracer.position.set(side * 0.02, -0.26, -0.12);
+    bracer.rotation.set(0.55, 0, -side * 0.10);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.024, 6, 14), glowMat);
+    cuff.rotation.x = Math.PI / 2;
+    cuff.position.set(side * 0.02, -0.24, -0.11);
+    arm.add(upper, bracer, cuff);
+    return arm;
+  };
+  const leftArm = makeArm(-1);
+  const rightArm = makeArm(1);
+  bodyPivot.add(leftArm, rightArm);
 
   const weaponMount = new THREE.Group();
-  weaponMount.position.set(0.02, -0.26, -0.18);
+  weaponMount.position.set(0.02, -0.34, -0.22);
   rightArm.add(weaponMount);
 
-  attachWeapon(weapon.id, ea.glow, weaponMount, leftArm);
+  attachWeapon(weapon.id, pal.glow, weaponMount, leftArm);
 
-  return { root, bodyPivot, head, leftArm, rightArm, leftLeg, rightLeg, aura, orbitGroup };
+  return {
+    root,
+    bodyPivot,
+    head,
+    leftArm,
+    rightArm,
+    leftLeg,
+    rightLeg,
+    aura,
+    orbitGroup,
+    eyes: [lEye, rEye]
+  };
 }
 
 function attachWeapon(weaponId, elemHex, rightMount, leftArm) {
-  const steel = metalMaterial(0xdbe5f0, 0.20, 0.86);
-  const handle = clayMaterial(0x2e2b33);
+  const steel = metalMaterial(0xdbe5f0, 0.18, 0.88);
+  const handle = clayMaterial(0x181c26);
   const glow = glowingMaterial(elemHex);
 
   if (weaponId === 'katana') {
-    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.24, 10), handle);
+    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.24, 10), handle);
     hilt.rotation.x = Math.PI / 2.2;
-    const guard = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.025, 12), glow);
+    const guard = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.024, 12), glow);
     guard.position.set(0, 0.02, -0.12);
     guard.rotation.x = Math.PI / 2.2;
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.06, 0.90), steel);
-    blade.position.set(0, 0.06, -0.54);
-    blade.rotation.x = -0.08;
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.022, 0.86), glow);
-    edge.position.set(0, 0.034, -0.54);
-    edge.rotation.x = -0.08;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.056, 0.94), steel);
+    blade.position.set(0, 0.06, -0.56);
+    blade.rotation.x = -0.07;
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.026, 0.92), glow);
+    edge.position.set(0, 0.042, -0.56);
+    edge.rotation.x = -0.07;
     rightMount.add(hilt, guard, blade, edge);
   } else if (weaponId === 'dualDaggers') {
-    const makeDagger = () => {
+    const makeBlade = () => {
       const g = new THREE.Group();
-      const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.16, 8), handle);
+      const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.18, 8), handle);
       hilt.rotation.x = Math.PI / 2;
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.50, 4), steel);
-      blade.position.set(0, 0, -0.28);
-      blade.rotation.x = -Math.PI / 2;
-      blade.scale.set(0.55, 1, 1);
-      const core = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.024, 0.34), glow);
-      core.position.set(0, 0, -0.25);
-      g.add(hilt, blade, core);
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.052, 0.64), glow);
+      blade.position.set(0, 0, -0.38);
+      g.add(hilt, blade);
       return g;
     };
-    rightMount.add(makeDagger());
+    rightMount.add(makeBlade());
     const lm = new THREE.Group();
-    lm.position.set(-0.02, -0.26, -0.18);
-    lm.add(makeDagger());
+    lm.position.set(-0.02, -0.34, -0.22);
+    lm.add(makeBlade());
     leftArm.add(lm);
   } else if (weaponId === 'kunaiBlade') {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.015, 8, 16), glow);
     ring.position.set(0, 0, 0.14);
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.20, 8), handle);
     grip.rotation.x = Math.PI / 2;
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.58, 4), steel);
-    head.position.set(0, 0, -0.36);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.088, 0.62, 4), steel);
+    head.position.set(0, 0, -0.38);
     head.rotation.x = -Math.PI / 2;
     head.scale.set(1.0, 1.0, 0.35);
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 4), glow);
-    tip.position.set(0, 0, -0.56);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.064, 0.26, 4), glow);
+    tip.position.set(0, 0, -0.58);
     tip.rotation.x = -Math.PI / 2;
     rightMount.add(ring, grip, head, tip);
   } else if (weaponId === 'staff') {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 1.55, 10), walnutWoodMaterial());
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 1.58, 10), walnutWoodMaterial());
     pole.position.set(0, 0.06, -0.22);
     pole.rotation.set(Math.PI / 2.6, 0, 0.16);
-    const capT = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.20, 10), glow);
+    const capT = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.24, 10), glow);
     capT.position.y = 0.72;
-    const capB = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.20, 10), glow);
+    const capB = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.24, 10), glow);
     capB.position.y = -0.72;
     pole.add(capT, capB);
     rightMount.add(pole);

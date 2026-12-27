@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { ENEMY_STATS, PERKS } from './gameData.js';
 import { soundEngine } from './soundEngine.js';
-import { makeNinjaRig, setAlertBadgeState } from './clayCharacters.js';
+import { makeNinjaRig, setAlertBadgeState, setNinjaExpression } from './clayCharacters.js';
 import { CameraController } from './cameraController.js';
 import { generateFloor, CONE_SEGMENTS } from './levelGenerator.js';
 import {
@@ -190,7 +190,7 @@ export class GameEngine {
       alerts: 0,
       suspicion: 0,
       isHiding: true,
-      inHideBush: false,
+      inHideLocker: false,
       isHacking: false,
       hackProgress: 0,
       bossHp: 0,
@@ -207,7 +207,12 @@ export class GameEngine {
       this.updateClippedVisionVisual(e, e.visionRange);
     }
 
-    this.cb.onMissionBrief?.(`FLOOR ${index}/5 · ${this.floor.zone.name}`, this.floor.missionBrief);
+    this.cb.onMissionBrief?.({
+      title: `FLOOR ${index}/5 · ${this.floor.zone.name}`,
+      brief: this.floor.missionBrief,
+      checklist: this.floor.checklist || [],
+      objective: this.floor.objective
+    });
   }
 
   get isObjectiveComplete() {
@@ -561,15 +566,24 @@ export class GameEngine {
       this.player.z = clean.z;
       this.ninja.root.position.set(this.player.x, 0, this.player.z);
 
-      const targetY = this.floorState.inHideBush ? 0.54 : 0.72;
+      const targetY = this.floorState.inHideLocker ? 0.56 : 0.74;
       const r = Math.min(1, dt * (this.hasPerk('ghostStep') ? 14 : 10));
       const s = this.ninja.bodyPivot.scale;
-      s.x += (1.12 - s.x) * r;
+      s.x += (1.10 - s.x) * r;
       s.y += (targetY - s.y) * r;
-      s.z += (1.12 - s.z) * r;
+      s.z += (1.10 - s.z) * r;
       this.ninja.bodyPivot.position.y = 0;
       this.ninja.leftLeg.rotation.x = 0;
       this.ninja.rightLeg.rotation.x = 0;
+    }
+
+    // Reactive Ninja Eye Expressions matching protagonist sheet (Focus / Stealth / Alert)
+    if (this.isDashing || this.floorState.suspicion > 0.22) {
+      setNinjaExpression(this.ninja, 'alert');
+    } else if (this.floorState.inHideLocker || this.isStealthed || this.floorState.isHiding) {
+      setNinjaExpression(this.ninja, 'stealth');
+    } else {
+      setNinjaExpression(this.ninja, 'focus');
     }
 
     const pulse = 1 + Math.sin(this.floorTime * 4) * 0.05;
@@ -577,7 +591,7 @@ export class GameEngine {
     return moving;
   }
 
-  // MARK: - Stealth Hiding Bushes, Collectible Coins, Breakable Vases & Persistent Corpses
+  // MARK: - Stealth Security Lockers, Collectible Coins, Breakable Glass Props & Persistent Corpses
 
   updateHidingSpots() {
     let inside = false;
@@ -585,10 +599,10 @@ export class GameEngine {
       const d = Math.hypot(this.player.x - spot.x, this.player.z - spot.z);
       const active = d <= spot.radius;
       if (active) inside = true;
-      spot.ring.material.opacity = (active && this.floorState.isHiding) ? 0.92 : 0.35;
+      spot.ring.material.opacity = (active && this.floorState.isHiding) ? 0.92 : 0.38;
       spot.label.visible = !active;
     }
-    this.floorState.inHideBush = inside && this.floorState.isHiding;
+    this.floorState.inHideLocker = inside && this.floorState.isHiding;
   }
 
   updateCoins(dt) {
@@ -612,7 +626,7 @@ export class GameEngine {
         const earned = Math.round(c.value * this.run.combo * bonus);
         this.run.cash += earned;
         this.run.coinsCollected += 1;
-        soundEngine.play('coinPickup', 0.72);
+        soundEngine.play('coinPickup', 0.85);
         this.spawnBurst(c.x, 0.55, c.z, 0xffd647, 0.55, 0.25);
       }
     }
@@ -631,36 +645,41 @@ export class GameEngine {
     if (b.broken) return;
     b.broken = true;
     this.floor.root.remove(b.node);
-    soundEngine.play('vaseBreak');
+    soundEngine.play('glassBreak', 1.0);
     this.cameraCtrl.triggerShake(0.24);
 
-    // Spawn 10 bouncing 3D ceramic/crate shards!
-    const shardMat = clayMaterial(b.shardColor, 0.45);
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + Math.random() * 0.4;
+    // Spawn 12 bouncing glossy glass/water shards!
+    const shardMat = new THREE.MeshStandardMaterial({
+      color: b.shardColor,
+      roughness: 0.14,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.84
+    });
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + Math.random() * 0.35;
       const spd = 2.0 + Math.random() * 2.8;
       const mesh = new THREE.Mesh(
-        new THREE.TetrahedronGeometry(0.11 + Math.random() * 0.08),
+        new THREE.TetrahedronGeometry(0.10 + Math.random() * 0.08),
         shardMat
       );
-      mesh.position.set(b.x, 0.55, b.z);
+      mesh.position.set(b.x, 0.62, b.z);
       mesh.castShadow = true;
       this.vfxContainer.add(mesh);
       this.shards.push({
         mesh,
         vx: Math.cos(a) * spd,
-        vy: 3.2 + Math.random() * 2.2,
+        vy: 3.1 + Math.random() * 2.1,
         vz: Math.sin(a) * spd,
-        rotX: (Math.random() - 0.5) * 12,
-        rotZ: (Math.random() - 0.5) * 12,
+        rotX: (Math.random() - 0.5) * 14,
+        rotZ: (Math.random() - 0.5) * 14,
         age: 0
       });
     }
 
     // Large glowing acoustic alert wave
     this.spawnRipple(b.x, b.z, b.noiseRadius * 0.65, 0xff5a36);
-    const label = b.kind === 'vase' ? '💥 VASE SHATTERED! GUARDS ALERTED' : '💥 CRATES CRASHED! GUARDS ALERTED';
-    this.cb.onBanner?.(label);
+    this.cb.onBanner?.(`💥 ${b.labelName || 'GLASS'} SHATTERED! GUARDS ALERTED`);
 
     // Summon & speed up nearby guards to investigate the crash site!
     this.alertGuardsToLocation(b.x, b.z, b.noiseRadius, false);
@@ -695,14 +714,17 @@ export class GameEngine {
   updateCorpses(dt) {
     for (const c of this.floor.corpses) {
       if (c.fallProgress < 1) {
-        c.fallProgress = Math.min(1, c.fallProgress + dt * 4.5);
+        c.fallProgress = Math.min(1, c.fallProgress + dt * 4.8);
         const eased = 1 - Math.pow(1 - c.fallProgress, 2);
+        // Smoothly glide corpse to its verified wall-free resting pose while falling!
+        c.mesh.position.x = c.startX + (c.x - c.startX) * eased;
+        c.mesh.position.z = c.startZ + (c.z - c.startZ) * eased;
         if (c.isDrone) {
           c.mesh.position.y = (1 - eased) * 1.1;
           c.mesh.rotation.z = eased * 0.45;
         } else {
           c.mesh.rotation.x = -eased * (Math.PI / 2);
-          c.mesh.position.y = eased * 0.26;
+          c.mesh.position.y = (c.baseY || 0) + eased * 0.24;
         }
       }
     }
@@ -753,13 +775,13 @@ export class GameEngine {
   handleFootstep() {
     const px = this.player.x, pz = this.player.z;
     if (this.floor.silentCarpets.some(z => px >= z.minX && px <= z.maxX && pz >= z.minZ && pz <= z.maxZ)) {
-      soundEngine.play('footstepCarpet', 0.45);
+      soundEngine.play('footstepCarpet', 0.72);
       return;
     }
     if (this.floor.metalGrates.some(z => px >= z.minX && px <= z.maxX && pz >= z.minZ && pz <= z.maxZ)) {
       const water = this.loadout.element.id === 'water';
       const ghost = this.hasPerk('ghostStep');
-      soundEngine.play('footstepGrate', ghost ? 0.2 : (water ? 0.45 : 0.9));
+      soundEngine.play('footstepGrate', ghost ? 0.38 : (water ? 0.68 : 1.0));
       if (!ghost) {
         const radius = water ? 2.8 : 6.2;
         this.spawnRipple(px, pz, radius * 0.55, 0xfac747);
@@ -769,12 +791,12 @@ export class GameEngine {
             e.investigateTarget = { x: px, z: pz };
             e.investigateTimer = 2.6;
             setAlertBadgeState(e.rig.alertBadge, 'suspicious');
-            soundEngine.play('suspicionPing', 0.5);
+            soundEngine.play('suspicionPing', 0.75);
           }
         }
       }
     } else {
-      soundEngine.play('footstepTile', 0.55);
+      soundEngine.play('footstepTile', 0.85);
     }
   }
 
@@ -806,7 +828,7 @@ export class GameEngine {
         return;
       }
 
-      const inBlindSpot = frontDot < Math.cos(e.halfAngle * 0.85) || e.stunRemaining > 0.01 || this.isStealthed || this.floorState.inHideBush;
+      const inBlindSpot = frontDot < Math.cos(e.halfAngle * 0.85) || e.stunRemaining > 0.01 || this.isStealthed || this.floorState.inHideLocker;
       if (!inBlindSpot) continue;
 
       const nx = dx / Math.max(0.01, d), nz = dz / Math.max(0.01, d);
@@ -822,7 +844,7 @@ export class GameEngine {
       this.dashTarget = e;
       this.autoStrikeCD = 0.30;
 
-      soundEngine.play('bladeSlash');
+      soundEngine.play('bladeSlash', 1.0);
       this.spawnSlashArc(e.x, e.z, this.player.yaw, this.loadout.element.hex);
       return;
     }
@@ -855,10 +877,111 @@ export class GameEngine {
     this.damageEnemy(e);
   }
 
+  // Guarantees a fallen corpse NEVER clips or merges into walls, desks, glass partitions, or lockers!
+  findSafeCorpsePose(x, z, preferredYaw, isDrone, baseY) {
+    // Elevated sniper on a wooden watch platform: center neatly on top of the 2.4x2.4 deck
+    if (baseY > 0.5) {
+      const fx = -Math.sin(preferredYaw), fz = -Math.cos(preferredYaw);
+      const px = x - fx * 0.65;
+      const pz = z - fz * 0.65;
+      return { x: px, z: pz, yaw: preferredYaw, centerX: x, centerZ: z };
+    }
+
+    if (isDrone) {
+      const clean = this.pushOutOfWalls(x, z, 0.70);
+      return { x: clean.x, z: clean.z, yaw: preferredYaw, centerX: clean.x, centerZ: clean.z };
+    }
+
+    const halfW = this.floor.width * 0.5 - 0.65;
+    const halfD = this.floor.depth * 0.5 - 0.65;
+
+    const minClearanceAt = (px, pz) => {
+      let minD = Math.min(halfW - Math.abs(px), halfD - Math.abs(pz));
+      for (const w of this.floor.walls) {
+        if (w.active === false) continue;
+        const cx = Math.max(w.minX, Math.min(px, w.maxX));
+        const cz = Math.max(w.minZ, Math.min(pz, w.maxZ));
+        const d = Math.hypot(px - cx, pz - cz);
+        if (px >= w.minX && px <= w.maxX && pz >= w.minZ && pz <= w.maxZ) {
+          minD = Math.min(minD, -0.5);
+        } else {
+          minD = Math.min(minD, d);
+        }
+      }
+      return minD;
+    };
+
+    const scorePose = (feetX, feetZ, yaw) => {
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      let worst = Infinity;
+      // Check 5 body segments from feet (0.0m) through torso (0.76m) to head (1.55m)
+      for (const s of [0.0, 0.38, 0.76, 1.15, 1.55]) {
+        const sx = feetX + fx * s;
+        const sz = feetZ + fz * s;
+        worst = Math.min(worst, minClearanceAt(sx, sz));
+      }
+      return worst;
+    };
+
+    const base = this.pushOutOfWalls(x, z, 0.68);
+    let best = { x: base.x, z: base.z, yaw: preferredYaw, score: -Infinity };
+
+    // Test 12 fall orientations around the death point (centered on torso so corpse stays close to kill spot!)
+    for (let i = 0; i < 12; i++) {
+      const yaw = preferredYaw + (i * Math.PI * 2) / 12;
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      // Try centered pivot (feet shifted back 0.72m) and unshifted pivot, plus nudges
+      const anchors = [
+        [base.x - fx * 0.72, base.z - fz * 0.72],
+        [base.x, base.z],
+        [base.x - fx * 0.40, base.z - fz * 0.40]
+      ];
+      for (const [ax, az] of anchors) {
+        const sc = scorePose(ax, az, yaw);
+        if (sc > best.score) {
+          best = { x: ax, z: az, yaw, score: sc };
+        }
+        if (sc >= 0.46) {
+          return {
+            x: ax,
+            z: az,
+            yaw,
+            centerX: ax + fx * 0.75,
+            centerZ: az + fz * 0.75
+          };
+        }
+      }
+    }
+
+    // Fallback in ultra-tight corridor: push torso center out with large radius 0.92m and re-pick best angle
+    const wide = this.pushOutOfWalls(base.x, base.z, 0.92);
+    for (let i = 0; i < 12; i++) {
+      const yaw = preferredYaw + (i * Math.PI * 2) / 12;
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      const ax = wide.x - fx * 0.72;
+      const az = wide.z - fz * 0.72;
+      const sc = scorePose(ax, az, yaw);
+      if (sc > best.score) {
+        best = { x: ax, z: az, yaw, score: sc };
+      }
+    }
+    const bfx = -Math.sin(best.yaw), bfz = -Math.cos(best.yaw);
+    return {
+      x: best.x,
+      z: best.z,
+      yaw: best.yaw,
+      centerX: best.x + bfx * 0.75,
+      centerZ: best.z + bfz * 0.75
+    };
+  }
+
   damageEnemy(e) {
     if (!e.alive) return;
     e.health -= 1;
-    soundEngine.play('takedownImpact');
+    soundEngine.play('takedownImpact', 1.0);
     this.cameraCtrl.triggerShake(e.archetype === 'bossWarden' ? 0.36 : 0.20);
 
     if (e.health > 0) {
@@ -869,11 +992,19 @@ export class GameEngine {
       return;
     }
 
-    // ELIMINATED: Leave persistent corpse on the floor (DO NOT DISAPPEAR!)
+    // ELIMINATED: Leave persistent corpse in a verified wall-free resting pose (NEVER merges into objects!)
     e.alive = false;
     if (e.visionCone) e.visionCone.visible = false;
     if (e.laserBeam) e.laserBeam.visible = false;
     setAlertBadgeState(e.rig.alertBadge, 'none');
+
+    const isDrone = e.archetype === 'detectorDrone';
+    const baseY = e.y || 0;
+    const pose = this.findSafeCorpsePose(e.x, e.z, e.yaw, isDrone, baseY);
+
+    // Use 'YXZ' Euler order so pitch-fall (rotation.x = -PI/2) aligns cleanly with pose.yaw!
+    e.rig.root.rotation.order = 'YXZ';
+    e.rig.root.rotation.y = pose.yaw;
 
     // Dim corpse subtly and register it for other guards to discover!
     e.rig.root.traverse(obj => {
@@ -884,15 +1015,20 @@ export class GameEngine {
     });
     this.floor.corpses.push({
       id: e.id,
-      x: e.x,
-      z: e.z,
-      isDrone: e.archetype === 'detectorDrone',
+      startX: e.x,
+      startZ: e.z,
+      x: pose.x,
+      z: pose.z,
+      detectX: pose.centerX,
+      detectZ: pose.centerZ,
+      baseY,
+      isDrone,
       discovered: false,
       mesh: e.rig.root,
       fallProgress: 0
     });
 
-    this.spawnBurst(e.x, 0.8, e.z, 0xffd647, 0.85, 0.24);
+    this.spawnBurst(e.x, 0.8 + baseY, e.z, 0xffd647, 0.85, 0.24);
 
     const step = this.hasPerk('comboMaster') ? 0.5 : 0.25;
     this.run.combo = Math.min(4.0, this.run.combo + step);
@@ -1093,8 +1229,8 @@ export class GameEngine {
           const rad = (e.archetype === 'bossWarden' ? 6.2 : 5.0) * (blackout ? 0.55 : 1.0);
           this.spawnRipple(e.x, e.z, rad, 0xffe066);
           soundEngine.play('sonarPing', 0.48);
-          const bushHidden = this.floorState.inHideBush && dToPlayer > 2.2;
-          if (!this.isStealthed && !bushHidden && dToPlayer <= rad && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
+          const lockerHidden = this.floorState.inHideLocker && dToPlayer > 2.2;
+          if (!this.isStealthed && !lockerHidden && dToPlayer <= rad && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
             e.suspicion = Math.min(1, e.suspicion + 0.62);
             setAlertBadgeState(e.rig.alertBadge, 'alert');
             soundEngine.play('suspicionPing');
@@ -1108,13 +1244,15 @@ export class GameEngine {
       // CORPSE DISCOVERY CHECK: Did this guard spot a fallen comrade?!
       for (const corpse of this.floor.corpses) {
         if (corpse.discovered) continue;
-        if (this.checkPointInVision(e, corpse.x, corpse.z, effRange)) {
+        const cx = corpse.detectX ?? corpse.x;
+        const cz = corpse.detectZ ?? corpse.z;
+        if (this.checkPointInVision(e, cx, cz, effRange)) {
           corpse.discovered = true;
           this.floorState.alerts += 1;
-          soundEngine.play('bodyFound');
+          soundEngine.play('bodyFound', 1.0);
           this.cameraCtrl.triggerShake(0.22);
           this.cb.onBanner?.('☠️ BODY FOUND! GUARDS ON HIGH ALERT!');
-          this.alertGuardsToLocation(corpse.x, corpse.z, 11.5, true);
+          this.alertGuardsToLocation(cx, cz, 11.5, true);
           break;
         }
       }
@@ -1126,7 +1264,7 @@ export class GameEngine {
         const prev = e.suspicion;
         e.suspicion = Math.min(1, e.suspicion + rate * dt);
         if (prev < 0.2 && e.suspicion >= 0.2) {
-          soundEngine.play('suspicionPing', 0.7);
+          soundEngine.play('suspicionPing', 0.85);
           setAlertBadgeState(e.rig.alertBadge, e.suspicion > 0.55 ? 'alert' : 'suspicious');
         }
         if (e.suspicion > 0.55) setAlertBadgeState(e.rig.alertBadge, 'alert');
@@ -1164,8 +1302,8 @@ export class GameEngine {
   checkPlayerInVision(e, range) {
     if (this.isStealthed || this.isDashing) return false;
     const d = Math.hypot(this.player.x - e.x, this.player.z - e.z);
-    // Crouched inside a 🌿 hiding bush conceals you unless guard is right on top of the bush!
-    if (this.floorState.inHideBush && d > 2.0) return false;
+    // Crouched inside a Security Locker conceals you unless a guard inspects right in front of the door!
+    if (this.floorState.inHideLocker && d > 2.0) return false;
     return this.checkPointInVision(e, this.player.x, this.player.z, range);
   }
 
@@ -1402,14 +1540,14 @@ export class GameEngine {
     if (this.transitioning) return;
     this.transitioning = true;
     this.floorState.alerts += 1;
-    soundEngine.play('alertAlarm');
-    soundEngine.play('busted');
+    soundEngine.play('alertAlarm', 1.0);
     this.cameraCtrl.triggerShake(0.45);
-    this.cb.onBanner?.(`SPOTTED BY ${source.toUpperCase()}!`);
+    this.cb.onBanner?.(`🚨 ALARM! SPOTTED BY ${source.toUpperCase()}!`);
+    setTimeout(() => soundEngine.play('busted', 0.9), 420);
     setTimeout(() => {
       this.phase = 'finished';
       this.cb.onRunFinished?.(false, `Spotted by ${source}`, this.run);
-    }, 620);
+    }, 760);
   }
 
   // MARK: - 3D VFX & Cash Bill Stacks
@@ -1606,6 +1744,8 @@ export class GameEngine {
       comboRatio: this.run.comboTimer / Math.max(0.1, this.run.comboMax),
       objectiveText: this.objectiveText,
       objectiveDone: this.isObjectiveComplete,
+      kos: this.floorState.kos,
+      hacks: this.floorState.hacks,
       skillRem: this.skillCDRem,
       skillTotal: this.skillCDTotal,
       element: this.loadout.element,
@@ -1613,7 +1753,7 @@ export class GameEngine {
       suspicion: this.floorState.suspicion,
       isHacking: this.floorState.isHacking,
       hackProgress: this.floorState.hackProgress,
-      inHideBush: this.floorState.inHideBush,
+      inHideLocker: this.floorState.inHideLocker,
       highAlertActive: this.floorState.highAlertActive,
       bossHp: this.floorState.bossHp,
       bossMaxHp: this.floorState.bossMaxHp,

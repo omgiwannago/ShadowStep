@@ -113,15 +113,29 @@
         </div>
       </div>
 
-      <div id="hud-goal" class="hud-pill hud-right">GOAL: KO 0/4</div>
+      <button id="hud-goal" class="hud-pill hud-right hud-goal-btn" aria-expanded="false" aria-label="Mission Instructions">
+        <span class="goal-pin">📋</span>
+        <span id="hud-goal-text">GOAL: KO 0/4</span>
+        <span id="hud-goal-caret" class="goal-caret">▾</span>
+      </button>
     </header>
 
-    <!-- CONTEXTUAL SUB-BANNERS + CLEAR FLOOR MISSION BRIEFING -->
-    <div class="hud-sub-stack">
-      <div id="hud-mission-brief" class="mission-brief-card hidden">
-        <div id="brief-title" class="brief-title">FLOOR 1/5 · ATRIUM</div>
-        <div id="brief-text" class="brief-text">Eliminate 4 guards from behind, then board the EXIT LIFT</div>
+    <!-- PINNED TOP-RIGHT MISSION BRIEFING DRAWER (NEVER DISAPPEARS — TAP GOAL BADGE TO READ/HIDE) -->
+    <aside id="mission-drawer" class="mission-drawer hidden" aria-label="Full Mission Briefing">
+      <div class="mission-drawer-head">
+        <div>
+          <div class="mission-drawer-kicker">MISSION BRIEFING</div>
+          <div id="mission-drawer-title" class="mission-drawer-title">FLOOR 1/5 · ATRIUM</div>
+        </div>
+        <button id="btn-mission-close" class="mission-close-btn" aria-label="Close Mission Brief">✕</button>
       </div>
+      <p id="mission-drawer-text" class="mission-drawer-text"></p>
+      <ul id="mission-drawer-list" class="mission-checklist"></ul>
+      <div class="mission-drawer-foot">Tap top-right goal anytime to read or hide</div>
+    </aside>
+
+    <!-- CONTEXTUAL SUB-BANNERS (BOSS HP, HACK PROGRESS, ACTION TOASTS) -->
+    <div class="hud-sub-stack">
       <div id="hud-boss" class="hud-pill boss-pill hidden">
         <span class="boss-name">OBSIDIAN WARDEN</span>
         <div id="boss-pips" class="boss-pips"></div>

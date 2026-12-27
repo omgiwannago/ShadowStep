@@ -24,9 +24,66 @@ const menuPreview = new NinjaPreviewRenderer(document.getElementById('menu-previ
 const loadoutPreview = new NinjaPreviewRenderer(document.getElementById('loadout-preview-canvas'));
 
 let bannerTimer = null;
-let briefTimer = null;
 const hudBanner = document.getElementById('hud-banner');
-const hudBrief = document.getElementById('hud-mission-brief');
+const hudGoalBtn = document.getElementById('hud-goal');
+const hudGoalText = document.getElementById('hud-goal-text');
+const missionDrawer = document.getElementById('mission-drawer');
+const missionDrawerTitle = document.getElementById('mission-drawer-title');
+const missionDrawerText = document.getElementById('mission-drawer-text');
+const missionDrawerList = document.getElementById('mission-drawer-list');
+
+let currentMission = null;
+let missionDrawerOpen = false;
+let lastChecklistKey = '';
+
+function setMissionDrawerOpen(open) {
+  missionDrawerOpen = open;
+  missionDrawer.classList.toggle('hidden', !open);
+  hudGoalBtn.classList.toggle('open', open);
+  hudGoalBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function setMissionBrief(data) {
+  currentMission = data;
+  lastChecklistKey = '';
+  missionDrawerTitle.textContent = data.title;
+  missionDrawerText.textContent = data.brief;
+  // Pulse the always-pinned top-right goal badge so the player notices it's clickable!
+  hudGoalBtn.classList.remove('pulse');
+  void hudGoalBtn.offsetWidth;
+  hudGoalBtn.classList.add('pulse');
+  renderMissionChecklist({ kos: 0, hacks: 0, objectiveDone: false, bossHp: data.objective?.type === 'boss' ? 4 : 0 });
+}
+
+function renderMissionChecklist(h) {
+  if (!currentMission) return;
+  const obj = currentMission.objective || {};
+  const key = `${currentMission.title}|${h.kos}|${h.hacks}|${h.objectiveDone}|${h.bossHp}`;
+  if (key === lastChecklistKey) return;
+  lastChecklistKey = key;
+
+  const items = currentMission.checklist || [];
+  missionDrawerList.innerHTML = items.map((line, idx) => {
+    let done = false;
+    let suffix = '';
+    if (idx === 0) {
+      if (obj.type === 'elimination' || obj.type === 'hybrid') {
+        done = (h.kos || 0) >= (obj.targetKOs || 1);
+        suffix = ` (${Math.min(h.kos || 0, obj.targetKOs)}/${obj.targetKOs})`;
+      } else if (obj.type === 'dataHeist') {
+        done = (h.hacks || 0) >= (obj.targetHacks || 1);
+        suffix = ` (${Math.min(h.hacks || 0, obj.targetHacks)}/${obj.targetHacks})`;
+      } else if (obj.type === 'boss') {
+        done = h.objectiveDone;
+      }
+    } else if (idx === 1 && obj.type === 'hybrid') {
+      done = (h.hacks || 0) >= (obj.targetHacks || 1);
+      suffix = ` (${Math.min(h.hacks || 0, obj.targetHacks)}/${obj.targetHacks})`;
+    }
+    const icon = done ? '✓' : '○';
+    return `<li class="${done ? 'done' : ''}"><span class="mission-check-icon">${icon}</span><span>${line}${suffix}</span></li>`;
+  }).join('');
+}
 
 function showBanner(text, ms = 1900) {
   hudBanner.textContent = text;
@@ -35,17 +92,9 @@ function showBanner(text, ms = 1900) {
   bannerTimer = setTimeout(() => hudBanner.classList.add('hidden'), ms);
 }
 
-function showMissionBrief(title, text, ms = 4200) {
-  document.getElementById('brief-title').textContent = title;
-  document.getElementById('brief-text').textContent = text;
-  hudBrief.classList.remove('hidden');
-  clearTimeout(briefTimer);
-  briefTimer = setTimeout(() => hudBrief.classList.add('hidden'), ms);
-}
-
 const engine = new GameEngine(document.getElementById('game-canvas'), {
   onBanner: (txt) => showBanner(txt),
-  onMissionBrief: (title, txt) => showMissionBrief(title, txt),
+  onMissionBrief: (data) => setMissionBrief(data),
   onRecenterVisible: (show) => {
     document.getElementById('btn-recenter').classList.toggle('hidden', !show);
   },
@@ -226,9 +275,9 @@ function renderHUD(h) {
   comboBar.classList.toggle('hidden', h.comboRatio <= 0.02);
   document.getElementById('hud-combo-fill').style.width = `${Math.max(0, Math.min(100, h.comboRatio * 100))}%`;
 
-  const goalEl = document.getElementById('hud-goal');
-  goalEl.textContent = h.objectiveText;
-  goalEl.classList.toggle('goal-ready', h.objectiveDone);
+  hudGoalText.textContent = h.objectiveText;
+  hudGoalBtn.classList.toggle('goal-ready', h.objectiveDone);
+  renderMissionChecklist(h);
 
   // Boss HP
   const bossWrap = document.getElementById('hud-boss');
@@ -261,9 +310,9 @@ function renderHUD(h) {
     subStatus.style.color = '#ffd64d';
   } else if (h.invisRem > 0.05) {
     subStatus.textContent = `💧 MIST VEIL ${h.invisRem.toFixed(1)}s`;
-    subStatus.style.color = '#3dc7f5';
-  } else if (h.inHideBush) {
-    subStatus.textContent = '🌿 HIDDEN IN COVER';
+    subStatus.style.color = '#00f0ff';
+  } else if (h.inHideLocker) {
+    subStatus.textContent = '🗄️ HIDDEN IN LOCKER';
     subStatus.style.color = '#4cf5a6';
   } else if (h.highAlertActive) {
     subStatus.textContent = '⚠ GUARDS ON HIGH ALERT';
@@ -551,10 +600,25 @@ function launchRun() {
   document.getElementById('modal-pause').classList.add('hidden');
   document.getElementById('modal-perk').classList.add('hidden');
   document.getElementById('modal-summary').classList.add('hidden');
+  setMissionDrawerOpen(false);
   setScreen('game');
   resetJoystickVisual();
   engine.startNewContract(progression.loadout);
 }
+
+hudGoalBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  soundEngine.unlock();
+  soundEngine.play('uiTap');
+  setMissionDrawerOpen(!missionDrawerOpen);
+});
+document.getElementById('btn-mission-close').addEventListener('click', (e) => {
+  e.stopPropagation();
+  soundEngine.play('uiTap');
+  setMissionDrawerOpen(false);
+});
+missionDrawer.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+hudGoalBtn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
 
 document.getElementById('btn-start').addEventListener('click', launchRun);
 document.getElementById('btn-deploy').addEventListener('click', launchRun);
@@ -593,6 +657,7 @@ document.getElementById('btn-recenter').addEventListener('click', (e) => {
 });
 document.getElementById('btn-pause').addEventListener('click', () => {
   soundEngine.play('uiTap');
+  setMissionDrawerOpen(false);
   engine.phase = 'paused';
   document.getElementById('modal-pause').classList.remove('hidden');
 });
