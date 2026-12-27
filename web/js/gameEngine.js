@@ -3,8 +3,16 @@ import { ENEMY_STATS, PERKS } from './gameData.js';
 import { soundEngine } from './soundEngine.js';
 import { makeNinjaRig, setAlertBadgeState } from './clayCharacters.js';
 import { CameraController } from './cameraController.js';
-import { generateFloor } from './levelGenerator.js';
-import { glowingMaterial, metalMaterial } from './textures.js';
+import { generateFloor, CONE_SEGMENTS } from './levelGenerator.js';
+import {
+  glowingMaterial,
+  computerScreenMaterial,
+  fuseWarningSignMaterial,
+  liftHeaderMaterial,
+  makeFloatingLabel,
+  cashBillStackMaterial,
+  metalMaterial
+} from './textures.js';
 
 export class GameEngine {
   constructor(canvas, callbacks) {
@@ -16,11 +24,12 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.18;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b0e16);
-    this.scene.fog = new THREE.Fog(0x0b0e16, 26, 62);
+    // Deep crisp architectural slate void matching reference image
+    this.scene.background = new THREE.Color(0x1b2838);
+    this.scene.fog = new THREE.Fog(0x1b2838, 38, 82);
 
     this.cameraCtrl = new CameraController(window.innerWidth / Math.max(1, window.innerHeight));
     this.cameraCtrl.onOffsetChange = (isOffset) => this.cb.onRecenterVisible?.(isOffset);
@@ -29,31 +38,32 @@ export class GameEngine {
     this.vfxContainer = new THREE.Group();
     this.scene.add(this.floorContainer, this.vfxContainer);
 
-    // Nocturnal Lighting
-    this.ambientLight = new THREE.AmbientLight(0x2a3447, 1.45);
+    // Bright Tactile Claymation Diorama Lighting (clearly illuminated interior; dims dramatically on Fuse Blackout!)
+    this.ambientLight = new THREE.AmbientLight(0xdce6f2, 1.15);
     this.scene.add(this.ambientLight);
 
-    this.hemiLight = new THREE.HemisphereLight(0x88b2e8, 0x1a2030, 0.72);
+    this.hemiLight = new THREE.HemisphereLight(0xf6faff, 0x4b5c6e, 1.05);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xc7dcff, 1.75);
-    this.sunLight.position.set(10, 24, 12);
+    this.sunLight = new THREE.DirectionalLight(0xfff4e0, 1.85);
+    this.sunLight.position.set(12, 26, 14);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
-    this.sunLight.shadow.camera.left = -20;
-    this.sunLight.shadow.camera.right = 20;
-    this.sunLight.shadow.camera.top = 20;
-    this.sunLight.shadow.camera.bottom = -20;
+    this.sunLight.shadow.camera.left = -22;
+    this.sunLight.shadow.camera.right = 22;
+    this.sunLight.shadow.camera.top = 22;
+    this.sunLight.shadow.camera.bottom = -22;
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 56;
+    this.sunLight.shadow.camera.far = 64;
+    this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
 
-    this.fillLight = new THREE.PointLight(0x94c2ff, 2.2, 13, 1.5);
+    this.fillLight = new THREE.PointLight(0xfff0d4, 1.1, 14, 1.5);
     this.fillLight.position.set(0, 4.5, 1.2);
     this.scene.add(this.fillLight);
 
     // Runtime state
-    this.phase = 'idle'; // idle | playing | paused | perk | finished
+    this.phase = 'idle';
     this.floor = null;
     this.ninja = null;
     this.loadout = null;
@@ -65,11 +75,10 @@ export class GameEngine {
     this.run = null;
 
     this.lastTime = 0;
-    this.rafId = null;
     this.resize();
     window.addEventListener('resize', () => this.resize());
     this.loop = this.loop.bind(this);
-    this.rafId = requestAnimationFrame(this.loop);
+    requestAnimationFrame(this.loop);
   }
 
   resize() {
@@ -138,9 +147,10 @@ export class GameEngine {
     this.ninja.root.position.set(this.player.x, 0, this.player.z);
     this.floorContainer.add(this.ninja.root);
 
-    this.ambientLight.color.setHex(this.floor.zone.ambient);
-    this.ambientLight.intensity = 1.35;
-    this.sunLight.intensity = 1.75;
+    // Restore crisp bright interior lighting
+    this.ambientLight.intensity = 1.15;
+    this.hemiLight.intensity = 1.05;
+    this.sunLight.intensity = 1.85;
 
     this.cameraCtrl.configureForFloor(this.floor.spawn, this.floor.width * 0.5, this.floor.depth * 0.5);
 
@@ -187,7 +197,13 @@ export class GameEngine {
       this.floorState.bossMaxHp = boss.maxHealth;
     }
 
-    this.cb.onBanner?.(`FLOOR ${index}/5 · ${this.floor.zone.name}`);
+    // Immediately clip all enemy vision cones & lasers on frame 0 so nothing bleeds through walls!
+    for (const e of this.floor.enemies) {
+      this.updateClippedVisionVisual(e, e.visionRange);
+    }
+
+    // Show clear floor mission briefing so the player immediately knows what to KO / Hack!
+    this.cb.onMissionBrief?.(`FLOOR ${index}/5 · ${this.floor.zone.name}`, this.floor.missionBrief);
   }
 
   get isObjectiveComplete() {
@@ -203,12 +219,12 @@ export class GameEngine {
 
   get objectiveText() {
     if (!this.floor) return '';
-    if (this.isObjectiveComplete) return 'GOAL: REACH EXIT';
+    if (this.isObjectiveComplete) return 'GOAL: TAKE EXIT LIFT';
     const obj = this.floor.objective;
     const fs = this.floorState;
     if (obj.type === 'elimination') return `GOAL: KO ${Math.min(fs.kos, obj.targetKOs)}/${obj.targetKOs}`;
     if (obj.type === 'dataHeist') return `GOAL: HACK ${Math.min(fs.hacks, obj.targetHacks)}/${obj.targetHacks}`;
-    if (obj.type === 'hybrid') return `GOAL: KO ${Math.min(fs.kos, obj.targetKOs)}/${obj.targetKOs} - HACK ${Math.min(fs.hacks, obj.targetHacks)}/${obj.targetHacks}`;
+    if (obj.type === 'hybrid') return `GOAL: KO ${Math.min(fs.kos, obj.targetKOs)}/${obj.targetKOs} · HACK ${Math.min(fs.hacks, obj.targetHacks)}/${obj.targetHacks}`;
     return 'GOAL: DEFEAT WARDEN';
   }
 
@@ -239,17 +255,19 @@ export class GameEngine {
     this.cameraCtrl.triggerShake(0.25);
     const fx = -Math.sin(this.player.yaw);
     const fz = -Math.cos(this.player.yaw);
-    let destX = this.player.x, destZ = this.player.z;
-    for (let i = 1; i <= 12; i++) {
-      const cx = this.player.x + fx * (5.6 * i / 12);
-      const cz = this.player.z + fz * (5.6 * i / 12);
-      if (this.isWallBlocked(cx, cz, 0.42)) break;
-      destX = cx; destZ = cz;
-      this.spawnBurst(cx, 0.7, cz, 0xff6b38, 0.44, 0.35);
+    const dest = this.safeDashDestination(this.player.x, this.player.z, this.player.x + fx * 5.6, this.player.z + fz * 5.6, 0.46);
+    for (let i = 1; i <= 8; i++) {
+      const t = i / 8;
+      this.spawnBurst(
+        this.player.x + (dest.x - this.player.x) * t,
+        0.7,
+        this.player.z + (dest.z - this.player.z) * t,
+        0xff6b38, 0.44, 0.38
+      );
     }
     for (const e of this.floor.enemies) {
       if (!e.alive) continue;
-      if (this.distPointSeg(e.x, e.z, this.player.x, this.player.z, destX, destZ) < 1.65) {
+      if (this.distPointSeg(e.x, e.z, this.player.x, this.player.z, dest.x, dest.z) < 1.65) {
         if (e.archetype === 'bossWarden') {
           e.stunRemaining = Math.max(e.stunRemaining, 2.0);
           e.burnRemaining = 4.0;
@@ -258,7 +276,7 @@ export class GameEngine {
       }
     }
     this.dashStart = { x: this.player.x, z: this.player.z };
-    this.dashEnd = { x: destX, z: destZ };
+    this.dashEnd = dest;
     this.dashDuration = 0.16;
     this.dashTimer = 0;
     this.isDashing = true;
@@ -315,23 +333,21 @@ export class GameEngine {
       if (d < bestDist && d > 1.2) {
         const bx = e.x + Math.sin(e.yaw) * 1.15;
         const bz = e.z + Math.cos(e.yaw) * 1.15;
-        if (!this.isWallBlocked(bx, bz, 0.42)) {
+        if (!this.isWallBlocked(bx, bz, 0.48)) {
           bestDist = d; destX = bx; destZ = bz; snapped = true;
         }
       }
     }
     if (!snapped) {
-      for (let i = 10; i >= 1; i--) {
-        const cx = this.player.x + fx * (6.6 * i / 10);
-        const cz = this.player.z + fz * (6.6 * i / 10);
-        if (!this.isWallBlocked(cx, cz, 0.42)) { destX = cx; destZ = cz; break; }
-      }
+      const safe = this.safeDashDestination(this.player.x, this.player.z, this.player.x + fx * 6.4, this.player.z + fz * 6.4, 0.48);
+      destX = safe.x; destZ = safe.z;
     }
-    this.spawnStreak(this.player.x, 0.85, this.player.z, destX, 0.85, destZ, 0xfad63d);
-    this.player.x = destX; this.player.z = destZ;
-    this.ninja.root.position.set(destX, 0, destZ);
-    this.spawnBurst(destX, 0.8, destZ, 0xfad63d, 1.6, 0.4);
-    this.triggerThunderChain(destX, destZ, 4.8);
+    const clean = this.pushOutOfWalls(destX, destZ, 0.46);
+    this.spawnStreak(this.player.x, 0.85, this.player.z, clean.x, 0.85, clean.z, 0xfad63d);
+    this.player.x = clean.x; this.player.z = clean.z;
+    this.ninja.root.position.set(clean.x, 0, clean.z);
+    this.spawnBurst(clean.x, 0.8, clean.z, 0xfad63d, 1.6, 0.4);
+    this.triggerThunderChain(clean.x, clean.z, 4.8);
     this.cb.onBanner?.('ARC BLINK!');
   }
 
@@ -364,7 +380,7 @@ export class GameEngine {
   // MARK: - Main 60fps Loop
 
   loop(now) {
-    this.rafId = requestAnimationFrame(this.loop);
+    requestAnimationFrame(this.loop);
     const dt = this.lastTime ? Math.min(0.05, (now - this.lastTime) / 1000) : 1 / 60;
     this.lastTime = now;
 
@@ -394,8 +410,9 @@ export class GameEngine {
     if (this.blackoutRem > 0) {
       this.blackoutRem = Math.max(0, this.blackoutRem - dt);
       if (this.blackoutRem <= 0.01) {
-        this.ambientLight.intensity = 1.35;
-        this.sunLight.intensity = 1.75;
+        this.ambientLight.intensity = 1.15;
+        this.hemiLight.intensity = 1.05;
+        this.sunLight.intensity = 1.85;
       }
     }
     if (this.run.comboTimer > 0) {
@@ -413,7 +430,7 @@ export class GameEngine {
     this.updateVents();
     this.updateTerminals(dt);
     this.updateCashOrbs(dt);
-    this.updateExit();
+    this.updateExit(dt);
     this.updateEnemies(dt);
     this.updateVFX(dt);
     this.pushHUD(false);
@@ -424,8 +441,11 @@ export class GameEngine {
       this.dashTimer += dt;
       const t = Math.min(1, this.dashTimer / Math.max(0.01, this.dashDuration));
       const e = 1 - Math.pow(1 - t, 3);
-      this.player.x = this.dashStart.x + (this.dashEnd.x - this.dashStart.x) * e;
-      this.player.z = this.dashStart.z + (this.dashEnd.z - this.dashStart.z) * e;
+      const rawX = this.dashStart.x + (this.dashEnd.x - this.dashStart.x) * e;
+      const rawZ = this.dashStart.z + (this.dashEnd.z - this.dashStart.z) * e;
+      const safe = this.pushOutOfWalls(rawX, rawZ, 0.45);
+      this.player.x = safe.x;
+      this.player.z = safe.z;
       this.ninja.root.position.set(this.player.x, 0, this.player.z);
       this.ninja.bodyPivot.scale.set(0.86, 1.18, 1.15);
       if (t >= 1) {
@@ -457,8 +477,8 @@ export class GameEngine {
 
     if (moving) {
       this.floorState.isHiding = false;
-      const speed = 5.4 * this.loadout.weapon.speedMul * (this.hasPerk('silentSpeed') ? 1.25 : 1.0);
-      const next = this.resolveWalls(this.player.x, this.player.z, dir.x * speed * dt, dir.z * speed * dt, 0.42);
+      const speed = 5.5 * this.loadout.weapon.speedMul * (this.hasPerk('silentSpeed') ? 1.25 : 1.0);
+      const next = this.resolveWalls(this.player.x, this.player.z, dir.x * speed * dt, dir.z * speed * dt, 0.45);
       this.player.x = next.x;
       this.player.z = next.z;
       this.ninja.root.position.set(this.player.x, 0, this.player.z);
@@ -483,11 +503,17 @@ export class GameEngine {
       }
       this.trailTimer -= dt;
       if (this.trailTimer <= 0) {
-        this.trailTimer = 0.14;
-        this.spawnBurst(this.player.x, 0.14, this.player.z, this.loadout.element.hex, 0.16, 0.34);
+        this.trailTimer = 0.12;
+        this.spawnBurst(this.player.x, 0.28, this.player.z, this.loadout.element.hex, 0.20, 0.34);
       }
     } else {
       this.floorState.isHiding = true;
+      // Still guarantee player is never stuck inside any glass/wall!
+      const clean = this.pushOutOfWalls(this.player.x, this.player.z, 0.45);
+      this.player.x = clean.x;
+      this.player.z = clean.z;
+      this.ninja.root.position.set(this.player.x, 0, this.player.z);
+
       const r = Math.min(1, dt * (this.hasPerk('ghostStep') ? 14 : 10));
       const s = this.ninja.bodyPivot.scale;
       s.x += (1.10 - s.x) * r;
@@ -537,7 +563,9 @@ export class GameEngine {
       if (!e.alive) continue;
       const dx = e.x - this.player.x, dz = e.z - this.player.z;
       const d = Math.hypot(dx, dz);
-      if (d > range || !this.hasLOS(this.player.x, this.player.z, e.x, e.z)) continue;
+      if (d > range) continue;
+      // Never auto-strike THROUGH a solid wall OR glass partition!
+      if (!this.hasClearMovePath(this.player.x, this.player.z, e.x, e.z)) continue;
 
       const eFwdX = -Math.sin(e.yaw), eFwdZ = -Math.cos(e.yaw);
       const toPX = (this.player.x - e.x) / Math.max(0.01, d);
@@ -549,7 +577,7 @@ export class GameEngine {
         this.autoStrikeCD = 0.55;
         soundEngine.play('shieldBlock');
         this.spawnBurst((this.player.x + e.x) * 0.5, 0.8, (this.player.z + e.z) * 0.5, 0xffc738, 0.8, 0.28);
-        const pushed = this.resolveWalls(this.player.x, this.player.z, toPX * 0.75, toPZ * 0.75, 0.42);
+        const pushed = this.resolveWalls(this.player.x, this.player.z, toPX * 0.75, toPZ * 0.75, 0.46);
         this.player.x = pushed.x; this.player.z = pushed.z;
         this.ninja.root.position.set(this.player.x, 0, this.player.z);
         this.cb.onBanner?.('SHIELDED! FLANK FROM BEHIND');
@@ -563,8 +591,9 @@ export class GameEngine {
       this.player.yaw = Math.atan2(-nx, -nz);
       this.ninja.root.rotation.y = this.player.yaw;
 
+      const safeEnd = this.safeDashDestination(this.player.x, this.player.z, e.x - nx * 0.58, e.z - nz * 0.58, 0.46);
       this.dashStart = { x: this.player.x, z: this.player.z };
-      this.dashEnd = { x: e.x - nx * 0.55, z: e.z - nz * 0.55 };
+      this.dashEnd = safeEnd;
       this.dashDuration = this.loadout.weapon.takedownDuration;
       this.dashTimer = 0;
       this.isDashing = true;
@@ -639,7 +668,80 @@ export class GameEngine {
       this.floorState.bossHp = 0;
       this.cb.onBanner?.('OBSIDIAN WARDEN DEFEATED!');
     }
-    this.spawnCashOrbs(e.x, e.z, Math.round(stats.cash * this.run.combo), e.archetype === 'bossWarden' ? 8 : 4);
+    this.spawnCashOrbs(e.x, e.z, Math.round(stats.cash * this.run.combo), e.archetype === 'bossWarden' ? 7 : 3);
+  }
+
+  // MARK: - Raycasted Wall-Clipped Vision Cones & Sniper Lasers (Zero Bleeding Through Walls!)
+
+  raycastSolidWalls(ox, oz, dirX, dirZ, maxDist) {
+    let closest = maxDist;
+    const eps = 1e-6;
+    for (const w of this.floor.walls) {
+      if (!w.blocksVision) continue; // Glass partitions allow sight; solid walls/desks/racks block sight!
+      let tmin = 0;
+      let tmax = closest;
+
+      if (Math.abs(dirX) < eps) {
+        if (ox < w.minX || ox > w.maxX) continue;
+      } else {
+        let tx1 = (w.minX - ox) / dirX;
+        let tx2 = (w.maxX - ox) / dirX;
+        if (tx1 > tx2) { const tmp = tx1; tx1 = tx2; tx2 = tmp; }
+        tmin = Math.max(tmin, tx1);
+        tmax = Math.min(tmax, tx2);
+        if (tmin > tmax) continue;
+      }
+
+      if (Math.abs(dirZ) < eps) {
+        if (oz < w.minZ || oz > w.maxZ) continue;
+      } else {
+        let tz1 = (w.minZ - oz) / dirZ;
+        let tz2 = (w.maxZ - oz) / dirZ;
+        if (tz1 > tz2) { const tmp = tz1; tz1 = tz2; tz2 = tmp; }
+        tmin = Math.max(tmin, tz1);
+        tmax = Math.min(tmax, tz2);
+        if (tmin > tmax) continue;
+      }
+
+      if (tmin > 0.02 && tmin < closest) {
+        closest = tmin;
+      }
+    }
+    return closest;
+  }
+
+  updateClippedVisionVisual(e, effRange) {
+    if (e.archetype === 'laserSniper' && e.laserBeam) {
+      // Sniper beam faces local -Z rotated by e.yaw
+      const fx = -Math.sin(e.yaw);
+      const fz = -Math.cos(e.yaw);
+      const hitDist = this.raycastSolidWalls(e.x, e.z, fx, fz, effRange);
+      e.laserBeam.scale.set(1, Math.max(0.05, hitDist), 1);
+      e.laserBeam.position.set(0, 0.92, -hitDist * 0.5);
+      return;
+    }
+
+    if (!e.visionGeo) return;
+    const pos = e.visionGeo.attributes.position;
+    const arr = pos.array;
+    const cosY = Math.cos(e.yaw);
+    const sinY = Math.sin(e.yaw);
+
+    for (let i = 0; i <= CONE_SEGMENTS; i++) {
+      const localAngle = -e.halfAngle + (2 * e.halfAngle) * (i / CONE_SEGMENTS);
+      const lx = Math.sin(localAngle);
+      const lz = -Math.cos(localAngle);
+      // Rotate local ray direction by e.yaw around +Y into world XZ
+      const wx = lx * cosY + lz * sinY;
+      const wz = -lx * sinY + lz * cosY;
+
+      const hitDist = this.raycastSolidWalls(e.x, e.z, wx, wz, effRange);
+      const idx = (i + 1) * 3;
+      arr[idx] = lx * hitDist;
+      arr[idx + 1] = 0.07;
+      arr[idx + 2] = lz * hitDist;
+    }
+    pos.needsUpdate = true;
   }
 
   updateEnemies(dt) {
@@ -648,8 +750,9 @@ export class GameEngine {
 
     for (const e of this.floor.enemies) {
       if (!e.alive) continue;
-      if (e.rig.alertBadge.visible) {
-        e.rig.alertBadge.lookAt(this.cameraCtrl.camera.position);
+
+      if (e.rig.rotors) {
+        for (const r of e.rig.rotors) r.rotation.y += dt * 22;
       }
 
       if (e.stunRemaining > 0) {
@@ -714,9 +817,9 @@ export class GameEngine {
       }
 
       if (e.archetype === 'detectorDrone') {
-        e.rig.bodyPivot.position.y = 1.15 + Math.sin(this.floorTime * 2.8) * 0.12;
+        e.rig.bodyPivot.position.y = 1.65 + Math.sin(this.floorTime * 2.8) * 0.12;
       }
-      e.rig.root.position.set(e.x, 0, e.z);
+      e.rig.root.position.set(e.x, e.y || 0, e.z);
       e.rig.root.rotation.y = e.yaw;
 
       // Sonar ring
@@ -725,34 +828,30 @@ export class GameEngine {
         if (e.sonarCooldown <= 0) {
           e.sonarCooldown = e.archetype === 'bossWarden' ? 4.4 : 3.4;
           const rad = (e.archetype === 'bossWarden' ? 6.2 : 5.0) * (blackout ? 0.55 : 1.0);
-          this.spawnRipple(e.x, e.z, rad, 0xff6b3d);
+          this.spawnRipple(e.x, e.z, rad, 0xffe066);
           soundEngine.play('sonarPing', 0.48);
           if (!this.isStealthed && dToPlayer <= rad && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
             e.suspicion = Math.min(1, e.suspicion + 0.62);
-            setAlertBadgeState(e.rig.alertBadge, 'suspicious');
+            setAlertBadgeState(e.rig.alertBadge, 'alert');
             soundEngine.play('suspicionPing');
           }
         }
       }
 
-      // Vision cone scaling during blackout
-      const bScale = blackout ? 0.45 : 1.0;
-      const effRange = e.visionRange * bScale;
-      if (e.visionCone) e.visionCone.scale.set(bScale, 1, bScale);
-      if (e.laserBeam) {
-        e.laserBeam.scale.set(1, bScale, 1);
-        e.laserBeam.position.z = -effRange * 0.5;
-      }
+      // Real-time Wall-Occluded Vision Cone / Sniper Laser!
+      const effRange = e.visionRange * (blackout ? 0.45 : 1.0);
+      this.updateClippedVisionVisual(e, effRange);
 
       const sees = this.checkVision(e, effRange);
       if (sees) {
-        const rate = e.archetype === 'laserSniper' ? 2.5 : (this.floorState.isHiding ? 1.45 : 2.1);
+        const rate = e.archetype === 'laserSniper' ? 2.4 : (this.floorState.isHiding ? 1.4 : 2.0);
         const prev = e.suspicion;
         e.suspicion = Math.min(1, e.suspicion + rate * dt);
         if (prev < 0.2 && e.suspicion >= 0.2) {
           soundEngine.play('suspicionPing', 0.7);
-          setAlertBadgeState(e.rig.alertBadge, 'suspicious');
+          setAlertBadgeState(e.rig.alertBadge, e.suspicion > 0.55 ? 'alert' : 'suspicious');
         }
+        if (e.suspicion > 0.55) setAlertBadgeState(e.rig.alertBadge, 'alert');
         this.updateConeColor(e);
         if (e.suspicion >= 1.0) {
           this.triggerCaught(ENEMY_STATS[e.archetype]?.name || 'Guard');
@@ -776,7 +875,9 @@ export class GameEngine {
     const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
     const dot = (dx / d) * fx + (dz / d) * fz;
     if (dot < Math.cos(e.halfAngle)) return false;
-    return this.hasLOS(e.x, e.z, this.player.x, this.player.z);
+    // Use exact raycast distance so vision matches clipped flashlight cone 100%!
+    const wallHit = this.raycastSolidWalls(e.x, e.z, dx / d, dz / d, range);
+    return d <= wallHit + 0.05;
   }
 
   updateConeColor(e) {
@@ -785,9 +886,9 @@ export class GameEngine {
       e.visionMat.color.setHex(e.suspicion > 0.35 ? 0xffebeb : 0xff2e3d);
       return;
     }
-    if (e.suspicion > 0.65) e.visionMat.color.setHex(0xff333d);
-    else if (e.suspicion > 0.15) e.visionMat.color.setHex(0xff8f29);
-    else e.visionMat.color.setHex(e.archetype === 'bossWarden' ? 0xff5c3d : 0xffe03d);
+    if (e.suspicion > 0.65) e.visionMat.color.setHex(0xff3b45);
+    else if (e.suspicion > 0.15) e.visionMat.color.setHex(0xff9b2e);
+    else e.visionMat.color.setHex(e.archetype === 'bossWarden' ? 0xff6b47 : 0xffe566);
   }
 
   updateLasers() {
@@ -808,17 +909,21 @@ export class GameEngine {
 
   updateFuseBoxes(dt) {
     for (const f of this.floor.fuseBoxes) {
+      f.label.position.y = 2.55 + Math.sin(this.floorTime * 3.0) * 0.10;
       if (f.triggered) {
         if (f.canRecharge) {
           f.rechargeTimer -= dt;
           if (f.rechargeTimer <= 0) {
             f.triggered = false;
-            f.indicator.material = glowingMaterial(0xffc72e);
+            const onMat = fuseWarningSignMaterial(false);
+            f.signs.forEach(s => s.material = onMat);
+            f.ring.visible = true;
+            f.label.visible = true;
           }
         }
         continue;
       }
-      if (Math.hypot(this.player.x - f.x, this.player.z - f.z) <= 1.38) {
+      if (Math.hypot(this.player.x - f.x, this.player.z - f.z) <= 1.45) {
         this.activateFuseBox(f);
       }
     }
@@ -828,11 +933,18 @@ export class GameEngine {
     if (f.triggered) return;
     f.triggered = true;
     f.rechargeTimer = 14.0;
-    f.indicator.material = metalMaterial(0x444444);
+    const offMat = fuseWarningSignMaterial(true);
+    f.signs.forEach(s => s.material = offMat);
+    f.ring.visible = false;
+    f.label.visible = false;
+
     const dur = 6.0 + (this.hasPerk('blackoutAmp') ? 4.0 : 0);
     this.blackoutRem = Math.max(this.blackoutRem, dur);
-    this.ambientLight.intensity = 0.42;
-    this.sunLight.intensity = 0.55;
+    // Dramatic blackout dim!
+    this.ambientLight.intensity = 0.34;
+    this.hemiLight.intensity = 0.25;
+    this.sunLight.intensity = 0.48;
+
     if (this.hasPerk('blackoutAmp')) {
       for (const e of this.floor.enemies) {
         if (e.alive && e.archetype === 'detectorDrone') {
@@ -841,9 +953,9 @@ export class GameEngine {
         }
       }
     }
-    this.spawnBurst(f.x, 0.9, f.z, 0xffe040, 1.4, 0.45);
+    this.spawnBurst(f.x, 1.0, f.z, 0xffe040, 1.5, 0.45);
     soundEngine.play('fuseCut');
-    this.cb.onBanner?.(`BLACKOUT · VISION SHRUNK (${Math.round(dur)}s)`);
+    this.cb.onBanner?.(`⚡ BLACKOUT! LIGHTS OUT (${Math.round(dur)}s)`);
   }
 
   updateVents() {
@@ -853,15 +965,16 @@ export class GameEngine {
     }
     if (this.ventCD > 0 || this.isDashing) return;
     for (const v of this.floor.airVents) {
-      if (Math.hypot(this.player.x - v.x, this.player.z - v.z) <= 0.88) {
+      if (Math.hypot(this.player.x - v.x, this.player.z - v.z) <= 0.92) {
         const dest = this.floor.airVents.find(o => o.id === v.linkedId);
         if (!dest) continue;
         this.ventCD = 2.4;
         soundEngine.play('ventWarp');
         this.spawnBurst(this.player.x, 0.6, this.player.z, 0x47e0ff, 0.9, 0.35);
-        this.player.x = dest.x; this.player.z = dest.z;
-        this.ninja.root.position.set(dest.x, 0, dest.z);
-        this.spawnBurst(dest.x, 0.6, dest.z, 0x47e0ff, 1.1, 0.4);
+        const safe = this.pushOutOfWalls(dest.x, dest.z, 0.45);
+        this.player.x = safe.x; this.player.z = safe.z;
+        this.ninja.root.position.set(safe.x, 0, safe.z);
+        this.spawnBurst(safe.x, 0.6, safe.z, 0x47e0ff, 1.1, 0.4);
         this.cb.onBanner?.('VENT WARP');
         return;
       }
@@ -871,8 +984,9 @@ export class GameEngine {
   updateTerminals(dt) {
     let hacking = false, best = 0;
     for (const t of this.floor.terminals) {
+      if (t.label) t.label.position.y = 2.55 + Math.sin(this.floorTime * 3.2) * 0.12;
       if (t.hacked) continue;
-      if (Math.hypot(this.player.x - t.x, this.player.z - t.z) <= 1.65) {
+      if (Math.hypot(this.player.x - t.x, this.player.z - t.z) <= 1.75) {
         hacking = true;
         t.progress = Math.min(1, t.progress + dt / 2.0);
         best = Math.max(best, t.progress);
@@ -885,15 +999,22 @@ export class GameEngine {
         }
         if (t.progress >= 1) {
           t.hacked = true;
-          const green = glowingMaterial(0x38f58f);
-          t.screen.material = green;
-          t.ring.material = green;
+          const okMat = computerScreenMaterial(true);
+          t.screens.forEach(s => s.material = okMat);
+          t.ring.material = glowingMaterial(0x38f58f, 0.75);
+          if (t.label) {
+            const done = makeFloatingLabel('✓ HACKED', 'rgba(8,36,24,0.92)', '#4cf5a6', '#38f58f');
+            done.position.copy(t.label.position);
+            t.label.parent.add(done);
+            t.label.parent.remove(t.label);
+            t.label = done;
+          }
           soundEngine.play('hackComplete');
           this.run.hacks += 1;
           this.floorState.hacks += 1;
           this.run.xp += 45;
-          this.spawnCashOrbs(t.x, t.z, 160, 5);
-          this.cb.onBanner?.('TERMINAL HACKED!');
+          this.spawnCashOrbs(t.x, t.z, 160, 4);
+          this.cb.onBanner?.('💻 COMPUTER HACKED!');
         }
       } else if (t.progress > 0) {
         t.progress = Math.max(0, t.progress - dt * 0.35);
@@ -904,20 +1025,20 @@ export class GameEngine {
   }
 
   updateCashOrbs(dt) {
-    const rad = this.hasPerk('coinMagnet') ? 6.2 : 2.5;
+    const rad = this.hasPerk('coinMagnet') ? 6.2 : 2.6;
     const bonus = this.hasPerk('coinMagnet') ? 1.2 : 1.0;
     for (const o of this.cashOrbs) {
       if (o.collected) continue;
       o.age += dt;
-      o.mesh.rotation.y += dt * 3.2;
+      o.mesh.rotation.y += dt * 2.2;
       const dx = this.player.x - o.x, dz = this.player.z - o.z;
       const d = Math.hypot(dx, dz);
       if (d < rad) {
         o.x += (dx / Math.max(0.01, d)) * 11.5 * dt;
         o.z += (dz / Math.max(0.01, d)) * 11.5 * dt;
-        o.mesh.position.set(o.x, 0.55 + Math.sin(o.age * 6) * 0.08, o.z);
+        o.mesh.position.set(o.x, 0.25 + Math.sin(o.age * 5) * 0.06, o.z);
       }
-      if (d < 0.72) {
+      if (d < 0.78) {
         o.collected = true;
         this.vfxContainer.remove(o.mesh);
         this.run.cash += Math.round(o.value * bonus);
@@ -927,16 +1048,38 @@ export class GameEngine {
     this.cashOrbs = this.cashOrbs.filter(o => !o.collected);
   }
 
-  updateExit() {
+  updateExit(dt) {
+    const lift = this.floor.lift;
+    lift.label.position.y = 3.45 + Math.sin(this.floorTime * 3.0) * 0.12;
+
     if (!this.exitUnlocked && this.isObjectiveComplete) {
       this.exitUnlocked = true;
-      this.floor.exitRing.material = glowingMaterial(0x38f59e);
-      this.floor.exitBeacon.visible = true;
-      soundEngine.play('floorClear', 0.75);
-      this.cb.onBanner?.('OBJECTIVE COMPLETE · REACH EXIT!');
+      lift.headerSign.material = liftHeaderMaterial(true);
+      lift.callLight.material = glowingMaterial(0x38f59e);
+      lift.floorMat.material = glowingMaterial(0x38f59e, 0.52);
+
+      // Swap floating label to bright emerald "▲ EXIT LIFT OPEN"
+      const openLbl = makeFloatingLabel('▲ EXIT LIFT OPEN', 'rgba(8,36,24,0.94)', '#4cf5a6', '#38f59e');
+      openLbl.scale.set(2.45, 0.62, 1);
+      openLbl.position.copy(lift.label.position);
+      lift.group.add(openLbl);
+      lift.group.remove(lift.label);
+      lift.label = openLbl;
+
+      soundEngine.play('floorClear', 0.85);
+      this.cb.onBanner?.('▲ EXIT LIFT OPEN! BOARD THE ELEVATOR');
     }
+
+    // Smoothly slide brushed-steel elevator doors open!
+    if (this.exitUnlocked && lift.doorOpenProgress < 1) {
+      lift.doorOpenProgress = Math.min(1, lift.doorOpenProgress + dt * 1.8);
+      const slide = lift.doorOpenProgress * 1.25;
+      lift.leftDoor.position.x = -0.72 - slide;
+      lift.rightDoor.position.x = 0.72 + slide;
+    }
+
     if (!this.exitUnlocked) return;
-    if (Math.hypot(this.player.x - this.floor.exit.x, this.player.z - this.floor.exit.z) <= 1.35) {
+    if (Math.hypot(this.player.x - this.floor.exit.x, this.player.z - this.floor.exit.z) <= 1.65) {
       this.completeFloor();
     }
   }
@@ -980,20 +1123,21 @@ export class GameEngine {
     }, 620);
   }
 
-  // MARK: - 3D VFX
+  // MARK: - 3D VFX & Green Cash Bill Stacks
 
   spawnCashOrbs(cx, cz, total, count) {
-    const each = Math.max(15, Math.round(total / Math.max(1, count)));
-    const mat = glowingMaterial(0xffd638);
+    const each = Math.max(20, Math.round(total / Math.max(1, count)));
+    const mat = cashBillStackMaterial();
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-      const dist = 0.7 + Math.random() * 0.8;
-      const x = cx + Math.cos(a) * dist, z = cz + Math.sin(a) * dist;
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.06, 12), mat);
-      mesh.rotation.x = Math.PI / 2;
-      mesh.position.set(x, 0.55, z);
+      const dist = 0.65 + Math.random() * 0.75;
+      const safe = this.pushOutOfWalls(cx + Math.cos(a) * dist, cz + Math.sin(a) * dist, 0.32);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.16, 0.26), mat);
+      mesh.position.set(safe.x, 0.22, safe.z);
+      mesh.rotation.y = Math.random() * Math.PI;
+      mesh.castShadow = true;
       this.vfxContainer.add(mesh);
-      this.cashOrbs.push({ mesh, x, z, value: each, age: 0, collected: false });
+      this.cashOrbs.push({ mesh, x: safe.x, z: safe.z, value: each, age: 0, collected: false });
     }
   }
 
@@ -1048,7 +1192,7 @@ export class GameEngine {
     this.vfx = this.vfx.filter(v => v.age < v.dur);
   }
 
-  // MARK: - Math & Collision
+  // MARK: - Rock-Solid Anti-Stuck Collision & Swept Path Math
 
   isWallBlocked(x, z, r) {
     for (const w of this.floor.walls) {
@@ -1057,23 +1201,81 @@ export class GameEngine {
     return false;
   }
 
+  // Exact circle-vs-AABB minimum-penetration push-out solver: guarantees player NEVER gets stuck inside glass or walls!
+  pushOutOfWalls(x, z, r) {
+    let rx = x, rz = z;
+    for (let iter = 0; iter < 3; iter++) {
+      for (const w of this.floor.walls) {
+        const cx = Math.max(w.minX, Math.min(rx, w.maxX));
+        const cz = Math.max(w.minZ, Math.min(rz, w.maxZ));
+        const dx = rx - cx;
+        const dz = rz - cz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < r * r) {
+          if (distSq > 1e-6) {
+            const dist = Math.sqrt(distSq);
+            const push = r - dist + 0.004;
+            rx += (dx / dist) * push;
+            rz += (dz / dist) * push;
+          } else {
+            // Center is strictly inside AABB — eject along nearest wall face!
+            const dl = Math.abs(rx - w.minX);
+            const dr = Math.abs(w.maxX - rx);
+            const dt = Math.abs(rz - w.minZ);
+            const db = Math.abs(w.maxZ - rz);
+            const m = Math.min(dl, dr, dt, db);
+            if (m === dl) rx = w.minX - r - 0.01;
+            else if (m === dr) rx = w.maxX + r + 0.01;
+            else if (m === dt) rz = w.minZ - r - 0.01;
+            else rz = w.maxZ + r + 0.01;
+          }
+        }
+      }
+    }
+    return { x: rx, z: rz };
+  }
+
   resolveWalls(x, z, dx, dz, r) {
     let rx = x, rz = z;
     if (!this.isWallBlocked(x + dx, z, r)) rx = x + dx;
     if (!this.isWallBlocked(rx, z + dz, r)) rz = z + dz;
-    return { x: rx, z: rz };
+    return this.pushOutOfWalls(rx, rz, r);
   }
 
-  hasLOS(ax, az, bx, bz) {
-    for (let i = 1; i < 12; i++) {
-      const t = i / 12;
+  safeDashDestination(ax, az, bx, bz, r) {
+    const steps = 16;
+    let lastX = ax, lastZ = az;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const cx = ax + (bx - ax) * t;
+      const cz = az + (bz - az) * t;
+      if (this.isWallBlocked(cx, cz, r)) break;
+      lastX = cx; lastZ = cz;
+    }
+    return this.pushOutOfWalls(lastX, lastZ, r);
+  }
+
+  hasClearMovePath(ax, az, bx, bz) {
+    const steps = 12;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
       const px = ax + (bx - ax) * t;
       const pz = az + (bz - az) * t;
       for (const w of this.floor.walls) {
-        if (w.blocksVision && px >= w.minX && px <= w.maxX && pz >= w.minZ && pz <= w.maxZ) return false;
+        if (px >= w.minX - 0.15 && px <= w.maxX + 0.15 && pz >= w.minZ - 0.15 && pz <= w.maxZ + 0.15) {
+          return false;
+        }
       }
     }
     return true;
+  }
+
+  hasLOS(ax, az, bx, bz) {
+    const dx = bx - ax, dz = bz - az;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.01) return true;
+    const hit = this.raycastSolidWalls(ax, az, dx / dist, dz / dist, dist);
+    return hit >= dist - 0.05;
   }
 
   distPointSeg(px, pz, ax, az, bx, bz) {
@@ -1122,16 +1324,16 @@ export class NinjaPreviewRenderer {
     this.camera.position.set(0, 1.45, 4.15);
     this.camera.lookAt(0, 0.84, 0);
 
-    this.scene.add(new THREE.AmbientLight(0x66789c, 1.45));
-    const key = new THREE.DirectionalLight(0xf2f7ff, 2.1);
+    this.scene.add(new THREE.AmbientLight(0xd8e6f8, 1.35));
+    const key = new THREE.DirectionalLight(0xfff5e6, 2.1);
     key.position.set(2.5, 4.2, 3.5);
     this.scene.add(key);
 
-    this.rimLight = new THREE.PointLight(0xff6b38, 3.5, 10);
+    this.rimLight = new THREE.PointLight(0xff6b38, 3.2, 10);
     this.rimLight.position.set(-1.8, 2.0, -1.8);
     this.scene.add(this.rimLight);
 
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.14, 28), metalMaterial(0x232836, 0.32));
+    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.14, 28), metalMaterial(0x3a4859, 0.35));
     pedestal.position.y = -0.07;
     this.scene.add(pedestal);
 

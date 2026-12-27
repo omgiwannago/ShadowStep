@@ -16,16 +16,28 @@ const menuPreview = new NinjaPreviewRenderer(document.getElementById('menu-previ
 const loadoutPreview = new NinjaPreviewRenderer(document.getElementById('loadout-preview-canvas'));
 
 let bannerTimer = null;
+let briefTimer = null;
 const hudBanner = document.getElementById('hud-banner');
-function showBanner(text, ms = 1800) {
+const hudBrief = document.getElementById('hud-mission-brief');
+
+function showBanner(text, ms = 1900) {
   hudBanner.textContent = text;
   hudBanner.classList.remove('hidden');
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => hudBanner.classList.add('hidden'), ms);
 }
 
+function showMissionBrief(title, text, ms = 4200) {
+  document.getElementById('brief-title').textContent = title;
+  document.getElementById('brief-text').textContent = text;
+  hudBrief.classList.remove('hidden');
+  clearTimeout(briefTimer);
+  briefTimer = setTimeout(() => hudBrief.classList.add('hidden'), ms);
+}
+
 const engine = new GameEngine(document.getElementById('game-canvas'), {
   onBanner: (txt) => showBanner(txt),
+  onMissionBrief: (title, txt) => showMissionBrief(title, txt),
   onRecenterVisible: (show) => {
     document.getElementById('btn-recenter').classList.toggle('hidden', !show);
   },

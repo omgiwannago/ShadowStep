@@ -8,17 +8,17 @@ import * as THREE from '../vendor/three.module.min.js';
 
 export class CameraController {
   constructor(aspect) {
-    this.camera = new THREE.PerspectiveCamera(44, aspect, 0.25, 140);
-    this.defaultYaw = 0;
-    this.defaultDistance = 16.2;
+    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.25, 150);
+    this.defaultYaw = 0.62; // Classic 3/4 isometric architectural diorama angle
+    this.defaultDistance = 16.8;
     this.minDistance = 9.2;
-    this.maxDistance = 26.5;
-    this.minPitch = 0.78;
-    this.maxPitch = 1.08;
-    this.maxScoutDistance = 14.0;
+    this.maxDistance = 27.0;
+    this.minPitch = 0.76;
+    this.maxPitch = 1.06;
+    this.maxScoutDistance = 15.0;
 
-    this.currentYaw = 0;
-    this.targetYaw = 0;
+    this.currentYaw = this.defaultYaw;
+    this.targetYaw = this.defaultYaw;
     this.currentDistance = this.defaultDistance;
     this.targetDistance = this.defaultDistance;
     this.currentFocus = new THREE.Vector3();
