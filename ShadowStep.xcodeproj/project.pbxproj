@@ -1,0 +1,339 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		6CE599D179FD2E5B2F55A59A /* ShadowStepApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A29A6178BDFB56BC0E655BF /* ShadowStepApp.swift */; };
+		1765B7E479FC7296E2E56510 /* GameTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EEF52B9E7340B80EA5EB71F /* GameTypes.swift */; };
+		923996029F12406C643BF0C0 /* ProgressionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C36086202DBAA0C056967DC0 /* ProgressionStore.swift */; };
+		D7F2E777F38124E7EFF0A7AC /* SoundEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10D799B16974FBA1431F7B20 /* SoundEngine.swift */; };
+		0AFFFB223C2ED1649CE2F6E1 /* GameState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 003F800E3353A21461C611F9 /* GameState.swift */; };
+		F9C39BA8B70240B427E2F373 /* ProceduralTextureFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9834B066ABF4ADB655D223F6 /* ProceduralTextureFactory.swift */; };
+		1357669EAEC6018854BD7F49 /* ClayCharacterFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B501B441C6131CCB1950C8B /* ClayCharacterFactory.swift */; };
+		B54A8706D0085AC7ED27EFC2 /* CameraController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C43C7289D32BB1D1E8A1C86F /* CameraController.swift */; };
+		B9A3765147CCA127CB291159 /* LevelGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F595E0B1A295CB559984442 /* LevelGenerator.swift */; };
+		4CB45DEA9219AEF7F203F06F /* GameScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D596F36FB9CA55D4912F323 /* GameScene.swift */; };
+		F87A8E5D07CC302529AD6CBC /* SceneKitGameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 015F1023ACD6CC1F40C65703 /* SceneKitGameView.swift */; };
+		676D9AF1E1F34C41BC335B0C /* GamePlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CA41233DBC96EAB1EB704A6 /* GamePlayView.swift */; };
+		A6F2295E62A9F68DF406AD0B /* LoadoutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11D03479AFBE01EDF419E7B7 /* LoadoutView.swift */; };
+		B4F119A7A775BDEC56067B76 /* MainMenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24F1F3775D813D7D650D93AC /* MainMenuView.swift */; };
+		D53703878F7309BEFA15B431 /* PerkSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61CFE4DF8C1926A97C3777CF /* PerkSelectionView.swift */; };
+		57728DE51AD08AD65C6C9003 /* RunSummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B4DC32EBEA440EA71032B62 /* RunSummaryView.swift */; };
+		BCDEA934D2501353B4C4CE9F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CFDBAC21689581B04CB7ABB5 /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		1A29A6178BDFB56BC0E655BF /* ShadowStepApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ShadowStepApp.swift"; sourceTree = "<group>"; };
+		4EEF52B9E7340B80EA5EB71F /* GameTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameTypes.swift"; sourceTree = "<group>"; };
+		C36086202DBAA0C056967DC0 /* ProgressionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProgressionStore.swift"; sourceTree = "<group>"; };
+		10D799B16974FBA1431F7B20 /* SoundEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SoundEngine.swift"; sourceTree = "<group>"; };
+		003F800E3353A21461C611F9 /* GameState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameState.swift"; sourceTree = "<group>"; };
+		9834B066ABF4ADB655D223F6 /* ProceduralTextureFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ProceduralTextureFactory.swift"; sourceTree = "<group>"; };
+		1B501B441C6131CCB1950C8B /* ClayCharacterFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ClayCharacterFactory.swift"; sourceTree = "<group>"; };
+		C43C7289D32BB1D1E8A1C86F /* CameraController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CameraController.swift"; sourceTree = "<group>"; };
+		8F595E0B1A295CB559984442 /* LevelGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LevelGenerator.swift"; sourceTree = "<group>"; };
+		8D596F36FB9CA55D4912F323 /* GameScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GameScene.swift"; sourceTree = "<group>"; };
+		015F1023ACD6CC1F40C65703 /* SceneKitGameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SceneKitGameView.swift"; sourceTree = "<group>"; };
+		1CA41233DBC96EAB1EB704A6 /* GamePlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "GamePlayView.swift"; sourceTree = "<group>"; };
+		11D03479AFBE01EDF419E7B7 /* LoadoutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LoadoutView.swift"; sourceTree = "<group>"; };
+		24F1F3775D813D7D650D93AC /* MainMenuView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainMenuView.swift"; sourceTree = "<group>"; };
+		61CFE4DF8C1926A97C3777CF /* PerkSelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PerkSelectionView.swift"; sourceTree = "<group>"; };
+		3B4DC32EBEA440EA71032B62 /* RunSummaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RunSummaryView.swift"; sourceTree = "<group>"; };
+		CFDBAC21689581B04CB7ABB5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
+		3FB6BD64A997C517BC11CC6E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Info.plist"; sourceTree = "<group>"; };
+		BDCA94F68E71A7E96B0A3652 /* ShadowStep.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "ShadowStep.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		CA8003021206097066E984FF /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		ADCF10F76EBF2A74473E9DC4 = {
+			isa = PBXGroup;
+			children = (
+				AFB239E3F2B9434073369A1F /* ShadowStep */,
+				5151B46607EBC8890D8DFCC2 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		5151B46607EBC8890D8DFCC2 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BDCA94F68E71A7E96B0A3652 /* ShadowStep.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		AFB239E3F2B9434073369A1F /* ShadowStep */ = {
+			isa = PBXGroup;
+			children = (
+				1C48CE29E4E135EE62951B22 /* App */,
+				BF657CFE8769AAE6C0570C29 /* Models */,
+				B004BFC2FCDED9668B2721B3 /* Audio */,
+				1B79014627F41841E39055F7 /* Game */,
+				58492F208780FA5EF3807E8F /* Views */,
+				CFDBAC21689581B04CB7ABB5 /* Assets.xcassets */,
+				3FB6BD64A997C517BC11CC6E /* Info.plist */,
+			);
+			path = ShadowStep;
+			sourceTree = "<group>";
+		};
+		1C48CE29E4E135EE62951B22 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				1A29A6178BDFB56BC0E655BF /* ShadowStepApp.swift */,
+			);
+			path = "App";
+			sourceTree = "<group>";
+		};
+		BF657CFE8769AAE6C0570C29 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				4EEF52B9E7340B80EA5EB71F /* GameTypes.swift */,
+				C36086202DBAA0C056967DC0 /* ProgressionStore.swift */,
+			);
+			path = "Models";
+			sourceTree = "<group>";
+		};
+		B004BFC2FCDED9668B2721B3 /* Audio */ = {
+			isa = PBXGroup;
+			children = (
+				10D799B16974FBA1431F7B20 /* SoundEngine.swift */,
+			);
+			path = "Audio";
+			sourceTree = "<group>";
+		};
+		1B79014627F41841E39055F7 /* Game */ = {
+			isa = PBXGroup;
+			children = (
+				003F800E3353A21461C611F9 /* GameState.swift */,
+				9834B066ABF4ADB655D223F6 /* ProceduralTextureFactory.swift */,
+				1B501B441C6131CCB1950C8B /* ClayCharacterFactory.swift */,
+				C43C7289D32BB1D1E8A1C86F /* CameraController.swift */,
+				8F595E0B1A295CB559984442 /* LevelGenerator.swift */,
+				8D596F36FB9CA55D4912F323 /* GameScene.swift */,
+			);
+			path = "Game";
+			sourceTree = "<group>";
+		};
+		58492F208780FA5EF3807E8F /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				015F1023ACD6CC1F40C65703 /* SceneKitGameView.swift */,
+				1CA41233DBC96EAB1EB704A6 /* GamePlayView.swift */,
+				11D03479AFBE01EDF419E7B7 /* LoadoutView.swift */,
+				24F1F3775D813D7D650D93AC /* MainMenuView.swift */,
+				61CFE4DF8C1926A97C3777CF /* PerkSelectionView.swift */,
+				3B4DC32EBEA440EA71032B62 /* RunSummaryView.swift */,
+			);
+			path = "Views";
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F2A53388FEF7F224FBA26DD8 /* ShadowStep */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D28A2B497FA98060CD1B56AC /* Build configuration list for PBXNativeTarget "ShadowStep" */;
+			buildPhases = (
+				28BE49E1E42D704C38EEA420 /* Sources */,
+				CA8003021206097066E984FF /* Frameworks */,
+				E26E44B743A848DED8844ED9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ShadowStep;
+			productName = ShadowStep;
+			productReference = BDCA94F68E71A7E96B0A3652 /* ShadowStep.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		FE24C11D35EFBC1CBF85A98A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1540;
+				LastUpgradeCheck = 1540;
+			};
+			buildConfigurationList = 3D29D9F3A882C4202964FB56 /* Build configuration list for PBXProject "ShadowStep" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = ADCF10F76EBF2A74473E9DC4;
+			productRefGroup = 5151B46607EBC8890D8DFCC2 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F2A53388FEF7F224FBA26DD8 /* ShadowStep */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		E26E44B743A848DED8844ED9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BCDEA934D2501353B4C4CE9F /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		28BE49E1E42D704C38EEA420 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6CE599D179FD2E5B2F55A59A /* ShadowStepApp.swift in Sources */,
+				1765B7E479FC7296E2E56510 /* GameTypes.swift in Sources */,
+				923996029F12406C643BF0C0 /* ProgressionStore.swift in Sources */,
+				D7F2E777F38124E7EFF0A7AC /* SoundEngine.swift in Sources */,
+				0AFFFB223C2ED1649CE2F6E1 /* GameState.swift in Sources */,
+				F9C39BA8B70240B427E2F373 /* ProceduralTextureFactory.swift in Sources */,
+				1357669EAEC6018854BD7F49 /* ClayCharacterFactory.swift in Sources */,
+				B54A8706D0085AC7ED27EFC2 /* CameraController.swift in Sources */,
+				B9A3765147CCA127CB291159 /* LevelGenerator.swift in Sources */,
+				4CB45DEA9219AEF7F203F06F /* GameScene.swift in Sources */,
+				F87A8E5D07CC302529AD6CBC /* SceneKitGameView.swift in Sources */,
+				676D9AF1E1F34C41BC335B0C /* GamePlayView.swift in Sources */,
+				A6F2295E62A9F68DF406AD0B /* LoadoutView.swift in Sources */,
+				B4F119A7A775BDEC56067B76 /* MainMenuView.swift in Sources */,
+				D53703878F7309BEFA15B431 /* PerkSelectionView.swift in Sources */,
+				57728DE51AD08AD65C6C9003 /* RunSummaryView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		855D4B0C75ECD556474FD8F5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.9;
+			};
+			name = Debug;
+		};
+		4E74312DBBD620AE1CB5D771 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.9;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		112DB64EE5DD2663C7F9CA6C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShadowStep/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shadowstep.game;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		1DD7FB0A527F4C0E67C68D57 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ShadowStep/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.shadowstep.game;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3D29D9F3A882C4202964FB56 /* Build configuration list for PBXProject "ShadowStep" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				855D4B0C75ECD556474FD8F5 /* Debug */,
+				4E74312DBBD620AE1CB5D771 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D28A2B497FA98060CD1B56AC /* Build configuration list for PBXNativeTarget "ShadowStep" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				112DB64EE5DD2663C7F9CA6C /* Debug */,
+				1DD7FB0A527F4C0E67C68D57 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = FE24C11D35EFBC1CBF85A98A /* Project object */;
+}

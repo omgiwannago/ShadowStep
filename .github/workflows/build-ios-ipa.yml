@@ -1,0 +1,63 @@
+name: Build Shadow Step iOS IPA
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print Xcode & SDK versions
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Build ShadowStep.app (unsigned for sideloading)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ShadowStep.xcodeproj \
+            -scheme ShadowStep \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package ShadowStep-unsigned.ipa
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/ShadowStep.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: Built .app not found at $APP_PATH"
+            exit 1
+          fi
+          rm -rf build/Payload build/ShadowStep-unsigned.ipa
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qry ShadowStep-unsigned.ipa Payload)
+          echo "Packaged IPA contents:"
+          unzip -l build/ShadowStep-unsigned.ipa | head -n 40
+
+      - name: Upload ShadowStep-iOS-IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShadowStep-iOS-IPA
+          path: build/ShadowStep-unsigned.ipa
+          retention-days: 30
+          if-no-files-found: error
