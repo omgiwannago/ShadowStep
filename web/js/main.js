@@ -1,8 +1,7 @@
 import {
-  CONTRACTS,
   ELEMENTS,
   WEAPONS,
-  SKINS,
+  getSkinsForElement,
   ProgressionStore
 } from './gameData.js';
 import { soundEngine } from './soundEngine.js';
@@ -12,7 +11,6 @@ import { GameEngine } from './gameEngine.js';
 const progression = new ProgressionStore();
 soundEngine.enabled = progression.profile.soundEnabled;
 
-// DOM References
 const screens = {
   menu: document.getElementById('screen-menu'),
   loadout: document.getElementById('screen-loadout'),
@@ -28,7 +26,6 @@ const hudGoalBtn = document.getElementById('hud-goal');
 const hudGoalText = document.getElementById('hud-goal-text');
 const missionDrawer = document.getElementById('mission-drawer');
 const missionDrawerTitle = document.getElementById('mission-drawer-title');
-const missionDrawerText = document.getElementById('mission-drawer-text');
 const missionDrawerList = document.getElementById('mission-drawer-list');
 
 let currentMission = null;
@@ -42,135 +39,76 @@ function setMissionDrawerOpen(open) {
   hudGoalBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
-function showBanner(text, ms = 1900) {
+function showBanner(text, ms = 1800) {
   hudBanner.textContent = text;
   hudBanner.classList.remove('hidden');
   clearTimeout(bannerTimer);
   bannerTimer = setTimeout(() => hudBanner.classList.add('hidden'), ms);
 }
 
-// MARK: - 3-Second Blueprint Tactical Floor Briefing Interval
+// MARK: - Concise, Scannable, Pausable Mission Briefing Card (6s bar + Pause toggle + Start button)
 
 const briefingEl = document.getElementById('floor-briefing');
 const briefProgressFill = document.getElementById('brief-progress-fill');
+const btnBriefPause = document.getElementById('btn-brief-pause');
+const btnBriefStart = document.getElementById('btn-brief-start');
 let briefingRaf = null;
-let briefingStartMs = 0;
-const BRIEFING_MS = 3000;
+let briefingElapsed = 0;
+let briefingLastMs = 0;
+let briefingPaused = false;
+const BRIEFING_DURATION_MS = 6000;
 
-function missionMetaForBrief(obj, biome) {
-  if (!obj) return { icon: '🎯', heading: 'TACTICAL INFILTRATION', tags: ['STEALTH'] };
-  if (obj.type === 'ghostHeist') {
-    const item = biome === 'alien' ? 'STAR CORE' : 'ARTIFACT';
-    return {
-      icon: '👻',
-      heading: `GHOST HEIST · STEAL ${item}`,
-      tags: ['NO KILLS ALLOWED', 'SKILLS DISABLED', 'PURE STEALTH']
-    };
-  }
-  if (obj.type === 'hostageRescue') {
-    const who = biome === 'alien' ? 'ABDUCTED CREW' : 'HOSTAGES';
-    return {
-      icon: '🆘',
-      heading: `ESCORT · ${obj.targetRescues || 2} ${who}`,
-      tags: ['LIVE ESCORT CHAIN', 'CROUCH ON FREEZE', 'STAY UNSEEN']
-    };
-  }
-  if (obj.type === 'sabotage') {
-    if (obj.miniGame === 'keypad') {
-      return {
-        icon: '🔐',
-        heading: 'SABOTAGE · PASSWORD HUNT',
-        tags: ['FIND 4-DIGIT PIN', 'KEYPAD OVERRIDE', 'HOLD-TO-AIM READY']
-      };
-    }
-    if (obj.miniGame === 'conduit') {
-      return {
-        icon: '🛸',
-        heading: 'ALIEN CONDUIT ALIGNMENT',
-        tags: ['ROTATE GLYPH RINGS', 'LOW-G & TRACTOR GRIDS', 'ENDGAME']
-      };
-    }
-    return {
-      icon: '⚡',
-      heading: 'SABOTAGE · WIRE-CUTTING',
-      tags: ['SNIP ORDER CLUE', 'TIMED CIRCUIT', 'HOLD-TO-AIM READY']
-    };
-  }
-  if (obj.type === 'assassination') {
-    return {
-      icon: '🎯',
-      heading: 'VIP ASSASSINATION HUNT',
-      tags: ['NEUTRALIZE VIP', 'ELITE TRACKERS', 'EXTRACT VIA LIFT']
-    };
-  }
-  if (obj.type === 'speedExtraction') {
-    return {
-      icon: '⏱️',
-      heading: `SPEED EXTRACTION · ${obj.timeLimit || 50}s`,
-      tags: ['GRAB DATA CORE', 'BEAT LOCKDOWN', 'USE VENTS']
-    };
-  }
-  if (obj.type === 'boss') {
-    return {
-      icon: biome === 'alien' ? '👽' : '👑',
-      heading: biome === 'alien' ? 'BOSS · THE ARCHON COMMANDER' : 'FINAL BOSS SHOWDOWN',
-      tags: obj.targetRelays > 0 ? ['DISABLE 2 DECK RELAYS', 'SHATTER SHIELD DOME', 'BOSS FLOOR'] : ['FLANK SHIELD', 'DODGE HAZARDS', 'UNLOCK NEXT CONTRACT']
-    };
-  }
-  return { icon: '⚔️', heading: 'TACTICAL CLEARANCE', tags: ['STEALTH TAKEDOWNS'] };
+function iconForObjective(obj, biome) {
+  if (!obj) return '🎯';
+  if (obj.type === 'ghostHeist') return '👻';
+  if (obj.type === 'hostageRescue') return '🆘';
+  if (obj.type === 'sabotage') return obj.miniGame === 'keypad' ? '🔐' : (obj.miniGame === 'conduit' ? '🛸' : '⚡');
+  if (obj.type === 'assassination') return '🎯';
+  if (obj.type === 'speedExtraction') return '⏱️';
+  if (obj.type === 'boss') return biome === 'alien' ? '👽' : '👑';
+  return '⚔️';
 }
 
 function closeBriefingOverlay(triggerEngine = true) {
-  if (briefingRaf) {
-    cancelAnimationFrame(briefingRaf);
-    briefingRaf = null;
-  }
+  if (briefingRaf) { cancelAnimationFrame(briefingRaf); briefingRaf = null; }
+  briefingPaused = false;
+  btnBriefPause.classList.remove('paused');
+  btnBriefPause.textContent = '⏸ PAUSE';
   briefingEl.classList.add('hidden');
-  if (triggerEngine && engine.phase === 'briefing') {
-    engine.finishBriefing();
-  }
+  if (triggerEngine && engine.state === 'BRIEFING') engine.finishBriefing();
 }
 
 function showFloorBriefing(data) {
   currentMission = data;
   lastChecklistKey = '';
   missionDrawerTitle.textContent = data.title;
-  missionDrawerText.textContent = data.brief;
   hudGoalBtn.classList.remove('pulse');
   void hudGoalBtn.offsetWidth;
   hudGoalBtn.classList.add('pulse');
-  renderMissionChecklist({
-    objectiveDone: false,
-    freedHostages: 0,
-    discoveredCode: null
-  });
+  renderMissionChecklist({ objectiveDone: false, freedHostages: 0, discoveredCode: null });
 
-  if (data.isReplay) {
-    closeBriefingOverlay(false);
-    return;
-  }
+  if (data.isReplay) { closeBriefingOverlay(false); return; }
 
-  const meta = missionMetaForBrief(data.objective, data.biome);
-  document.getElementById('brief-contract').textContent = `CONTRACT ${engine.contract?.number || 1} · ${data.contractName}`;
-  document.getElementById('brief-floor-tag').textContent = `FLOOR ${data.floorIndex}/${data.totalFloors}`;
-  document.getElementById('brief-target-icon').textContent = meta.icon;
-  document.getElementById('brief-zone').textContent = data.zoneName;
-  document.getElementById('brief-mission-title').textContent = meta.heading;
-  document.getElementById('brief-desc').textContent = data.brief;
-  document.getElementById('brief-tags').innerHTML = meta.tags
-    .map(t => `<span class="brief-tag">${t}</span>`)
-    .join('');
+  document.getElementById('brief-floor-badge').textContent = data.title;
+  document.getElementById('brief-target-icon').textContent = iconForObjective(data.objective, data.biome);
+  document.getElementById('brief-mission-title').textContent = data.shortObjective || 'COMPLETE OBJECTIVE';
 
+  briefingElapsed = 0;
+  briefingPaused = false;
+  briefingLastMs = performance.now();
+  btnBriefPause.classList.remove('paused');
+  btnBriefPause.textContent = '⏸ PAUSE';
   briefProgressFill.style.width = '0%';
   briefingEl.classList.remove('hidden');
-  briefingStartMs = performance.now();
 
   if (briefingRaf) cancelAnimationFrame(briefingRaf);
   const tick = (now) => {
-    const elapsed = now - briefingStartMs;
-    const pct = Math.min(100, (elapsed / BRIEFING_MS) * 100);
+    const delta = Math.min(100, now - briefingLastMs);
+    briefingLastMs = now;
+    if (!briefingPaused) briefingElapsed += delta;
+    const pct = Math.min(100, (briefingElapsed / BRIEFING_DURATION_MS) * 100);
     briefProgressFill.style.width = `${pct}%`;
-    if (elapsed >= BRIEFING_MS || engine.phase !== 'briefing') {
+    if (briefingElapsed >= BRIEFING_DURATION_MS || engine.state !== 'BRIEFING') {
       closeBriefingOverlay(true);
       return;
     }
@@ -179,16 +117,26 @@ function showFloorBriefing(data) {
   briefingRaf = requestAnimationFrame(tick);
 }
 
-briefingEl.addEventListener('click', () => {
+btnBriefPause.addEventListener('click', (e) => {
+  e.stopPropagation();
   soundEngine.unlock();
-  soundEngine.play('uiTap', 0.7);
+  soundEngine.play('uiTap', 0.65);
+  briefingPaused = !briefingPaused;
+  btnBriefPause.classList.toggle('paused', briefingPaused);
+  btnBriefPause.textContent = briefingPaused ? '▶ RESUME' : '⏸ PAUSE';
+});
+
+btnBriefStart.addEventListener('click', (e) => {
+  e.stopPropagation();
+  soundEngine.unlock();
+  soundEngine.play('uiTap', 0.8);
   closeBriefingOverlay(true);
 });
 
 function renderMissionChecklist(h) {
   if (!currentMission) return;
   const obj = currentMission.objective || {};
-  const key = `${currentMission.title}|${h.objectiveDone}|${h.freedHostages}|${h.discoveredCode || ''}|${h.bossHp}`;
+  const key = `${currentMission.title}|${h.objectiveDone}|${h.freedHostages}|${h.discoveredCode || ''}`;
   if (key === lastChecklistKey) return;
   lastChecklistKey = key;
 
@@ -202,7 +150,7 @@ function renderMissionChecklist(h) {
         suffix = ` (${h.freedHostages || 0}/${obj.targetRescues || 1})`;
       } else if (obj.type === 'sabotage' && obj.miniGame === 'keypad') {
         done = Boolean(h.discoveredCode);
-        if (h.discoveredCode) suffix = ` (PIN: ${h.discoveredCode})`;
+        if (h.discoveredCode) suffix = ` (${h.discoveredCode})`;
       } else {
         done = Boolean(h.objectiveDone);
       }
@@ -213,7 +161,7 @@ function renderMissionChecklist(h) {
   }).join('');
 }
 
-// MARK: - Interactive Sabotage Mini-Games (Wire-Cutting / 4-Digit Keypad / Alien Conduit)
+// MARK: - Interactive Sabotage Mini-Games with Guaranteed Clean Step-Back Flow!
 
 const modalWire = document.getElementById('modal-minigame-wire');
 const modalKeypad = document.getElementById('modal-minigame-keypad');
@@ -233,28 +181,22 @@ function finishMiniGame(success) {
   engine.missionCtrl.completeMiniGame(success);
 }
 
+// HARD FIX #2: Cleanly closes overlay, unlocks input (inputLocked = false), restores state = 'PLAYING', refunds partial progress!
 function abortMiniGame() {
   closeAllMiniGames();
-  if (engine.missionCtrl.activeMiniGame) {
-    engine.missionCtrl.activeMiniGame.terminal.progress = 0;
-    engine.missionCtrl.activeMiniGame = null;
-  }
-  engine.phase = 'playing';
-  engine.pushHUD(true);
+  keys.clear();
+  joyTouchId = null;
+  resetJoystickVisual();
+  engine.missionCtrl.abortMiniGame();
 }
 
 function openMiniGameModal(cfg) {
   closeAllMiniGames();
-  if (cfg.type === 'keypad') {
-    openKeypadMiniGame(cfg.passcode || '4829', cfg.discoveredCode);
-  } else if (cfg.type === 'conduit') {
-    openConduitMiniGame();
-  } else {
-    openWireMiniGame();
-  }
+  if (cfg.type === 'keypad') openKeypadMiniGame(cfg.passcode || '4829', cfg.discoveredCode);
+  else if (cfg.type === 'conduit') openConduitMiniGame();
+  else openWireMiniGame();
 }
 
-// 1) Wire-Cutting Mini-Game
 function openWireMiniGame() {
   const palette = [
     { id: 'cyan', label: 'CYAN', freq: '420Hz', color: '#38e8ff' },
@@ -264,11 +206,9 @@ function openWireMiniGame() {
   ];
   const order = [...palette].sort(() => Math.random() - 0.5).slice(0, 3);
   const displayWires = [...palette].sort(() => Math.random() - 0.5);
-  let stepIdx = 0;
-  let timeLeft = 12.0;
+  let stepIdx = 0, timeLeft = 12.0;
 
-  document.getElementById('mg-wire-order').textContent =
-    `SNIP ORDER: ${order.map(w => `${w.label} (${w.freq})`).join(' → ')}`;
+  document.getElementById('mg-wire-order').textContent = `CUT ORDER: ${order.map(w => w.label).join(' → ')}`;
   const timerEl = document.getElementById('mg-wire-timer');
   timerEl.textContent = `${timeLeft.toFixed(1)}s`;
 
@@ -284,9 +224,7 @@ function openWireMiniGame() {
       if (w.id === order[stepIdx].id) {
         btn.classList.add('cut');
         stepIdx += 1;
-        if (stepIdx >= order.length) {
-          finishMiniGame(true);
-        }
+        if (stepIdx >= order.length) finishMiniGame(true);
       } else {
         finishMiniGame(false);
       }
@@ -302,92 +240,62 @@ function openWireMiniGame() {
   }, 100);
 }
 
-// 2) Environmental 4-Digit Keypad Mini-Game
 function openKeypadMiniGame(expectedCode, discoveredCode) {
   let entered = '';
   const disp = document.getElementById('mg-keypad-display');
   const hint = document.getElementById('mg-keypad-hint');
-  hint.textContent = discoveredCode ? `FOUND PIN: ${discoveredCode}` : 'FIND GLOWING PIN NOTE';
+  hint.textContent = discoveredCode ? `PIN: ${discoveredCode}` : 'FIND PIN NOTE';
   hint.style.borderColor = discoveredCode ? 'rgba(76,245,166,0.65)' : 'rgba(255,183,3,0.65)';
   hint.style.color = discoveredCode ? '#4cf5a6' : '#ffd166';
 
-  const updateDisp = () => {
-    const padded = (entered + '____').slice(0, 4).split('').join(' ');
-    disp.textContent = padded;
-  };
+  const updateDisp = () => { disp.textContent = (entered + '____').slice(0, 4).split('').join(' '); };
   updateDisp();
 
   const grid = document.getElementById('mg-keypad-grid');
   grid.innerHTML = '';
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLR', '0', 'ENTER'];
-  keys.forEach(k => {
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLR', '0', 'ENTER'].forEach(k => {
     const btn = document.createElement('button');
     btn.className = 'keypad-key' + (k === 'CLR' ? ' key-clr' : k === 'ENTER' ? ' key-ok' : '');
     btn.textContent = k;
     btn.addEventListener('click', () => {
-      if (k === 'CLR') {
-        entered = '';
-        soundEngine.play('keypadBeep', 0.5);
-        updateDisp();
-        return;
-      }
+      if (k === 'CLR') { entered = ''; soundEngine.play('keypadBeep', 0.5); updateDisp(); return; }
       if (k === 'ENTER') {
-        if (entered === String(expectedCode)) {
-          finishMiniGame(true);
-        } else {
-          soundEngine.play('keypadError', 0.9);
-          finishMiniGame(false);
-        }
+        if (entered === String(expectedCode)) finishMiniGame(true);
+        else { soundEngine.play('keypadError', 0.9); finishMiniGame(false); }
         return;
       }
       if (entered.length < 4) {
         entered += k;
         soundEngine.play('keypadBeep', 0.75);
         updateDisp();
-        if (entered.length === 4 && entered === String(expectedCode)) {
-          setTimeout(() => finishMiniGame(true), 140);
-        }
+        if (entered.length === 4 && entered === String(expectedCode)) setTimeout(() => finishMiniGame(true), 120);
       }
     });
     grid.appendChild(btn);
   });
-
   modalKeypad.classList.remove('hidden');
 }
 
-// 3) Contract 5 Alien Energy Conduit Alignment Mini-Game
 function openConduitMiniGame() {
-  const angles = [
-    (1 + Math.floor(Math.random() * 5)) * 60,
-    (1 + Math.floor(Math.random() * 5)) * 60,
-    (1 + Math.floor(Math.random() * 5)) * 60
-  ];
+  const angles = [1, 2, 3].map(() => (1 + Math.floor(Math.random() * 5)) * 60);
   let timeLeft = 14.0;
   const timerEl = document.getElementById('mg-conduit-timer');
   timerEl.textContent = `${timeLeft.toFixed(1)}s`;
-
   const ringEls = [0, 1, 2].map(i => document.getElementById(`conduit-ring-${i}`));
-  const renderRings = () => {
-    ringEls.forEach((el, i) => {
-      const aligned = (angles[i] % 360) === 0;
-      el.style.transform = `rotate(${angles[i]}deg)`;
-      el.classList.toggle('aligned', aligned);
-    });
-  };
+  const renderRings = () => ringEls.forEach((el, i) => {
+    el.style.transform = `rotate(${angles[i]}deg)`;
+    el.classList.toggle('aligned', (angles[i] % 360) === 0);
+  });
   renderRings();
-
   ringEls.forEach((el, i) => {
     el.onclick = (e) => {
       e.stopPropagation();
       angles[i] = (angles[i] + 60) % 360;
       soundEngine.play('alienPing', 0.7);
       renderRings();
-      if (angles.every(a => (a % 360) === 0)) {
-        setTimeout(() => finishMiniGame(true), 180);
-      }
+      if (angles.every(a => (a % 360) === 0)) setTimeout(() => finishMiniGame(true), 160);
     };
   });
-
   modalConduit.classList.remove('hidden');
   miniGameInterval = setInterval(() => {
     timeLeft = Math.max(0, timeLeft - 0.1);
@@ -405,17 +313,17 @@ document.getElementById('btn-conduit-abort').addEventListener('click', abortMini
 const engine = new GameEngine(document.getElementById('game-canvas'), {
   onBanner: (txt, ms) => showBanner(txt, ms),
   onMissionBrief: (data) => showFloorBriefing(data),
-  onBriefingComplete: () => closeBriefingOverlay(false),
   onMiniGameOpen: (cfg) => openMiniGameModal(cfg),
-  onRecenterVisible: (show) => {
-    document.getElementById('btn-recenter').classList.toggle('hidden', !show);
-  },
+  onRecenterVisible: (show) => document.getElementById('btn-recenter').classList.toggle('hidden', !show),
   onHUD: (h) => renderHUD(h),
   onPerkOffer: (floorCleared, perks) => showPerkModal(floorCleared, perks),
   onLowHpOffer: () => openSupplyModal(),
   onPlayerDowned: (info) => openDownedModal(info),
   onRunFinished: (victory, reason, run, forfeited = false) => finishRun(victory, reason, run, forfeited)
 });
+
+// Expose debug handle for automated browser verification of keycard step-back & state!
+window.__SHADOW_STEP__ = { engine, progression, abortMiniGame, openMiniGameModal };
 
 // MARK: - Screen Routing
 
@@ -433,11 +341,12 @@ function setScreen(name) {
   }
   if (name === 'loadout') {
     pendingPurchase = null;
+    browseElementId = progression.profile.element;
     refreshLoadout();
   }
 }
 
-// MARK: - Main Menu (5 Strict Sequential Contracts + Grounded 3D Pedestal)
+// MARK: - Main Menu (5 Sequential Contracts + Grounded Non-Human Pedestal)
 
 function refreshMenu() {
   const p = progression.profile;
@@ -447,9 +356,7 @@ function refreshMenu() {
 
   document.getElementById('menu-level').textContent = `LV ${p.level}`;
   document.getElementById('menu-cash').textContent = `$${p.cash.toLocaleString()}`;
-
-  const picker = document.getElementById('contract-picker');
-  picker.classList.toggle('locked', !unlocked);
+  document.getElementById('contract-picker').classList.toggle('locked', !unlocked);
 
   document.getElementById('menu-contract-badge').textContent = `${contract.badge} · 5 FLOORS`;
   document.getElementById('menu-contract-badge').style.color = unlocked ? contract.accent : '#ff8ea0';
@@ -457,13 +364,12 @@ function refreshMenu() {
   document.getElementById('menu-contract-name').textContent = contract.name;
   document.getElementById('menu-contract-sub').textContent = unlocked
     ? `${contract.subtitle} · Boss: ${contract.bossName}`
-    : `🔒 Defeat Contract ${contract.number - 1} Boss to unlock · ${contract.subtitle}`;
+    : `🔒 Defeat Contract ${contract.number - 1} Boss to unlock`;
 
-  document.getElementById('menu-tag-skin').textContent = lo.skin.name;
-  document.getElementById('menu-tag-weapon').textContent = `${lo.weapon.icon} ${lo.weapon.name}`;
   document.getElementById('menu-tag-element').textContent = `${lo.element.icon} ${lo.element.skillName}`;
   document.getElementById('menu-tag-element').style.color = lo.element.color;
-
+  document.getElementById('menu-tag-skin').textContent = `${lo.skin.glyph} T${lo.skin.tier} ${lo.skin.name}`;
+  document.getElementById('menu-tag-weapon').textContent = `${lo.weapon.icon} ${lo.weapon.name}`;
   document.getElementById('menu-subtitle').style.color = contract.accent;
 
   const startBtn = document.getElementById('btn-start');
@@ -484,17 +390,20 @@ function refreshMenu() {
   menuPreview.setLoadout(lo);
 }
 
-// MARK: - Strict Single-Slot Loadout (1 Skill, 1 Weapon, 1 Skin + Live Pedestal Preview)
+// MARK: - 5x4 Element-Locked Non-Human Loadout (Switching Elements Auto-Loads That Element's Form!)
 
 let activeLoadoutTab = 'elements';
-let pendingPurchase = null; // { category: 'elements'|'weapons'|'skins', item }
+let browseElementId = progression.profile.element;
+let pendingPurchase = null; // { category: 'elements'|'skins'|'weapons', item }
 
 function getPreviewLoadout() {
-  if (!pendingPurchase) return progression.loadout;
-  const { category, item } = pendingPurchase;
-  if (category === 'elements') return progression.getLoadout({ elementId: item.id });
-  if (category === 'weapons') return progression.getLoadout({ weaponId: item.id });
-  if (category === 'skins') return progression.getLoadout({ skinId: item.id });
+  if (pendingPurchase) {
+    const { category, item } = pendingPurchase;
+    if (category === 'elements') return progression.getLoadout({ elementId: item.id });
+    if (category === 'weapons') return progression.getLoadout({ weaponId: item.id });
+    if (category === 'skins') return progression.getLoadout({ elementId: item.elementId, skinTier: item.tier });
+  }
+  if (activeLoadoutTab === 'skins') return progression.getLoadout({ elementId: browseElementId });
   return progression.loadout;
 }
 
@@ -507,26 +416,30 @@ function refreshPurchaseBar() {
     return;
   }
   const { category, item } = pendingPurchase;
-  const catLabel = category === 'skins' ? 'SKIN' : category === 'weapons' ? 'WEAPON' : 'ACTIVE SKILL';
-  const meetsLvl = progression.profile.level >= (item.reqLevel || 1);
-  const canBuy = progression.canUnlock(category, item);
+  const p = progression.profile;
+  const elemLocked = category === 'skins' && !progression.isElementUnlocked(item.elementId);
+  const meetsLvl = p.level >= (item.reqLevel || 1);
+  const canBuy = category === 'elements'
+    ? progression.canUnlockElement(item)
+    : category === 'weapons'
+      ? progression.canUnlockWeapon(item)
+      : progression.canUnlockSkin(item);
 
   badge.textContent = `👁 PREVIEWING ${item.name.toUpperCase()}`;
   badge.classList.remove('hidden');
 
-  document.getElementById('pc-kicker').textContent = `PREVIEWING LOCKED ${catLabel}`;
-  document.getElementById('pc-name').textContent = `${item.icon || '✨'} ${item.name}`;
+  document.getElementById('pc-kicker').textContent = category === 'skins'
+    ? `TIER ${item.tier} ${ELEMENTS[item.elementId].name.toUpperCase()} FORM`
+    : category === 'weapons' ? 'WEAPON PREVIEW' : 'ELEMENT PREVIEW';
+  document.getElementById('pc-name').textContent = `${item.glyph || item.icon || '✨'} ${item.name}`;
   document.getElementById('pc-desc').textContent = item.subtitle || item.summary || '';
 
   const buyBtn = document.getElementById('btn-pc-buy');
   buyBtn.disabled = !canBuy;
-  if (!meetsLvl) {
-    buyBtn.textContent = `REQ LV ${item.reqLevel}`;
-  } else if (!canBuy) {
-    buyBtn.textContent = `NEED $${item.cost}`;
-  } else {
-    buyBtn.textContent = `UNLOCK $${item.cost}`;
-  }
+  if (elemLocked) buyBtn.textContent = `UNLOCK ${ELEMENTS[item.elementId].name.toUpperCase()} FIRST`;
+  else if (!meetsLvl) buyBtn.textContent = `REQ LV ${item.reqLevel}`;
+  else if (!canBuy) buyBtn.textContent = `NEED $${item.cost}`;
+  else buyBtn.textContent = `UNLOCK $${item.cost}`;
 
   bar.classList.remove('hidden');
 }
@@ -540,10 +453,10 @@ function refreshLoadout() {
   document.getElementById('loadout-xp-fill').style.width = `${Math.round(progression.levelProgress * 100)}%`;
   document.getElementById('loadout-cash').textContent = `$${p.cash.toLocaleString()}`;
 
-  document.getElementById('slot-skin').textContent = pvLo.skin.name;
-  document.getElementById('slot-weapon').textContent = pvLo.weapon.name;
-  document.getElementById('slot-element').textContent = `${pvLo.element.icon} ${pvLo.element.skillName}`;
+  document.getElementById('slot-element').textContent = `${pvLo.element.icon} ${pvLo.element.name}`;
   document.getElementById('slot-element').style.color = pvLo.element.color;
+  document.getElementById('slot-skin').textContent = `T${pvLo.skin.tier} ${pvLo.skin.name}`;
+  document.getElementById('slot-weapon').textContent = `${pvLo.weapon.icon} ${pvLo.weapon.name}`;
 
   const playable = progression.playableContract;
   const deployBtn = document.getElementById('btn-deploy');
@@ -557,8 +470,21 @@ function refreshLoadout() {
     const active = btn.dataset.tab === activeLoadoutTab;
     btn.classList.toggle('active', active);
     btn.style.background = active ? pvLo.element.color : '';
-    btn.style.color = active ? '#0b0e16' : '';
+    btn.style.color = active ? '#060b16' : '';
   });
+
+  const elemBar = document.getElementById('loadout-elem-bar');
+  elemBar.classList.toggle('hidden', activeLoadoutTab !== 'skins');
+  if (activeLoadoutTab === 'skins') {
+    elemBar.querySelectorAll('.elem-filter-btn').forEach(btn => {
+      const eid = btn.dataset.elem;
+      const active = eid === browseElementId;
+      const eColor = ELEMENTS[eid]?.color || '#ff5a26';
+      btn.classList.toggle('active', active);
+      btn.style.background = active ? eColor : '';
+      btn.style.borderColor = active ? eColor : '';
+    });
+  }
 
   const list = document.getElementById('loadout-list');
   list.innerHTML = '';
@@ -567,15 +493,19 @@ function refreshLoadout() {
     ? Object.values(ELEMENTS)
     : activeLoadoutTab === 'weapons'
       ? Object.values(WEAPONS)
-      : Object.values(SKINS);
+      : getSkinsForElement(browseElementId);
 
   items.forEach(item => {
-    const unlocked = progression.isUnlocked(activeLoadoutTab, item.id);
-    const equipped = activeLoadoutTab === 'elements'
-      ? p.equippedElement === item.id
+    const unlocked = activeLoadoutTab === 'elements'
+      ? progression.isElementUnlocked(item.id)
       : activeLoadoutTab === 'weapons'
-        ? p.equippedWeapon === item.id
-        : p.equippedSkin === item.id;
+        ? progression.isWeaponUnlocked(item.id)
+        : progression.isSkinUnlocked(item);
+    const equipped = activeLoadoutTab === 'elements'
+      ? p.element === item.id
+      : activeLoadoutTab === 'weapons'
+        ? p.weapon === item.id
+        : (p.element === item.elementId && p.tierByElement[item.elementId] === item.tier);
     const isPreviewing = pendingPurchase && pendingPurchase.category === activeLoadoutTab && pendingPurchase.item.id === item.id;
     const accent = activeLoadoutTab === 'elements' ? item.color : (activeLoadoutTab === 'skins' ? item.swatchB : pvLo.element.color);
 
@@ -583,39 +513,31 @@ function refreshLoadout() {
     card.className = 'loadout-card' + (equipped ? ' equipped' : '') + (isPreviewing ? ' previewing' : '');
     if (equipped) card.style.borderColor = accent;
 
-    let leadHTML = '';
-    if (activeLoadoutTab === 'skins') {
-      leadHTML = `<div class="skin-swatch" style="background:linear-gradient(135deg,${item.swatchA},${item.swatchB})"></div>`;
-    } else {
-      leadHTML = `<div class="item-icon" style="background:rgba(255,255,255,0.10)">${item.icon}</div>`;
-    }
+    const leadHTML = activeLoadoutTab === 'skins'
+      ? `<div class="skin-swatch" style="background:linear-gradient(135deg,${item.swatchA},${item.swatchB})">${item.glyph}</div>`
+      : `<div class="item-icon" style="background:rgba(255,255,255,0.10)">${item.icon}</div>`;
 
     let actionHTML = '';
-    if (equipped) {
-      actionHTML = `<span class="pill-action" style="background:${accent};color:#0b0e16">EQUIPPED</span>`;
-    } else if (unlocked) {
-      actionHTML = `<span class="pill-action pill-equip">EQUIP</span>`;
-    } else if (isPreviewing) {
-      actionHTML = `<span class="pill-action pill-buy">👁 VIEWING</span>`;
-    } else {
+    if (equipped) actionHTML = `<span class="pill-action" style="background:${accent};color:#060b16">EQUIPPED</span>`;
+    else if (unlocked) actionHTML = `<span class="pill-action pill-equip">EQUIP</span>`;
+    else if (isPreviewing) actionHTML = `<span class="pill-action pill-buy">👁 VIEWING</span>`;
+    else {
       const req = (item.reqLevel || 1) > p.level ? `LV ${item.reqLevel} · ` : '';
-      actionHTML = `<span class="pill-lock">${req}$${item.cost}<br>TAP PREVIEW</span>`;
+      actionHTML = `<span class="pill-lock">${req}$${item.cost}<br>PREVIEW</span>`;
     }
 
     const titleText = activeLoadoutTab === 'elements'
       ? `${item.name} · ${item.skillName}`
       : activeLoadoutTab === 'weapons'
         ? `${item.name} <span class="elem-lv-tag" style="color:${accent}">${item.badge}</span>`
-        : item.name;
-    const descText = item.summary || item.subtitle || '';
-    const subText = activeLoadoutTab === 'elements' ? `✦ ${item.passive} · ${item.cooldown}s CD` : '';
+        : `<span class="tier-chip" style="color:${accent}">TIER ${item.tier}</span>${item.name}`;
 
     card.innerHTML = `
       ${leadHTML}
       <div class="card-info">
         <div class="card-title">${titleText}</div>
-        <div class="card-desc">${descText}</div>
-        ${subText ? `<div class="card-sub" style="color:${accent}">${subText}</div>` : ''}
+        <div class="card-desc">${item.summary || item.subtitle || ''}</div>
+        ${activeLoadoutTab === 'elements' ? `<div class="card-sub" style="color:${accent}">✦ ${item.passive}</div>` : ''}
       </div>
       <div class="card-actions-col">${actionHTML}</div>
     `;
@@ -624,7 +546,14 @@ function refreshLoadout() {
       soundEngine.unlock();
       if (unlocked) {
         pendingPurchase = null;
-        progression.equip(activeLoadoutTab, item);
+        if (activeLoadoutTab === 'elements') {
+          progression.equipElement(item.id);
+          browseElementId = item.id;
+        } else if (activeLoadoutTab === 'weapons') {
+          progression.equipWeapon(item.id);
+        } else {
+          progression.equipSkin(item);
+        }
         soundEngine.play('uiTap', 0.85);
       } else {
         pendingPurchase = { category: activeLoadoutTab, item };
@@ -632,10 +561,19 @@ function refreshLoadout() {
       }
       refreshLoadout();
     });
-
     list.appendChild(card);
   });
 }
+
+document.querySelectorAll('.elem-filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    browseElementId = btn.dataset.elem;
+    pendingPurchase = null;
+    if (progression.isElementUnlocked(browseElementId)) progression.equipElement(browseElementId);
+    soundEngine.play('uiTap', 0.65);
+    refreshLoadout();
+  });
+});
 
 document.getElementById('btn-pc-cancel').addEventListener('click', () => {
   soundEngine.play('uiTap', 0.6);
@@ -692,6 +630,9 @@ const btnSkill = document.getElementById('btn-skill');
 const skillIcon = document.getElementById('skill-icon');
 const skillLabel = document.getElementById('skill-label');
 const skillSub = document.getElementById('skill-sub');
+const btnAttack = document.getElementById('btn-attack');
+const attackIcon = document.getElementById('attack-icon');
+const attackLabel = document.getElementById('attack-label');
 
 function renderHUD(h) {
   hudFloor.textContent = h.floorHeader;
@@ -711,7 +652,6 @@ function renderHUD(h) {
   hudGoalBtn.classList.toggle('goal-ready', h.objectiveDone);
   renderMissionChecklist(h);
 
-  // Health & Armor
   const hpPct = Math.max(0, Math.min(100, (h.hp / Math.max(1, h.maxHp)) * 100));
   hudHpFill.style.width = `${hpPct}%`;
   hudHpFill.classList.toggle('mid', hpPct <= 60 && hpPct > 35);
@@ -727,7 +667,6 @@ function renderHUD(h) {
     hudArmorBadge.textContent = `🛡️${Math.ceil(h.armor)}`;
   }
 
-  // Ghost Heist & Speed Extraction Badges
   hudGhostBadge.classList.toggle('hidden', !h.isGhostHeist);
   if (h.speedTimerRem > 0.01) {
     hudSpeedTimer.classList.remove('hidden');
@@ -736,10 +675,8 @@ function renderHUD(h) {
   } else {
     hudSpeedTimer.classList.add('hidden');
   }
-
   btnLowSupply.classList.toggle('hidden', !h.lowHpAvailable);
 
-  // Red Alert & Body-Found Alert
   const redAlertOn = h.redAlertRem > 0.05;
   redAlertOverlay.classList.toggle('hidden', !redAlertOn);
   hudRedAlert.classList.toggle('hidden', !redAlertOn);
@@ -751,7 +688,7 @@ function renderHUD(h) {
   const bodyAlertOn = h.bodyAlertRem > 0.05;
   hudBodyAlert.classList.toggle('hidden', !bodyAlertOn);
   if (bodyAlertOn) {
-    hudBodyAlertLabel.textContent = h.bodyAlertLabel || 'BODY ALERT';
+    hudBodyAlertLabel.textContent = h.bodyAlertLabel || 'BODY FOUND';
     hudBodyAlertSec.textContent = `${h.bodyAlertRem.toFixed(1)}s`;
     hudBodyAlertFill.style.width = `${Math.min(100, (h.bodyAlertRem / Math.max(1, h.bodyAlertMax || 12)) * 100)}%`;
   }
@@ -760,7 +697,6 @@ function renderHUD(h) {
   suspicionVignette.style.opacity = Math.max(dmgOpacity, h.suspicion > 0.12 ? Math.min(0.68, h.suspicion * 0.72) : 0);
   slowmoVignette.classList.toggle('hidden', !h.skillAiming);
 
-  // Boss HP
   if (h.bossMaxHp > 0 && h.bossHp > 0) {
     hudBoss.classList.remove('hidden');
     hudBossName.textContent = (h.bossName || 'BOSS').toUpperCase();
@@ -772,16 +708,21 @@ function renderHUD(h) {
     hudBoss.classList.add('hidden');
   }
 
-  // Interaction Progress Bar
   if (h.isHacking) {
     hudHack.classList.remove('hidden');
-    hudHackLabel.textContent = h.interactLabel || '💻 INTERACTING';
+    hudHackLabel.textContent = h.interactLabel || '💻 ACCESSING';
     const pct = Math.round(h.hackProgress * 100);
     hudHackPct.textContent = `${pct}%`;
     hudHackFill.style.width = `${pct}%`;
   } else {
     hudHack.classList.add('hidden');
   }
+
+  // Weapon Strike Button
+  btnAttack.disabled = h.isGhostHeist || h.weaponCDRem > 0.05;
+  btnAttack.style.borderColor = h.isGhostHeist ? 'rgba(255,255,255,0.18)' : h.element.color;
+  attackIcon.textContent = h.isGhostHeist ? '👻' : h.weapon.icon;
+  attackLabel.textContent = h.isGhostHeist ? 'NO KILL' : (h.weapon.rangedSnap ? 'THROW' : (h.weapon.breaksShield ? 'SWEEP' : 'STRIKE'));
 
   // Hold-to-Aim Elemental Skill Button
   const ready = h.skillRem <= 0.05 && !h.isGhostHeist;
@@ -792,48 +733,38 @@ function renderHUD(h) {
   btnSkill.disabled = !ready && !h.skillAiming;
 
   if (h.isGhostHeist) {
-    skillIcon.textContent = '👻';
-    skillLabel.textContent = 'LOCKED';
-    skillSub.textContent = 'GHOST';
+    skillIcon.textContent = '👻'; skillLabel.textContent = 'LOCKED'; skillSub.textContent = 'GHOST';
   } else if (h.skillAiming) {
     skillIcon.textContent = h.skillCancelled ? '✕' : h.element.icon;
     skillLabel.textContent = h.skillCancelled ? 'CANCEL' : 'RELEASE';
     skillSub.textContent = h.skillCancelled ? 'CENTER' : '0.3× AIM';
   } else if (h.skillRem > 0.05) {
-    skillIcon.textContent = `${h.skillRem.toFixed(1)}`;
-    skillLabel.textContent = h.element.shortLabel;
-    skillSub.textContent = 'COOLING';
+    skillIcon.textContent = `${h.skillRem.toFixed(1)}`; skillLabel.textContent = h.element.shortLabel; skillSub.textContent = 'COOLING';
   } else {
-    skillIcon.textContent = h.element.icon;
-    skillLabel.textContent = h.element.shortLabel;
-    skillSub.textContent = 'HOLD AIM';
+    skillIcon.textContent = h.element.icon; skillLabel.textContent = h.element.shortLabel; skillSub.textContent = 'HOLD AIM';
   }
 
-  // Bottom Status Readout
   if (h.skillAiming) {
-    hudSubStatus.textContent = h.skillCancelled ? '✕ RELEASE TO CANCEL SKILL' : `🎯 0.3× SLOW-MO AIM · RELEASE TO CAST ${h.element.skillName.toUpperCase()}`;
+    hudSubStatus.textContent = h.skillCancelled ? '✕ RELEASE TO CANCEL' : `🎯 0.3× AIM · ${h.element.skillName.toUpperCase()}`;
     hudSubStatus.style.color = h.skillCancelled ? '#ff6b78' : h.element.color;
   } else if (h.lockerInside) {
-    hudSubStatus.textContent = '🚪 SEALED INSIDE LOCKER · MOVE TO EXIT';
+    hudSubStatus.textContent = '🚪 INSIDE LOCKER · MOVE TO EXIT';
     hudSubStatus.style.color = '#4cf5a6';
   } else if (h.inBush) {
-    hudSubStatus.textContent = '🌿 CONCEALED IN FOLIAGE';
+    hudSubStatus.textContent = '🌿 HIDDEN IN FOLIAGE';
     hudSubStatus.style.color = '#4cf5a6';
   } else if (h.lowGrav) {
-    hudSubStatus.textContent = '🪐 LOW-G ZONE · SILENT STEPS · LONG DASH';
+    hudSubStatus.textContent = '🪐 LOW-G · SILENT STEPS';
     hudSubStatus.style.color = '#c084fc';
   } else if (h.blackoutRem > 0.1) {
     hudSubStatus.textContent = `⚡ BLACKOUT ${h.blackoutRem.toFixed(1)}s`;
     hudSubStatus.style.color = '#ffe033';
-  } else if (h.freedHostages > 0) {
-    hudSubStatus.textContent = `🆘 ESCORTING ${h.freedHostages} IN FORMATION`;
-    hudSubStatus.style.color = '#4cf5a6';
   } else {
     hudSubStatus.textContent = '';
   }
 }
 
-// MARK: - Modals (Pause, Field Supply, Downed Replay, Perks, Run Summary)
+// MARK: - Modals (Pause, Supply, Downed, Perks, Summary)
 
 const modalPause = document.getElementById('modal-pause');
 const modalSupply = document.getElementById('modal-supply');
@@ -841,103 +772,63 @@ const modalDowned = document.getElementById('modal-downed');
 const modalPerk = document.getElementById('modal-perk');
 const modalSummary = document.getElementById('modal-summary');
 
-const BANDAGE_COST = 80;
-const ARMOR_COST = 140;
-
-function totalAvailableFunds() {
-  return (progression.profile.cash || 0) + (engine.run?.cash || 0);
-}
-
+const BANDAGE_COST = 80, ARMOR_COST = 140;
+function totalAvailableFunds() { return (progression.profile.cash || 0) + (engine.run?.cash || 0); }
 function spendAvailableFunds(cost) {
   if (totalAvailableFunds() < cost) return false;
   const fromRun = Math.min(engine.run?.cash || 0, cost);
   if (engine.run) engine.run.cash -= fromRun;
   const rem = cost - fromRun;
-  if (rem > 0) {
-    progression.profile.cash = Math.max(0, progression.profile.cash - rem);
-    progression.save();
-  }
+  if (rem > 0) { progression.profile.cash = Math.max(0, progression.profile.cash - rem); progression.save(); }
   return true;
 }
 
 function refreshSupplyModal() {
   const funds = totalAvailableFunds();
-  const hp = Math.ceil(engine.run?.hp || 0);
-  const maxHp = engine.run?.maxHp || 100;
-  const armor = Math.ceil(engine.run?.armor || 0);
-
+  const hp = Math.ceil(engine.run?.hp || 0), maxHp = engine.run?.maxHp || 100;
   document.getElementById('supply-hp-val').textContent = `${hp}/${maxHp}`;
   document.getElementById('supply-funds-val').textContent = `$${funds.toLocaleString()}`;
-
-  const btnBandage = document.getElementById('btn-buy-bandage');
-  btnBandage.disabled = funds < BANDAGE_COST || hp >= maxHp;
-
-  const btnArmor = document.getElementById('btn-buy-armor');
-  btnArmor.disabled = funds < ARMOR_COST || armor >= (engine.run?.maxArmor || 50);
+  document.getElementById('btn-buy-bandage').disabled = funds < BANDAGE_COST || hp >= maxHp;
+  document.getElementById('btn-buy-armor').disabled = funds < ARMOR_COST || (engine.run?.armor || 0) >= (engine.run?.maxArmor || 50);
 }
 
 function openSupplyModal() {
-  if (engine.phase !== 'playing' && engine.phase !== 'lowHpShop') return;
-  engine.phase = 'lowHpShop';
-  engine.setJoystick(0, 0, false);
+  if (engine.state !== 'PLAYING' && engine.state !== 'SHOP') return;
+  engine.setPlayState('SHOP');
   setMissionDrawerOpen(false);
   refreshSupplyModal();
   modalSupply.classList.remove('hidden');
 }
 
-document.getElementById('btn-low-supply').addEventListener('click', () => {
-  soundEngine.unlock();
-  soundEngine.play('uiTap', 0.8);
-  openSupplyModal();
-});
-document.getElementById('btn-buy-bandage').addEventListener('click', () => {
-  if (spendAvailableFunds(BANDAGE_COST)) {
-    engine.applyBandage();
-    refreshSupplyModal();
-  }
-});
-document.getElementById('btn-buy-armor').addEventListener('click', () => {
-  if (spendAvailableFunds(ARMOR_COST)) {
-    engine.applyProtectiveGear();
-    refreshSupplyModal();
-  }
-});
-document.getElementById('btn-supply-resume').addEventListener('click', () => {
-  soundEngine.play('uiTap', 0.8);
-  modalSupply.classList.add('hidden');
-  engine.resumeFromModal();
-});
+document.getElementById('btn-low-supply').addEventListener('click', () => { soundEngine.unlock(); soundEngine.play('uiTap', 0.8); openSupplyModal(); });
+document.getElementById('btn-buy-bandage').addEventListener('click', () => { if (spendAvailableFunds(BANDAGE_COST)) { engine.applyBandage(); refreshSupplyModal(); } });
+document.getElementById('btn-buy-armor').addEventListener('click', () => { if (spendAvailableFunds(ARMOR_COST)) { engine.applyProtectiveGear(); refreshSupplyModal(); } });
+document.getElementById('btn-supply-resume').addEventListener('click', () => { soundEngine.play('uiTap', 0.8); modalSupply.classList.add('hidden'); engine.resumeGame(); });
 
 let lastDownedInfo = null;
 function openDownedModal(info) {
   lastDownedInfo = info;
   setMissionDrawerOpen(false);
   closeAllMiniGames();
-  const funds = totalAvailableFunds();
-  const cost = info.replayCost;
-  document.getElementById('downed-sub').textContent = `Health reached zero on Floor ${info.floorIndex} (${info.source}).`;
+  const funds = totalAvailableFunds(), cost = info.replayCost;
+  document.getElementById('downed-sub').textContent = `Downed on Floor ${info.floorIndex} (${info.source}).`;
   document.getElementById('downed-funds').textContent = `$${funds.toLocaleString()}`;
-  const btnReplay = document.getElementById('btn-replay-floor');
-  btnReplay.textContent = funds >= cost ? `💰 REPLAY FLOOR ($${cost})` : `💰 NEED $${cost} TO REPLAY`;
-  btnReplay.disabled = funds < cost;
+  const btn = document.getElementById('btn-replay-floor');
+  btn.textContent = funds >= cost ? `💰 REPLAY FLOOR ($${cost})` : `💰 NEED $${cost}`;
+  btn.disabled = funds < cost;
   modalDowned.classList.remove('hidden');
 }
 
 document.getElementById('btn-replay-floor').addEventListener('click', () => {
-  if (!lastDownedInfo) return;
+  if (!lastDownedInfo || totalAvailableFunds() < lastDownedInfo.replayCost) return;
   const cost = lastDownedInfo.replayCost;
-  if (totalAvailableFunds() < cost) return;
   const fromRun = Math.min(engine.floorStartSnapshot?.cash || 0, cost);
   const fromBank = cost - fromRun;
-  if (fromBank > 0) {
-    progression.profile.cash = Math.max(0, progression.profile.cash - fromBank);
-    progression.save();
-  }
+  if (fromBank > 0) { progression.profile.cash = Math.max(0, progression.profile.cash - fromBank); progression.save(); }
   soundEngine.play('hackComplete', 0.9);
   modalDowned.classList.add('hidden');
   engine.replayCurrentFloor(fromRun);
 });
-
 document.getElementById('btn-forfeit-contract').addEventListener('click', () => {
   soundEngine.play('uiTap', 0.7);
   modalDowned.classList.add('hidden');
@@ -953,18 +844,8 @@ function showPerkModal(floorCleared, perks) {
     const btn = document.createElement('button');
     btn.className = 'perk-card';
     btn.style.borderColor = pk.tint;
-    btn.innerHTML = `
-      <div class="perk-icon" style="background:${pk.tint}26">${pk.icon}</div>
-      <div class="perk-text">
-        <div class="perk-title">${pk.title}</div>
-        <div class="perk-desc">${pk.desc}</div>
-      </div>
-    `;
-    btn.addEventListener('click', () => {
-      soundEngine.play('uiTap', 0.9);
-      modalPerk.classList.add('hidden');
-      engine.selectPerkAndAdvance(pk.id);
-    });
+    btn.innerHTML = `<div class="perk-icon" style="background:${pk.tint}26">${pk.icon}</div><div class="perk-text"><div class="perk-title">${pk.title}</div><div class="perk-desc">${pk.desc}</div></div>`;
+    btn.addEventListener('click', () => { soundEngine.play('uiTap', 0.9); modalPerk.classList.add('hidden'); engine.selectPerkAndAdvance(pk.id); });
     wrap.appendChild(btn);
   });
   modalPerk.classList.remove('hidden');
@@ -990,25 +871,19 @@ function finishRun(victory, reason, run, forfeited = false) {
 
   document.getElementById('sum-icon').textContent = victory ? '🏆' : '💀';
   document.getElementById('sum-title').textContent = victory ? 'CONTRACT COMPLETE' : (forfeited ? 'CONTRACT FORFEITED' : 'MISSION FAILED');
-  document.getElementById('sum-sub').textContent = victory
-    ? `${engine.contract?.name || 'Contract'} cleared!`
-    : (reason || 'Contract failed');
+  document.getElementById('sum-sub').textContent = victory ? `${engine.contract?.name || 'Contract'} cleared!` : (reason || 'Contract failed');
 
   const unlockEl = document.getElementById('sum-unlock-contract');
   if (res.newlyUnlockedContract) {
     unlockEl.textContent = `🔓 UNLOCKED ${res.newlyUnlockedContract.badge}: ${res.newlyUnlockedContract.name}!`;
     unlockEl.classList.remove('hidden');
-  } else {
-    unlockEl.classList.add('hidden');
-  }
+  } else unlockEl.classList.add('hidden');
 
   const lvlEl = document.getElementById('sum-levelup');
   if (res.levelsGained > 0) {
-    lvlEl.textContent = `★ LEVEL UP → LV ${res.newLevel}! (+$${res.levelsGained * 120} BONUS)`;
+    lvlEl.textContent = `★ LEVEL UP → LV ${res.newLevel}! (+$${res.levelsGained * 120})`;
     lvlEl.classList.remove('hidden');
-  } else {
-    lvlEl.classList.add('hidden');
-  }
+  } else lvlEl.classList.add('hidden');
 
   document.getElementById('sum-cash').textContent = `+$${(forfeited ? 0 : run.cash).toLocaleString()}`;
   document.getElementById('sum-xp').textContent = `+${forfeited ? 0 : run.xp} XP`;
@@ -1022,19 +897,14 @@ function finishRun(victory, reason, run, forfeited = false) {
   document.getElementById('sum-xp-fill').style.width = `${Math.round(progression.levelProgress * 100)}%`;
 
   const retryBtn = document.getElementById('btn-sum-retry');
-  retryBtn.textContent = res.newlyUnlockedContract
-    ? `▶ PLAY ${res.newlyUnlockedContract.name}`
-    : (victory ? '▶ PLAY AGAIN' : '▶ RETRY CONTRACT');
+  retryBtn.textContent = res.newlyUnlockedContract ? `▶ PLAY ${res.newlyUnlockedContract.name}` : (victory ? '▶ PLAY AGAIN' : '▶ RETRY CONTRACT');
   retryBtn.style.background = progression.loadout.element.color;
   modalSummary.classList.remove('hidden');
 }
 
 function startPlay() {
   const contract = progression.selectedContract;
-  if (!progression.isContractUnlocked(contract.number)) {
-    soundEngine.play('keypadError', 0.6);
-    return;
-  }
+  if (!progression.isContractUnlocked(contract.number)) { soundEngine.play('keypadError', 0.6); return; }
   soundEngine.unlock();
   soundEngine.play('uiTap', 0.9);
   modalPause.classList.add('hidden');
@@ -1048,7 +918,18 @@ function startPlay() {
   engine.startNewContract(progression.loadout, contract);
 }
 
-// MARK: - Button Listeners
+function togglePauseModal() {
+  if (engine.state === 'PLAYING') {
+    engine.pauseGame();
+    setMissionDrawerOpen(false);
+    modalPause.classList.remove('hidden');
+  } else if (engine.state === 'PAUSED') {
+    modalPause.classList.add('hidden');
+    engine.resumeGame();
+  }
+}
+
+// MARK: - UI Buttons
 
 document.getElementById('btn-sound').addEventListener('click', () => {
   soundEngine.unlock();
@@ -1058,105 +939,46 @@ document.getElementById('btn-sound').addEventListener('click', () => {
   refreshMenu();
   soundEngine.play('uiTap', 0.7);
 });
-
-document.getElementById('btn-contract-prev').addEventListener('click', () => {
-  soundEngine.unlock();
-  progression.cycleContract(-1);
-  soundEngine.play('uiTap', 0.75);
-  refreshMenu();
-});
-
-document.getElementById('btn-contract-next').addEventListener('click', () => {
-  soundEngine.unlock();
-  progression.cycleContract(1);
-  soundEngine.play('uiTap', 0.75);
-  refreshMenu();
-});
-
+document.getElementById('btn-contract-prev').addEventListener('click', () => { soundEngine.unlock(); progression.cycleContract(-1); soundEngine.play('uiTap', 0.75); refreshMenu(); });
+document.getElementById('btn-contract-next').addEventListener('click', () => { soundEngine.unlock(); progression.cycleContract(1); soundEngine.play('uiTap', 0.75); refreshMenu(); });
 document.getElementById('btn-start').addEventListener('click', startPlay);
-document.getElementById('btn-loadout').addEventListener('click', () => {
-  soundEngine.unlock();
-  soundEngine.play('uiTap', 0.8);
-  setScreen('loadout');
-});
-document.getElementById('btn-loadout-back').addEventListener('click', () => {
-  soundEngine.play('uiTap', 0.7);
-  setScreen('menu');
-});
-document.getElementById('btn-deploy').addEventListener('click', () => {
-  const playable = progression.playableContract;
-  progression.selectContract(playable.number);
-  startPlay();
-});
+document.getElementById('btn-loadout').addEventListener('click', () => { soundEngine.unlock(); soundEngine.play('uiTap', 0.8); setScreen('loadout'); });
+document.getElementById('btn-loadout-back').addEventListener('click', () => { soundEngine.play('uiTap', 0.7); setScreen('menu'); });
+document.getElementById('btn-deploy').addEventListener('click', () => { progression.selectContract(progression.playableContract.number); startPlay(); });
 
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     activeLoadoutTab = btn.dataset.tab;
     pendingPurchase = null;
+    if (activeLoadoutTab === 'skins') browseElementId = progression.profile.element;
     soundEngine.play('uiTap', 0.6);
     refreshLoadout();
   });
 });
 
-document.getElementById('btn-pause').addEventListener('click', () => {
-  if (engine.phase !== 'playing') return;
-  engine.phase = 'paused';
-  engine.setJoystick(0, 0, false);
-  setMissionDrawerOpen(false);
-  modalPause.classList.remove('hidden');
-});
-document.getElementById('btn-resume').addEventListener('click', () => {
-  modalPause.classList.add('hidden');
-  engine.resumeFromModal();
-});
+document.getElementById('btn-pause').addEventListener('click', () => { soundEngine.unlock(); togglePauseModal(); });
+document.getElementById('btn-resume').addEventListener('click', () => { modalPause.classList.add('hidden'); engine.resumeGame(); });
 document.getElementById('btn-restart').addEventListener('click', startPlay);
-document.getElementById('btn-abort').addEventListener('click', () => {
-  modalPause.classList.add('hidden');
-  engine.phase = 'idle';
-  setScreen('menu');
-});
+document.getElementById('btn-abort').addEventListener('click', () => { modalPause.classList.add('hidden'); engine.setPlayState('IDLE'); setScreen('menu'); });
 
-hudGoalBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  soundEngine.unlock();
-  soundEngine.play('uiTap', 0.7);
-  setMissionDrawerOpen(!missionDrawerOpen);
-});
-document.getElementById('btn-mission-close').addEventListener('click', (e) => {
-  e.stopPropagation();
-  soundEngine.play('uiTap', 0.6);
-  setMissionDrawerOpen(false);
-});
-document.getElementById('btn-recenter').addEventListener('click', () => {
-  soundEngine.play('uiTap', 0.7);
-  engine.cameraCtrl.recenter();
-});
+hudGoalBtn.addEventListener('click', (e) => { e.stopPropagation(); soundEngine.unlock(); soundEngine.play('uiTap', 0.7); setMissionDrawerOpen(!missionDrawerOpen); });
+document.getElementById('btn-mission-close').addEventListener('click', (e) => { e.stopPropagation(); soundEngine.play('uiTap', 0.6); setMissionDrawerOpen(false); });
+document.getElementById('btn-recenter').addEventListener('click', () => { soundEngine.play('uiTap', 0.7); engine.cameraCtrl.recenter(); });
+btnAttack.addEventListener('click', (e) => { e.stopPropagation(); soundEngine.unlock(); engine.triggerWeaponAttack(); });
 
 document.getElementById('btn-sum-retry').addEventListener('click', startPlay);
-document.getElementById('btn-sum-loadout').addEventListener('click', () => {
-  modalSummary.classList.add('hidden');
-  engine.phase = 'idle';
-  setScreen('loadout');
-});
-document.getElementById('btn-sum-menu').addEventListener('click', () => {
-  modalSummary.classList.add('hidden');
-  engine.phase = 'idle';
-  setScreen('menu');
-});
+document.getElementById('btn-sum-loadout').addEventListener('click', () => { modalSummary.classList.add('hidden'); engine.setPlayState('IDLE'); setScreen('loadout'); });
+document.getElementById('btn-sum-menu').addEventListener('click', () => { modalSummary.classList.add('hidden'); engine.setPlayState('IDLE'); setScreen('menu'); });
 
 // MARK: - Hold-to-Aim Elemental Skill Button (Touch + Mouse)
 
-let skillTouchId = null;
-let skillOrigin = { x: 0, y: 0 };
+let skillTouchId = null, skillOrigin = { x: 0, y: 0 }, skillMouseDown = false;
 
 btnSkill.addEventListener('touchstart', (e) => {
-  if (engine.phase !== 'playing') return;
-  e.preventDefault();
-  e.stopPropagation();
-  soundEngine.unlock();
+  if (engine.state !== 'PLAYING') return;
+  e.preventDefault(); e.stopPropagation(); soundEngine.unlock();
   const t = e.changedTouches[0];
-  if (!t) return;
-  if (engine.beginSkillAim()) {
+  if (t && engine.beginSkillAim()) {
     skillTouchId = t.identifier;
     const rect = btnSkill.getBoundingClientRect();
     skillOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -1166,44 +988,30 @@ btnSkill.addEventListener('touchstart', (e) => {
 
 btnSkill.addEventListener('touchmove', (e) => {
   if (skillTouchId === null) return;
-  e.preventDefault();
-  e.stopPropagation();
+  e.preventDefault(); e.stopPropagation();
   const t = Array.from(e.changedTouches).find(x => x.identifier === skillTouchId);
   if (!t) return;
-  const dx = t.clientX - skillOrigin.x;
-  const dy = t.clientY - skillOrigin.y;
-  const dist = Math.hypot(dx, dy);
-  const nx = dist > 1 ? dx / dist : 0;
-  const ny = dist > 1 ? -dy / dist : 0;
-  engine.updateSkillAimVector(nx, ny, dist);
+  const dx = t.clientX - skillOrigin.x, dy = t.clientY - skillOrigin.y, dist = Math.hypot(dx, dy);
+  engine.updateSkillAimVector(dist > 1 ? dx / dist : 0, dist > 1 ? -dy / dist : 0, dist);
   engine.pushHUD(true);
 }, { passive: false });
 
-const endSkillTouch = (e) => {
+btnSkill.addEventListener('touchend', (e) => {
   if (skillTouchId === null) return;
   const t = Array.from(e.changedTouches).find(x => x.identifier === skillTouchId);
   if (!t) return;
-  e.preventDefault();
-  e.stopPropagation();
-  skillTouchId = null;
-  engine.releaseSkillAim();
-  engine.pushHUD(true);
-};
-btnSkill.addEventListener('touchend', endSkillTouch, { passive: false });
-btnSkill.addEventListener('touchcancel', (e) => {
-  if (skillTouchId === null) return;
-  skillTouchId = null;
-  engine.cancelSkillAim();
-  engine.pushHUD(true);
+  e.preventDefault(); e.stopPropagation();
+  skillTouchId = null; engine.releaseSkillAim(); engine.pushHUD(true);
 }, { passive: false });
 
-// Mouse Hold-to-Aim on the skill button for Desktop users
-let skillMouseDown = false;
+btnSkill.addEventListener('touchcancel', () => {
+  if (skillTouchId === null) return;
+  skillTouchId = null; engine.cancelSkillAim(); engine.pushHUD(true);
+}, { passive: false });
+
 btnSkill.addEventListener('mousedown', (e) => {
-  if (e.button !== 0 || engine.phase !== 'playing') return;
-  e.preventDefault();
-  e.stopPropagation();
-  soundEngine.unlock();
+  if (e.button !== 0 || engine.state !== 'PLAYING') return;
+  e.preventDefault(); e.stopPropagation(); soundEngine.unlock();
   if (engine.beginSkillAim()) {
     skillMouseDown = true;
     const rect = btnSkill.getBoundingClientRect();
@@ -1219,17 +1027,12 @@ const joyBase = document.getElementById('joy-base');
 const joyKnob = document.getElementById('joy-knob');
 const JOY_MAX_R = 54;
 
-let joyTouchId = null;
-let joyOrigin = { x: 0, y: 0 };
-let camTouches = new Map();
-let twoFingerPrev = null;
-let oneFingerPanId = null;
-let oneFingerLast = { x: 0, y: 0 };
+let joyTouchId = null, joyOrigin = { x: 0, y: 0 };
+let camTouches = new Map(), twoFingerPrev = null, oneFingerPanId = null, oneFingerLast = { x: 0, y: 0 };
 
 function resetJoystickVisual() {
   joyBase.classList.remove('active');
-  joyBase.style.left = '50%';
-  joyBase.style.top = '';
+  joyBase.style.left = '50%'; joyBase.style.top = '';
   joyBase.style.bottom = 'calc(var(--safe-bottom) + 46px)';
   joyBase.style.transform = 'translateX(-50%)';
   joyKnob.style.transform = 'translate(-50%, -50%)';
@@ -1237,9 +1040,7 @@ function resetJoystickVisual() {
 
 function updateJoystickVisual(cx, cy, dx, dy) {
   joyBase.classList.add('active');
-  joyBase.style.left = `${cx}px`;
-  joyBase.style.top = `${cy}px`;
-  joyBase.style.bottom = 'auto';
+  joyBase.style.left = `${cx}px`; joyBase.style.top = `${cy}px`; joyBase.style.bottom = 'auto';
   joyBase.style.transform = 'translate(-50%, -50%)';
   joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
 }
@@ -1247,22 +1048,14 @@ function updateJoystickVisual(cx, cy, dx, dy) {
 function twoFingerMetrics() {
   const pts = Array.from(camTouches.values());
   if (pts.length < 2) return null;
-  const a = pts[0], b = pts[1];
-  const dx = b.x - a.x, dy = b.y - a.y;
-  return {
-    dist: Math.max(12, Math.hypot(dx, dy)),
-    angle: Math.atan2(dy, dx),
-    midX: (a.x + b.x) / 2,
-    midY: (a.y + b.y) / 2
-  };
+  const a = pts[0], b = pts[1], dx = b.x - a.x, dy = b.y - a.y;
+  return { dist: Math.max(12, Math.hypot(dx, dy)), angle: Math.atan2(dy, dx), midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2 };
 }
 
 gameCanvas.addEventListener('touchstart', (e) => {
-  if (currentScreen !== 'game' || engine.phase !== 'playing') return;
-  e.preventDefault();
-  soundEngine.unlock();
+  if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
+  e.preventDefault(); soundEngine.unlock();
   const h = window.innerHeight;
-
   for (const t of Array.from(e.changedTouches)) {
     const inBottomHalf = t.clientY > h * 0.52;
     if (joyTouchId === null && camTouches.size === 0 && oneFingerPanId === null && inBottomHalf) {
@@ -1272,46 +1065,31 @@ gameCanvas.addEventListener('touchstart', (e) => {
       engine.setJoystick(0, 0, true);
     } else {
       camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
-      if (camTouches.size === 1) {
-        oneFingerPanId = t.identifier;
-        oneFingerLast = { x: t.clientX, y: t.clientY };
-        engine.cameraCtrl.isPanning = true;
-      } else if (camTouches.size >= 2) {
-        oneFingerPanId = null;
-        twoFingerPrev = twoFingerMetrics();
-        engine.cameraCtrl.isPanning = true;
-      }
+      if (camTouches.size === 1) { oneFingerPanId = t.identifier; oneFingerLast = { x: t.clientX, y: t.clientY }; engine.cameraCtrl.isPanning = true; }
+      else if (camTouches.size >= 2) { oneFingerPanId = null; twoFingerPrev = twoFingerMetrics(); engine.cameraCtrl.isPanning = true; }
     }
   }
 }, { passive: false });
 
 gameCanvas.addEventListener('touchmove', (e) => {
-  if (currentScreen !== 'game' || engine.phase !== 'playing') return;
+  if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
   e.preventDefault();
-
   for (const t of Array.from(e.changedTouches)) {
     if (t.identifier === joyTouchId) {
-      let dx = t.clientX - joyOrigin.x;
-      let dy = t.clientY - joyOrigin.y;
+      let dx = t.clientX - joyOrigin.x, dy = t.clientY - joyOrigin.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > JOY_MAX_R) {
-        dx = (dx / dist) * JOY_MAX_R;
-        dy = (dy / dist) * JOY_MAX_R;
-      }
+      if (dist > JOY_MAX_R) { dx = (dx / dist) * JOY_MAX_R; dy = (dy / dist) * JOY_MAX_R; }
       updateJoystickVisual(joyOrigin.x, joyOrigin.y, dx, dy);
       engine.setJoystick(dx / JOY_MAX_R, -dy / JOY_MAX_R, true);
     } else if (camTouches.has(t.identifier)) {
       camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
       if (camTouches.size === 1 && t.identifier === oneFingerPanId) {
-        const pdx = t.clientX - oneFingerLast.x;
-        const pdy = t.clientY - oneFingerLast.y;
+        const pdx = t.clientX - oneFingerLast.x, pdy = t.clientY - oneFingerLast.y;
         oneFingerLast = { x: t.clientX, y: t.clientY };
         engine.cameraCtrl.applyFreePanDelta(pdx, pdy);
       }
     }
   }
-
-  // Simultaneous Two-Finger Free Pan + Pinch Zoom + 360° Twist Orbit!
   if (camTouches.size >= 2) {
     const cur = twoFingerMetrics();
     if (twoFingerPrev && cur) {
@@ -1328,15 +1106,8 @@ gameCanvas.addEventListener('touchmove', (e) => {
 
 function handleTouchEnd(e) {
   for (const t of Array.from(e.changedTouches)) {
-    if (t.identifier === joyTouchId) {
-      joyTouchId = null;
-      resetJoystickVisual();
-      engine.setJoystick(0, 0, false);
-    }
-    if (camTouches.has(t.identifier)) {
-      camTouches.delete(t.identifier);
-      if (t.identifier === oneFingerPanId) oneFingerPanId = null;
-    }
+    if (t.identifier === joyTouchId) { joyTouchId = null; resetJoystickVisual(); engine.setJoystick(0, 0, false); }
+    if (camTouches.has(t.identifier)) { camTouches.delete(t.identifier); if (t.identifier === oneFingerPanId) oneFingerPanId = null; }
   }
   if (camTouches.size < 2) twoFingerPrev = null;
   if (camTouches.size === 0) engine.cameraCtrl.isPanning = false;
@@ -1344,24 +1115,20 @@ function handleTouchEnd(e) {
 gameCanvas.addEventListener('touchend', handleTouchEnd, { passive: false });
 gameCanvas.addEventListener('touchcancel', handleTouchEnd, { passive: false });
 
-// MARK: - Desktop Controls (WASD + Shift Crouch + Hold Space/F Slow-Mo Aim + Right-Drag Orbit + Middle/Alt-Drag Free Pan + Wheel Zoom)
+// MARK: - Desktop Controls (WASD, Shift Crouch, J/Click Strike, Hold Space/F Slow-Mo Aim, P/Esc Pause, Right/Middle Drag Cam)
 
 const keys = new Set();
-let keyAiming = false;
-let lastMouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+let keyAiming = false, lastMouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 
 function syncKeyboardMove() {
-  if (currentScreen !== 'game' || engine.phase !== 'playing' || joyTouchId !== null) return;
+  if (currentScreen !== 'game' || engine.state !== 'PLAYING' || joyTouchId !== null) return;
   let dx = 0, dy = 0;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) dx -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) dx += 1;
   if (keys.has('KeyW') || keys.has('ArrowUp')) dy += 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) dy -= 1;
   const held = dx !== 0 || dy !== 0;
-  if (held) {
-    const l = Math.hypot(dx, dy);
-    dx /= l; dy /= l;
-  }
+  if (held) { const l = Math.hypot(dx, dy); dx /= l; dy /= l; }
   engine.setCrouch(keys.has('ShiftLeft') || keys.has('ShiftRight'));
   engine.setJoystick(dx, dy, held);
 }
@@ -1369,45 +1136,35 @@ function syncKeyboardMove() {
 window.addEventListener('keydown', (e) => {
   if (currentScreen !== 'game') return;
 
-  if (engine.phase === 'briefing' && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) {
-    e.preventDefault();
-    closeBriefingOverlay(true);
+  if (engine.state === 'BRIEFING') {
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); closeBriefingOverlay(true); }
+    else if (e.code === 'KeyP') { e.preventDefault(); btnBriefPause.click(); }
     return;
   }
-  if (engine.phase === 'miniGame' && e.code === 'Escape') {
-    e.preventDefault();
-    abortMiniGame();
-    return;
+  if (engine.state === 'MINIGAME' && e.code === 'Escape') {
+    e.preventDefault(); abortMiniGame(); return;
   }
-  if (e.code === 'Escape' && engine.phase === 'playing') {
-    if (engine.skillAim.active) {
-      keyAiming = false;
-      skillMouseDown = false;
-      engine.cancelSkillAim();
-      engine.pushHUD(true);
-      return;
+  if (e.code === 'KeyP' || e.code === 'Escape') {
+    if (engine.state === 'PLAYING' && engine.skillAim.active) {
+      keyAiming = false; skillMouseDown = false; engine.cancelSkillAim(); engine.pushHUD(true); return;
     }
-    engine.phase = 'paused';
-    engine.setJoystick(0, 0, false);
-    modalPause.classList.remove('hidden');
-    return;
+    if (engine.state === 'PLAYING' || engine.state === 'PAUSED') {
+      e.preventDefault(); togglePauseModal(); return;
+    }
   }
-
-  if (engine.phase !== 'playing') return;
+  if (engine.state !== 'PLAYING') return;
 
   if ((e.code === 'Space' || e.code === 'KeyF') && !e.repeat && !keyAiming) {
-    e.preventDefault();
-    soundEngine.unlock();
+    e.preventDefault(); soundEngine.unlock();
     if (engine.beginSkillAim()) {
       keyAiming = true;
-      const dx = lastMouse.x - window.innerWidth / 2;
-      const dy = lastMouse.y - window.innerHeight / 2;
-      const dist = Math.hypot(dx, dy);
+      const dx = lastMouse.x - window.innerWidth / 2, dy = lastMouse.y - window.innerHeight / 2, dist = Math.hypot(dx, dy);
       if (dist > 18) engine.updateSkillAimVector(dx / dist, -dy / dist, dist);
       engine.pushHUD(true);
     }
     return;
   }
+  if (e.code === 'KeyJ' && !e.repeat) { soundEngine.unlock(); engine.triggerWeaponAttack(); return; }
   if (e.code === 'KeyR') engine.cameraCtrl.recenter();
   if (e.code === 'KeyQ') engine.cameraCtrl.applyOrbitDelta(0.24);
   if (e.code === 'KeyE') engine.cameraCtrl.applyOrbitDelta(-0.24);
@@ -1418,82 +1175,53 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('keyup', (e) => {
   if ((e.code === 'Space' || e.code === 'KeyF') && keyAiming) {
-    keyAiming = false;
-    engine.releaseSkillAim();
-    engine.pushHUD(true);
+    keyAiming = false; engine.releaseSkillAim(); engine.pushHUD(true);
   }
   keys.delete(e.code);
   syncKeyboardMove();
 });
 
-// Desktop Mouse: Right-Drag 360° Orbit, Middle-Drag or Alt+Left-Drag Free Pan, Wheel Zoom, Skill Mouse Aim
-let mouseMode = null; // 'orbit' | 'pan' | null
-let mouseLast = { x: 0, y: 0 };
-
+let mouseMode = null, mouseLast = { x: 0, y: 0 };
 gameCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 gameCanvas.addEventListener('mousedown', (e) => {
-  if (currentScreen !== 'game' || engine.phase !== 'playing') return;
+  if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
   soundEngine.unlock();
-  if (e.button === 2) {
-    mouseMode = 'orbit';
-  } else if (e.button === 1 || (e.button === 0 && e.altKey)) {
-    mouseMode = 'pan';
-    engine.cameraCtrl.isPanning = true;
-  }
+  if (e.button === 2) mouseMode = 'orbit';
+  else if (e.button === 1 || (e.button === 0 && e.altKey)) { mouseMode = 'pan'; engine.cameraCtrl.isPanning = true; }
+  else if (e.button === 0 && !e.altKey) engine.triggerWeaponAttack();
   mouseLast = { x: e.clientX, y: e.clientY };
 });
 
 window.addEventListener('mousemove', (e) => {
   lastMouse = { x: e.clientX, y: e.clientY };
-  if (currentScreen !== 'game' || engine.phase !== 'playing') return;
-
+  if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
   if (skillMouseDown) {
-    const dx = e.clientX - skillOrigin.x;
-    const dy = e.clientY - skillOrigin.y;
-    const dist = Math.hypot(dx, dy);
+    const dx = e.clientX - skillOrigin.x, dy = e.clientY - skillOrigin.y, dist = Math.hypot(dx, dy);
     engine.updateSkillAimVector(dist > 1 ? dx / dist : 0, dist > 1 ? -dy / dist : 0, dist);
-    engine.pushHUD(true);
-    return;
+    engine.pushHUD(true); return;
   }
   if (keyAiming && engine.skillAim.active) {
-    const dx = e.clientX - window.innerWidth / 2;
-    const dy = e.clientY - window.innerHeight / 2;
-    const dist = Math.hypot(dx, dy);
+    const dx = e.clientX - window.innerWidth / 2, dy = e.clientY - window.innerHeight / 2, dist = Math.hypot(dx, dy);
     engine.updateSkillAimVector(dist > 1 ? dx / dist : 0, dist > 1 ? -dy / dist : 0, Math.max(24, dist));
-    engine.pushHUD(true);
-    return;
+    engine.pushHUD(true); return;
   }
-  if (mouseMode === 'orbit') {
-    engine.cameraCtrl.applyOrbitDelta((e.clientX - mouseLast.x) * -0.0085);
-    mouseLast = { x: e.clientX, y: e.clientY };
-  } else if (mouseMode === 'pan') {
-    engine.cameraCtrl.applyFreePanDelta(e.clientX - mouseLast.x, e.clientY - mouseLast.y);
-    mouseLast = { x: e.clientX, y: e.clientY };
-  }
+  if (mouseMode === 'orbit') { engine.cameraCtrl.applyOrbitDelta((e.clientX - mouseLast.x) * -0.0085); mouseLast = { x: e.clientX, y: e.clientY }; }
+  else if (mouseMode === 'pan') { engine.cameraCtrl.applyFreePanDelta(e.clientX - mouseLast.x, e.clientY - mouseLast.y); mouseLast = { x: e.clientX, y: e.clientY }; }
 });
 
 window.addEventListener('mouseup', () => {
-  if (skillMouseDown) {
-    skillMouseDown = false;
-    engine.releaseSkillAim();
-    engine.pushHUD(true);
-  }
-  if (mouseMode) {
-    mouseMode = null;
-    engine.cameraCtrl.isPanning = false;
-  }
+  if (skillMouseDown) { skillMouseDown = false; engine.releaseSkillAim(); engine.pushHUD(true); }
+  if (mouseMode) { mouseMode = null; engine.cameraCtrl.isPanning = false; }
 });
 
 gameCanvas.addEventListener('wheel', (e) => {
-  if (currentScreen !== 'game' || engine.phase !== 'playing') return;
+  if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
   e.preventDefault();
   engine.cameraCtrl.applyZoomRatio(e.deltaY > 0 ? 0.90 : 1.11);
 }, { passive: false });
 
-// Register PWA Service Worker
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
 
-// Initial Boot
 setScreen('menu');

@@ -1,969 +1,1072 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { CONTRACTS, getDifficultyParams } from './gameData.js';
 import {
-  biomeFloorMaterial,
-  concreteWallMaterial,
-  glassPartitionMaterial,
-  metalGrateMaterial,
-  silentCarpetMaterial,
-  walnutWoodMaterial,
-  serverRackFrontMaterial,
+  CONTRACTS,
+  BIOME_REGISTRIES,
+  getDifficultyParams,
+  getBiomeEnemyLabel
+} from './gameData.js';
+import { makeEnemyRig, makeHostageRig } from './clayCharacters.js';
+import { makeBeveledBoxGeo, makeEmissiveHaloSprite, makeContactShadow, makeCrystalShardGeo } from './sculptedMeshes.js';
+import { WalkableGrid } from './walkableGrid.js';
+import { makeSoftSightConeMaterial } from './postFX.js';
+import {
+  clayMaterial,
   metalMaterial,
   glowingMaterial,
-  clayMaterial,
+  iceCrystalMaterial,
+  biomeFloorMaterial,
+  concreteWallMaterial,
+  metalGrateMaterial,
+  silentCarpetMaterial as carpetMaterial,
+  walnutWoodMaterial as woodMaterial,
   computerScreenMaterial,
-  keyboardMaterial,
   fuseWarningSignMaterial,
   liftHeaderMaterial,
   makePasscodeNoteMaterial,
   makeFloatingLabel
 } from './textures.js';
-import {
-  makeBeveledBoxGeo,
-  makeEmissiveHaloSprite,
-  makeContactShadow
-} from './sculptedMeshes.js';
-import { makeEnemyRig, makeHostageRig } from './clayCharacters.js';
 
 export const CONE_SEGMENTS = 28;
 
-function makeDynamicVisionCone(range, halfAngle, colorHex = 0xffe566, opacity = 0.44) {
-  const positions = new Float32Array((CONE_SEGMENTS + 2) * 3);
-  positions[0] = 0; positions[1] = 0.07; positions[2] = 0;
-  const indices = [];
-  for (let i = 0; i <= CONE_SEGMENTS; i++) {
-    const a = -halfAngle + (2 * halfAngle) * (i / CONE_SEGMENTS);
-    const idx = (i + 1) * 3;
-    positions[idx] = Math.sin(a) * range;
-    positions[idx + 1] = 0.07;
-    positions[idx + 2] = -Math.cos(a) * range;
-  }
-  for (let i = 1; i <= CONE_SEGMENTS; i++) indices.push(0, i + 1, i);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  geo.setIndex(indices);
-  const mat = new THREE.MeshBasicMaterial({
-    color: colorHex,
-    transparent: true,
-    opacity,
-    side: THREE.DoubleSide,
-    depthWrite: false
-  });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.renderOrder = 3;
-  return { mesh, geo, mat };
+function makeRng(seed) {
+  let s = (seed >>> 0) || 1;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
 }
 
 class FloorBuilder {
-  constructor(floorIndex, width, depth, objective, missionBrief, checklist, contract, diff) {
+  constructor(floorIndex, width, depth, objective, shortObjective, missionBrief, checklist, contract, diff, templateName) {
     this.floorIndex = floorIndex;
-    this.contract = contract || CONTRACTS[0];
-    this.biome = this.contract.biome;
-    this.diff = diff;
-    this.zone = this.contract.zones[floorIndex] || this.contract.zones[1];
     this.width = width;
     this.depth = depth;
     this.objective = objective;
+    this.shortObjective = shortObjective;
     this.missionBrief = missionBrief;
     this.checklist = checklist;
+    this.contract = contract;
+    this.biome = contract.biome;
+    this.registry = BIOME_REGISTRIES[this.biome] || BIOME_REGISTRIES.corporate;
+    this.diff = diff;
+    this.templateName = templateName;
 
     this.root = new THREE.Group();
     this.walls = [];
-    this.metalGrates = [];
-    this.silentCarpets = [];
-    this.hidingSpots = [];
-    this.bushes = [];
-    this.coins = [];
+    this.surfaces = [];
     this.enemies = [];
-    this.fuseBoxes = [];
-    this.airVents = [];
     this.terminals = [];
-    this.hostages = [];
-    this.artifacts = [];
     this.passcodeNotes = [];
-    this.laserGrids = [];
-    this.steamVents = [];
+    this.artifacts = [];
+    this.hostages = [];
+    this.fuseBoxes = [];
+    this.vents = [];
+    this.lasers = [];
+    this.hideSpots = [];
+    this.bushes = [];
     this.conveyors = [];
+    this.steamVents = [];
+    this.energyPylons = [];
     this.tractorGrids = [];
     this.lowGravZones = [];
     this.bioSpores = [];
-    this.energyPylons = [];
     this.trapVines = [];
-    this.poolLights = [];
+    this.collectibles = [];
+    this.pointLights = [];
+    this.propTypes = new Set();
+    this.enemyArchetypes = new Set();
+    this.walkableGrid = null;
 
-    // Nocturnal Architectural Diorama Floor Slab
-    const floorTint = this.contract.floorTints[floorIndex] || 0x263242;
+    this.spawn = { x: 0, z: depth * 0.5 - 2.6 };
+    this.exit = { x: 0, z: -depth * 0.5 + 0.55 };
+
+    this.wallMat = concreteWallMaterial(2, 1, contract.wallTint, this.biome);
+    this.glassMat = new THREE.MeshPhysicalMaterial({
+      color: this.biome === 'alien' ? 0x6d28d9 : 0x70c4e8,
+      roughness: 0.12,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false
+    });
+
+    this.buildBaseShell();
+  }
+
+  assertPropAllowed(propType) {
+    if (this.registry.forbiddenProps.includes(propType)) {
+      throw new Error(`BIOME VIOLATION: Forbidden prop "${propType}" requested in biome "${this.biome}"`);
+    }
+    this.propTypes.add(propType);
+  }
+
+  assertEnemyAllowed(archetype) {
+    if (this.registry.forbiddenEnemies.includes(archetype) || !this.registry.allowedEnemies.includes(archetype)) {
+      throw new Error(`BIOME VIOLATION: Forbidden enemy "${archetype}" requested in biome "${this.biome}"`);
+    }
+    this.enemyArchetypes.add(archetype);
+  }
+
+  buildBaseShell() {
+    const { width: w, depth: d, contract: c, biome } = this;
+    const floorTint = c.floorTints[this.floorIndex] || 0x263448;
+
+    const plinth = new THREE.Mesh(makeBeveledBoxGeo(w + 1.0, 0.72, d + 1.0, 0.10), clayMaterial(c.plinthHex, 0.85, 0.2));
+    plinth.position.set(0, -0.36, 0);
+    this.root.add(plinth);
+
     const floorMesh = new THREE.Mesh(
-      makeBeveledBoxGeo(width, 0.36, depth, 0.08),
-      biomeFloorMaterial(this.biome, Math.max(4, Math.round(width / 2.6)), Math.max(4, Math.round(depth / 2.6)), floorTint)
+      new THREE.PlaneGeometry(w, d),
+      biome === 'academy' ? woodMaterial(Math.max(3, Math.round(w / 4)), Math.max(4, Math.round(d / 4))) : biomeFloorMaterial(biome, Math.max(4, Math.round(w / 3.4)), Math.max(4, Math.round(d / 3.4)), floorTint)
     );
-    floorMesh.position.y = -0.18;
+    floorMesh.rotation.x = -Math.PI / 2;
     floorMesh.receiveShadow = true;
     this.root.add(floorMesh);
 
-    const plinth = new THREE.Mesh(
-      makeBeveledBoxGeo(width + 0.5, 0.58, depth + 0.5, 0.10),
-      clayMaterial(this.contract.plinthHex || 0x0f1624, 0.85, 0.15)
-    );
-    plinth.position.y = -0.60;
-    this.root.add(plinth);
+    // Subtle edge trim neon / LED / wood trim matching biomes_5_contracts.png!
+    const trimColor = biome === 'alien' ? 0xc04dff : (biome === 'corporate' ? 0x38e8ff : (biome === 'industrial' ? 0xff7b38 : (biome === 'academy' ? 0xffd166 : 0x4cf59e)));
+    const trimMat = glowingMaterial(trimColor, biome === 'jungle' ? 0.35 : 0.78);
+    const trimS = new THREE.Mesh(new THREE.BoxGeometry(w, 0.05, 0.10), trimMat);
+    trimS.position.set(0, 0.04, d / 2 - 0.12);
+    this.root.add(trimS);
 
-    // Contract 5 Orbiter-X Deep-Space Glass Starfield Deck rim!
-    if (this.biome === 'alien') {
-      const starGeo = new THREE.BufferGeometry();
-      const verts = [];
-      for (let i = 0; i < 160; i++) {
-        verts.push((Math.random() - 0.5) * 65, -2.5 - Math.random() * 8, (Math.random() - 0.5) * 65);
+    // Localized nocturnal architectural overhead light pools
+    const poolColor = biome === 'alien' ? 0x9f6bff : (biome === 'industrial' ? 0xff9e54 : (biome === 'jungle' ? 0x7df5a8 : (biome === 'academy' ? 0xffdfa8 : 0x6ecbff)));
+    for (const pz of [-d * 0.28, 0, d * 0.28]) {
+      const pt = new THREE.PointLight(poolColor, 3.6, 17, 1.5);
+      pt.position.set(0, 5.4, pz);
+      this.root.add(pt);
+      this.pointLights.push(pt);
+    }
+
+    // Perimeter Walls (North split around Exit Lift, East, West, Low South sill)
+    const wallH = 2.65, t = 0.55, gap = 2.55;
+    const segW = (w - gap) / 2;
+    this.addWallMesh(-w / 2 + segW / 2, -d / 2, segW, wallH, t, true, false);
+    this.addWallMesh(w / 2 - segW / 2, -d / 2, segW, wallH, t, true, false);
+    this.addWallMesh(-w / 2, 0, t, wallH, d, true, false);
+    this.addWallMesh(w / 2, 0, t, wallH, d, true, false);
+    const southSill = new THREE.Mesh(makeBeveledBoxGeo(w + t, 0.48, t, 0.06), this.wallMat);
+    southSill.position.set(0, 0.24, d / 2);
+    this.root.add(southSill);
+    this.walls.push({ minX: -w / 2 - 0.5, maxX: w / 2 + 0.5, minZ: d / 2 - t / 2, maxZ: d / 2 + 0.5, blocksVision: false, isSolidWall: true, active: true });
+
+    // Contract 5: Deep Space Starfield Backdrop Window!
+    if (biome === 'alien') {
+      const stars = new THREE.Group();
+      for (let i = 0; i < 42; i++) {
+        const s = new THREE.Mesh(
+          new THREE.SphereGeometry(0.08 + (i % 3) * 0.04, 6, 6),
+          glowingMaterial(i % 3 === 0 ? 0x38f2ff : (i % 3 === 1 ? 0xc04dff : 0xffffff))
+        );
+        s.position.set((i * 7.3 % (w + 18)) - (w + 18) / 2, 0.8 + (i * 2.9 % 6), -d / 2 - 3.5 - (i % 5) * 1.4);
+        stars.add(s);
       }
-      starGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-      const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xc9b8ff, size: 0.24, transparent: true, opacity: 0.85 }));
       this.root.add(stars);
     }
 
-    // Localized Overhead Nocturnal Light Pools (replaces flat daytime lighting!)
-    const poolColor = this.contract.accentHex;
-    for (const [lx, lz] of [[0, depth * 0.25], [0, -depth * 0.25]]) {
-      const pt = new THREE.PointLight(poolColor, 3.8, 17, 1.5);
-      pt.position.set(lx, 5.4, lz);
-      this.root.add(pt);
-      this.poolLights.push(pt);
+    this.buildExitLift(0, -d / 2);
+  }
+
+  buildExitLift(x, z) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const frameMat = metalMaterial(this.biome === 'alien' ? 0x311d5c : 0x263242, 0.30, 0.78);
+    const doorMat = metalMaterial(this.biome === 'alien' ? 0x452b7a : 0x526478, 0.25, 0.84);
+    const accent = this.contract.accentHex;
+
+    for (const s of [-1, 1]) {
+      const jamb = new THREE.Mesh(makeBeveledBoxGeo(0.26, 2.75, 0.68, 0.04), frameMat);
+      jamb.position.set(s * 1.24, 1.375, 0);
+      g.add(jamb);
     }
+    const header = new THREE.Mesh(makeBeveledBoxGeo(2.74, 0.50, 0.72, 0.05), frameMat);
+    header.position.set(0, 2.52, 0);
+    g.add(header);
+
+    const signMat = liftHeaderMaterial(false);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.34), signMat);
+    sign.position.set(0, 2.52, 0.37);
+    g.add(sign);
+
+    const leftDoor = new THREE.Mesh(makeBeveledBoxGeo(1.12, 2.24, 0.14, 0.025), doorMat);
+    leftDoor.position.set(-0.56, 1.12, 0.04);
+    const rightDoor = new THREE.Mesh(makeBeveledBoxGeo(1.12, 2.24, 0.14, 0.025), doorMat);
+    rightDoor.position.set(0.56, 1.12, 0.04);
+    g.add(leftDoor, rightDoor);
+
+    const cabin = new THREE.Mesh(new THREE.PlaneGeometry(2.26, 1.80), metalMaterial(0x141d2c, 0.4, 0.5));
+    cabin.rotation.x = -Math.PI / 2;
+    cabin.position.set(0, 0.03, -0.90);
+    const halo = makeEmissiveHaloSprite(accent, 3.2, 0.32);
+    halo.position.set(0, 1.3, 0.25);
+    g.add(cabin, halo);
+
+    const lbl = makeFloatingLabel('EXIT LIFT', 'rgba(12,18,32,0.88)', '#ffffff', '#38e8ff');
+    lbl.position.set(0, 3.10, 0.15);
+    g.add(lbl);
+
+    this.root.add(g);
+    this.exitLift = { group: g, leftDoor, rightDoor, sign, halo, label: lbl, opened: false };
   }
 
-  addPerimeterWalls() {
-    const h = 2.45, t = 0.60;
-    const hw = this.width / 2, hd = this.depth / 2;
-    this.addSolidWall([-hw - t / 2, 0], [t, h, this.depth + t * 2]);
-    this.addSolidWall([hw + t / 2, 0], [t, h, this.depth + t * 2]);
-    this.addSolidWall([0, hd + t / 2], [this.width + t * 2, h, t]);
-    const sideLen = (this.width - 3.6) / 2;
-    this.addSolidWall([-hw + sideLen / 2, -hd - t / 2], [sideLen, h, t]);
-    this.addSolidWall([hw - sideLen / 2, -hd - t / 2], [sideLen, h, t]);
-  }
-
-  addSolidWall([cx, cz], [sx, sy, sz]) {
-    const mat = concreteWallMaterial(Math.max(1, Math.round(Math.max(sx, sz) / 3)), 1, this.contract.wallTint, this.biome);
-    const mesh = new THREE.Mesh(makeBeveledBoxGeo(sx, sy, sz, 0.06), mat);
-    mesh.position.set(cx, sy / 2, cz);
+  addWallMesh(cx, cz, w, h, d, blocksVision = true, registerAsCover = true) {
+    const mesh = new THREE.Mesh(makeBeveledBoxGeo(w, h, d, 0.05), this.wallMat);
+    mesh.position.set(cx, h / 2, cz);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.root.add(mesh);
+    const col = { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, blocksVision, isSolidWall: true, active: true };
+    this.walls.push(col);
+    return col;
+  }
 
-    const trim = new THREE.Mesh(
-      makeBeveledBoxGeo(sx + 0.04, 0.06, sz + 0.04, 0.02),
-      this.biome === 'alien' ? glowingMaterial(this.contract.accentHex, 0.65) : metalMaterial(0x1f2836)
+  // =========================================================================
+  // BIOME-SPECIFIC ARCHITECTURAL PROPS (Strict Whitelist Enforced!)
+  // =========================================================================
+
+  addGlassPartition(cx, cz, w, d) {
+    this.assertPropAllowed('glassPartition');
+    const h = 2.15;
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.glassMat);
+    pane.position.y = h / 2;
+    const base = new THREE.Mesh(makeBeveledBoxGeo(w + 0.04, 0.16, d + 0.04, 0.03), metalMaterial(0x1e293b, 0.25, 0.8));
+    base.position.y = 0.08;
+    const led = new THREE.Mesh(new THREE.BoxGeometry(w + 0.02, 0.04, d + 0.02), glowingMaterial(0x38e8ff, 0.92));
+    led.position.y = h + 0.02;
+    g.add(pane, base, led);
+    this.root.add(g);
+    this.walls.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, blocksVision: false, isSolidWall: false, active: true });
+  }
+
+  addOfficeDesk(cx, cz, rotY = 0) {
+    this.assertPropAllowed('officeDesk');
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    g.rotation.y = rotY;
+    const w = 2.15, d = 1.05;
+    const top = new THREE.Mesh(makeBeveledBoxGeo(w, 0.10, d, 0.03), metalMaterial(0x1e293b, 0.35, 0.65));
+    top.position.y = 0.84;
+    const body = new THREE.Mesh(makeBeveledBoxGeo(w - 0.18, 0.80, d - 0.18, 0.04), clayMaterial(0x141b28, 0.72, 0.2));
+    body.position.y = 0.40;
+    const screen = new THREE.Mesh(makeBeveledBoxGeo(0.72, 0.42, 0.05, 0.015), computerScreenMaterial(false));
+    screen.position.set(0, 1.15, -0.18);
+    g.add(top, body, screen, makeContactShadow(w * 0.52, d * 0.52, 0.42));
+    this.root.add(g);
+    const rot90 = Math.abs(Math.sin(rotY)) > 0.7;
+    const hw = (rot90 ? d : w) / 2, hd = (rot90 ? w : d) / 2;
+    this.walls.push({ minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd, blocksVision: true, isSolidWall: false, active: true });
+  }
+
+  addServerRack(cx, cz) {
+    this.assertPropAllowed('serverRack');
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    const body = new THREE.Mesh(makeBeveledBoxGeo(1.18, 2.24, 0.96, 0.05), metalMaterial(0x111827, 0.30, 0.78));
+    body.position.y = 1.12; body.castShadow = true;
+    g.add(body, makeContactShadow(0.65, 0.58, 0.48));
+    for (let i = 0; i < 4; i++) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.05, 0.04), glowingMaterial(i % 2 === 0 ? 0x38e8ff : 0x4cf5a6, 0.9));
+      strip.position.set(0, 0.52 + i * 0.44, 0.49);
+      g.add(strip);
+    }
+    this.root.add(g);
+    this.walls.push({ minX: cx - 0.62, maxX: cx + 0.62, minZ: cz - 0.52, maxZ: cz + 0.52, blocksVision: true, isSolidWall: true, active: true });
+  }
+
+  addBambooGrove(cx, cz) {
+    this.assertPropAllowed('bambooGrove');
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    const stalkMat = clayMaterial(0x2d6a4f, 0.55, 0.08);
+    const leafMat = clayMaterial(0x40916c, 0.78, 0.04);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const r = i === 0 ? 0 : 0.38;
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 2.6 + (i % 2) * 0.5, 8), stalkMat);
+      stalk.position.set(Math.cos(a) * r, 1.3, Math.sin(a) * r);
+      stalk.castShadow = true;
+      g.add(stalk);
+    }
+    const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(0.88, 1), leafMat);
+    canopy.scale.set(1.1, 0.55, 1.1);
+    canopy.position.y = 2.45;
+    g.add(canopy, makeContactShadow(0.76, 0.76, 0.46));
+    this.root.add(g);
+    this.walls.push({ minX: cx - 0.68, maxX: cx + 0.68, minZ: cz - 0.68, maxZ: cz + 0.68, blocksVision: true, isSolidWall: true, active: true });
+  }
+
+  addStoneShrine(cx, cz) {
+    this.assertPropAllowed('stoneShrine');
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    const stone = clayMaterial(0x526158, 0.85, 0.05);
+    const moss = clayMaterial(0x2d6a4f, 0.88, 0.02);
+    const base = new THREE.Mesh(makeBeveledBoxGeo(1.45, 0.45, 1.25, 0.06), stone);
+    base.position.y = 0.22;
+    const house = new THREE.Mesh(makeBeveledBoxGeo(1.05, 1.15, 0.95, 0.05), stone);
+    house.position.y = 0.95; house.castShadow = true;
+    const roof = new THREE.Mesh(makeBeveledBoxGeo(1.62, 0.26, 1.38, 0.06), moss);
+    roof.position.y = 1.66;
+    const glow = new THREE.Mesh(makeBeveledBoxGeo(0.42, 0.42, 0.10, 0.02), glowingMaterial(0xffb703, 0.92));
+    glow.position.set(0, 0.98, 0.48);
+    g.add(base, house, roof, glow, makeContactShadow(0.82, 0.72, 0.48));
+    this.root.add(g);
+    this.walls.push({ minX: cx - 0.76, maxX: cx + 0.76, minZ: cz - 0.66, maxZ: cz + 0.66, blocksVision: true, isSolidWall: true, active: true });
+  }
+
+  addJungleStream(cx, cz, w, d) {
+    this.assertPropAllowed('stream');
+    const water = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, d),
+      new THREE.MeshStandardMaterial({ color: 0x1d7074, emissive: 0x0f4c5c, emissiveIntensity: 0.42, roughness: 0.12, metalness: 0.35 })
     );
-    trim.position.set(cx, sy + 0.03, cz);
-    this.root.add(trim);
-
-    this.walls.push({ minX: cx - sx / 2, maxX: cx + sx / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2, blocksVision: true, isGlass: false, active: true });
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(cx, 0.025, cz);
+    this.root.add(water);
   }
 
-  addGlassPartition([cx, cz], [sx, sy, sz]) {
-    const tint = this.biome === 'alien' ? 0xc04dff : 0x56b4f5;
-    const g = new THREE.Mesh(makeBeveledBoxGeo(sx, sy, sz, 0.03), glassPartitionMaterial(tint));
-    g.position.set(cx, sy / 2, cz);
-    const frameMat = metalMaterial(this.biome === 'alien' ? 0x261a47 : 0x2b3648, 0.28, 0.80);
-    const topBar = new THREE.Mesh(makeBeveledBoxGeo(sx + 0.06, 0.09, sz + 0.12, 0.03), frameMat);
-    topBar.position.set(cx, sy + 0.03, cz);
-    const botBar = new THREE.Mesh(makeBeveledBoxGeo(sx + 0.06, 0.12, sz + 0.14, 0.03), frameMat);
-    botBar.position.set(cx, 0.06, cz);
-    this.root.add(g, topBar, botBar);
-
-    const colX = Math.max(sx, 0.48), colZ = Math.max(sz, 0.48);
-    this.walls.push({ minX: cx - colX / 2, maxX: cx + colX / 2, minZ: cz - colZ / 2, maxZ: cz + colZ / 2, blocksVision: false, isGlass: true, active: true });
-  }
-
-  // Biome-Specific Sculpted Cover Prop (Desks / Bamboo Groves / Science Tables / Refinery Machinery / Cryo-Pods!)
-  addBiomeCover([cx, cz], [sx, sy, sz], variant = 0) {
+  addFoliageBush(cx, cz, r = 1.1) {
+    this.assertPropAllowed('bush');
     const g = new THREE.Group();
     g.position.set(cx, 0, cz);
-    g.add(makeContactShadow(sx * 0.56, sz * 0.56, 0.52));
-
-    if (this.biome === 'alien') {
-      // Translucent Glowing Cryo-Stasis Pod / Bio-Tank!
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.88, 0.34, 16), metalMaterial(0x1b1433, 0.26, 0.85));
-      base.position.y = 0.17;
-      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 1.82, 18), glassPartitionMaterial(variant % 2 === 0 ? 0x38f2ff : 0x4dff88));
-      tank.position.y = 1.15;
-      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.45, 12), glowingMaterial(variant % 2 === 0 ? 0xc04dff : 0x4dff88, 0.65));
-      core.position.y = 1.15;
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.78, 0.26, 16), metalMaterial(0x1b1433));
-      cap.position.y = 2.15;
-      const halo = makeEmissiveHaloSprite(variant % 2 === 0 ? 0xc04dff : 0x4dff88, 2.2, 0.35);
-      halo.position.y = 1.25;
-      g.add(base, tank, core, cap, halo);
-      this.root.add(g);
-      this.walls.push({ minX: cx - 0.88, maxX: cx + 0.88, minZ: cz - 0.88, maxZ: cz + 0.88, blocksVision: true, isGlass: false, active: true });
-      return;
-    }
-
-    if (this.biome === 'jungle') {
-      if (variant % 2 === 0) {
-        // Sculpted Mossy Stone Temple Pillar / Ancient Statue
-        const base = new THREE.Mesh(makeBeveledBoxGeo(sx, sy * 0.25, sz, 0.08), clayMaterial(0x2e3b32, 0.86));
-        base.position.y = sy * 0.125;
-        const shaft = new THREE.Mesh(makeBeveledBoxGeo(sx * 0.74, sy * 0.72, sz * 0.74, 0.10), clayMaterial(0x3a4a3f, 0.84));
-        shaft.position.y = sy * 0.60;
-        const rune = new THREE.Mesh(makeBeveledBoxGeo(sx * 0.78, 0.14, sz * 0.78, 0.03), glowingMaterial(0x4cf59e, 0.75));
-        rune.position.y = sy * 0.78;
-        g.add(base, shaft, rune);
-      } else {
-        // Hollow Sculpted Bamboo Grove Cluster
-        const stalkMat = clayMaterial(0x2d6a45, 0.52);
-        const nodeMat = clayMaterial(0x499463, 0.48);
-        for (let i = 0; i < 6; i++) {
-          const ox = (i % 3 - 1) * (sx * 0.28);
-          const oz = (Math.floor(i / 3) - 0.5) * (sz * 0.44);
-          const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.6 + (i % 2) * 0.4, 10), stalkMat);
-          stalk.position.set(ox, 1.35, oz);
-          stalk.castShadow = true;
-          const joint = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.024, 6, 12), nodeMat);
-          joint.rotation.x = Math.PI / 2; joint.position.set(ox, 1.1, oz);
-          g.add(stalk, joint);
-        }
-      }
-      this.root.add(g);
-      this.walls.push({ minX: cx - sx / 2, maxX: cx + sx / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2, blocksVision: true, isGlass: false, active: true });
-      return;
-    }
-
-    if (this.biome === 'industrial') {
-      // Heavy Refinery Machinery / Beveled Cargo Crate + Steam Pipes
-      const body = new THREE.Mesh(makeBeveledBoxGeo(sx, sy, sz, 0.09), metalMaterial(0x3a2e2b, 0.46, 0.74));
-      body.position.y = sy / 2; body.castShadow = true;
-      const band = new THREE.Mesh(makeBeveledBoxGeo(sx + 0.04, 0.14, sz + 0.04, 0.03), clayMaterial(0xd97706, 0.55));
-      band.position.y = sy * 0.72;
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, sy + 0.45, 12), metalMaterial(0x524642, 0.35, 0.82));
-      pipe.position.set(sx * 0.32, (sy + 0.45) / 2, 0);
-      g.add(body, band, pipe);
-      this.root.add(g);
-      this.walls.push({ minX: cx - sx / 2, maxX: cx + sx / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2, blocksVision: true, isGlass: false, active: true });
-      return;
-    }
-
-    if (this.biome === 'academy') {
-      // Science Lab Workstation / Glowing Vending Machine / Trophy Display Case
-      const base = new THREE.Mesh(makeBeveledBoxGeo(sx, sy, sz, 0.07), variant % 2 === 0 ? walnutWoodMaterial() : metalMaterial(0x283044, 0.35, 0.65));
-      base.position.y = sy / 2; base.castShadow = true;
-      const top = new THREE.Mesh(makeBeveledBoxGeo(sx + 0.10, 0.09, sz + 0.10, 0.03), clayMaterial(0x1f2636, 0.40, 0.3));
-      top.position.y = sy + 0.04;
-      const glowPanel = new THREE.Mesh(makeBeveledBoxGeo(sx * 0.65, sy * 0.45, 0.06, 0.02), glowingMaterial(variant % 2 === 0 ? 0x38e8ff : 0xffd166, 0.78));
-      glowPanel.position.set(0, sy * 0.58, sz * 0.50);
-      g.add(base, top, glowPanel);
-      this.root.add(g);
-      this.walls.push({ minX: cx - sx / 2, maxX: cx + sx / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2, blocksVision: true, isGlass: false, active: true });
-      return;
-    }
-
-    // Default Biome 1: Beveled Modern Office Desk / Server Rack with Emissive Monitors & Metallic Trim!
-    if (variant % 2 === 1) {
-      const rack = new THREE.Mesh(makeBeveledBoxGeo(sx, 2.35, sz, 0.08), metalMaterial(0x1b2330, 0.32, 0.78));
-      rack.position.y = 1.175; rack.castShadow = true;
-      const front = new THREE.Mesh(new THREE.PlaneGeometry(sx - 0.18, 2.15), serverRackFrontMaterial(this.biome));
-      front.position.set(0, 1.18, sz / 2 + 0.02);
-      const back = front.clone(); back.position.z = -sz / 2 - 0.02; back.rotation.y = Math.PI;
-      g.add(rack, front, back);
-      this.root.add(g);
-      this.walls.push({ minX: cx - sx / 2, maxX: cx + sx / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2, blocksVision: true, isGlass: false, active: true });
-      return;
-    }
-    const base = new THREE.Mesh(makeBeveledBoxGeo(sx, sy, sz, 0.08), walnutWoodMaterial());
-    base.position.y = sy / 2; base.castShadow = true;
-    const top = new THREE.Mesh(makeBeveledBoxGeo(sx + 0.12, 0.10, sz + 0.12, 0.035), metalMaterial(0x2d3748, 0.36, 0.48));
-    top.position.y = sy + 0.05;
-    const mon = new THREE.Mesh(makeBeveledBoxGeo(0.92, 0.52, 0.07, 0.025), metalMaterial(0x161c26));
-    mon.position.set(0, sy + 0.48, -0.08);
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.80, 0.40), glowingMaterial(0x1e6091, 0.92));
-    scr.position.set(0, sy + 0.48, -0.04);
-    const kb = new THREE.Mesh(makeBeveledBoxGeo(0.56, 0.04, 0.22, 0.012), keyboardMaterial());
-    kb.position.set(0, sy + 0.12, 0.24);
-    g.add(base, top, mon, scr, kb);
-    this.root.add(g);
-    this.walls.push({ minX: cx - sx / 2 - 0.06, maxX: cx + sx / 2 + 0.06, minZ: cz - sz / 2 - 0.06, maxZ: cz + sz / 2 + 0.06, blocksVision: true, isGlass: false, active: true });
-  }
-
-  // Hiding Locker / Cryo-Alcove (Full concealment when ducking inside!)
-  addHideLocker([cx, cz], facing = 'south') {
-    const g = new THREE.Group();
-    g.position.set(cx, 0, cz);
-    const rotMap = { south: 0, north: Math.PI, east: Math.PI / 2, west: -Math.PI / 2 };
-    g.rotation.y = rotMap[facing] || 0;
-
-    const cabMat = metalMaterial(this.biome === 'alien' ? 0x20153d : 0x2a3648, 0.35, 0.72);
-    const doorMat = metalMaterial(this.biome === 'alien' ? 0x332261 : 0x3b4c63, 0.30, 0.76);
-    const back = new THREE.Mesh(makeBeveledBoxGeo(1.48, 2.24, 0.16, 0.04), cabMat);
-    back.position.set(0, 1.12, -0.52);
-    const left = new THREE.Mesh(makeBeveledBoxGeo(0.16, 2.24, 1.12, 0.04), cabMat);
-    left.position.set(-0.68, 1.12, 0);
-    const right = new THREE.Mesh(makeBeveledBoxGeo(0.16, 2.24, 1.12, 0.04), cabMat);
-    right.position.set(0.68, 1.12, 0);
-    const top = new THREE.Mesh(makeBeveledBoxGeo(1.52, 0.16, 1.16, 0.04), cabMat);
-    top.position.set(0, 2.26, 0);
-
-    const doorPivot = new THREE.Group();
-    doorPivot.position.set(-0.62, 1.10, 0.56);
-    doorPivot.rotation.y = -1.12;
-    const doorPanel = new THREE.Mesh(makeBeveledBoxGeo(1.24, 2.12, 0.07, 0.02), doorMat);
-    doorPanel.position.set(0.62, 0, 0);
-    const trim = new THREE.Mesh(makeBeveledBoxGeo(0.10, 0.32, 0.09, 0.02), glowingMaterial(this.contract.accentHex, 0.85));
-    trim.position.set(1.10, 0.04, 0.02);
-    doorPivot.add(doorPanel, trim);
-
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.84, 24), glowingMaterial(0x4cf5a6, 0.45));
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(0, 0.04, 0.32);
-
-    g.add(back, left, right, top, doorPivot, ring);
-    this.root.add(g);
-
-    const dir = { south: [0, 1], north: [0, -1], east: [1, 0], west: [-1, 0] }[facing] || [0, 1];
-    this.hidingSpots.push({
-      x: cx + dir[0] * 0.45,
-      z: cz + dir[1] * 0.45,
-      insideX: cx,
-      insideZ: cz,
-      exitX: cx + dir[0] * 1.15,
-      exitZ: cz + dir[1] * 1.15,
-      radius: 1.02,
-      ring,
-      doorPivot,
-      doorAngle: -1.12
-    });
-  }
-
-  // Soft Foliage Bush Cover (Jungle biome — hides player when crouching, rustles for Elite Trackers!)
-  addBushCover([cx, cz]) {
-    const g = new THREE.Group();
-    g.position.set(cx, 0, cz);
-    const mat = clayMaterial(0x1e4d30, 0.86);
+    const mat = clayMaterial(0x1b5e3a, 0.88, 0.02);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
-      const tuft = new THREE.Mesh(new THREE.DodecahedronGeometry(0.58, 1), mat);
-      tuft.position.set(Math.cos(a) * 0.36, 0.45, Math.sin(a) * 0.36);
-      tuft.scale.set(1.15, 0.78, 1.15);
-      g.add(tuft);
+      const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r * 0.56, 1), mat);
+      puff.position.set(Math.cos(a) * r * 0.34, 0.42, Math.sin(a) * r * 0.34);
+      g.add(puff);
     }
     this.root.add(g);
-    this.bushes.push({ x: cx, z: cz, radius: 1.15, node: g, disturbedTimer: 0 });
+    this.bushes.push({ x: cx, z: cz, r });
   }
 
-  addMetalGrate([cx, cz], w, d) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), metalGrateMaterial(Math.max(1, Math.round(w / 1.5)), Math.max(1, Math.round(d / 1.5)), this.biome));
-    m.rotation.x = -Math.PI / 2; m.position.set(cx, 0.024, cz);
-    this.root.add(m);
-    this.metalGrates.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, isAlloy: this.biome === 'alien' });
-  }
-
-  addSilentCarpet([cx, cz], w, d) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), silentCarpetMaterial(Math.max(1, Math.round(w / 1.5)), Math.max(1, Math.round(d / 1.5)), this.biome));
-    m.rotation.x = -Math.PI / 2; m.position.set(cx, 0.022, cz);
-    this.root.add(m);
-    this.silentCarpets.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 });
-  }
-
-  // Contract 4 Moving Conveyor Belt!
-  addConveyorBelt([cx, cz], w, d, dirX = 1, dirZ = 0) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), metalGrateMaterial(3, 1, 'industrial'));
-    m.rotation.x = -Math.PI / 2; m.position.set(cx, 0.028, cz);
-    const arrow = makeFloatingLabel(dirX > 0 ? '▶▶▶' : '◀◀◀', 'rgba(42,24,8,0.8)', '#ff9f43', '#ff7b38');
-    arrow.scale.set(1.2, 0.34, 1); arrow.position.set(cx, 0.55, cz);
-    this.root.add(m, arrow);
-    this.conveyors.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, vx: dirX * 2.6, vz: dirZ * 2.6 });
-  }
-
-  // Contract 4 Hot Steam Vent / Contract 5 Cryo-Pod Steam Leak (Ice skill freezes it into solid cover!)
-  addSteamVent([cx, cz], isCryo = false) {
+  // Contract 3 Academy Classroom & Science Lab Props (ZERO dogs, ZERO servers, ZERO bamboo!)
+  addChalkboard(cx, cz) {
+    this.assertPropAllowed('chalkboard');
     const g = new THREE.Group();
     g.position.set(cx, 0, cz);
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.40, 0.24, 12), metalMaterial(0x3a4659));
-    nozzle.position.y = 0.12;
-    const steamMat = glowingMaterial(isCryo ? 0x7df3ff : 0xe2e8f0, 0.34);
-    const steamCloud = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.35, 2.2, 12), steamMat);
-    steamCloud.position.y = 1.15;
-    const iceBlock = new THREE.Mesh(makeBeveledBoxGeo(1.35, 2.1, 1.35, 0.12), glowingMaterial(0x7df3ff, 0.65));
-    iceBlock.position.y = 1.05;
-    iceBlock.visible = false;
-    g.add(nozzle, steamCloud, iceBlock);
+    const frame = new THREE.Mesh(makeBeveledBoxGeo(3.6, 1.35, 0.12, 0.03), woodMaterial(1, 1));
+    frame.position.y = 1.65;
+    const board = new THREE.Mesh(new THREE.BoxGeometry(3.35, 1.12, 0.14), clayMaterial(0x1b3b2f, 0.82, 0.05));
+    board.position.y = 1.65;
+    const podium = new THREE.Mesh(makeBeveledBoxGeo(0.95, 1.05, 0.72, 0.04), woodMaterial(1, 1));
+    podium.position.set(0, 0.52, 0.95);
+    g.add(frame, board, podium);
     this.root.add(g);
-
-    const wallCol = { minX: cx - 0.72, maxX: cx + 0.72, minZ: cz - 0.72, maxZ: cz + 0.72, blocksVision: true, isGlass: false, active: false };
-    this.walls.push(wallCol);
-    this.steamVents.push({ x: cx, z: cz, isCryo, steamCloud, iceBlock, wallCol, frozenRem: 0, cycle: 4.6, phase: Math.random() * 4.6, active: true });
+    this.assertPropAllowed('teacherPodium');
+    this.walls.push({ minX: cx - 0.52, maxX: cx + 0.52, minZ: cz + 0.56, maxZ: cz + 1.34, blocksVision: false, isSolidWall: false, active: true });
   }
 
-  // Contract 5 Orbiter-X Hovering Alien Energy Pylon (Thunder Chain Arc jumps across these!)
-  addEnergyPylon([cx, cz]) {
+  addSchoolDesk(cx, cz) {
+    this.assertPropAllowed('schoolDesk');
     const g = new THREE.Group();
     g.position.set(cx, 0, cz);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.55, 0.22, 6), metalMaterial(0x1b1433));
-    base.position.y = 0.11;
-    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), glowingMaterial(0x4dff88, 0.90));
-    crystal.position.y = 1.35;
-    const halo = makeEmissiveHaloSprite(0x4dff88, 2.2, 0.52);
-    halo.position.y = 1.35;
-    g.add(base, crystal, halo);
+    const top = new THREE.Mesh(makeBeveledBoxGeo(1.38, 0.09, 0.86, 0.025), woodMaterial(1, 1));
+    top.position.y = 0.78;
+    const base = new THREE.Mesh(makeBeveledBoxGeo(1.22, 0.74, 0.72, 0.03), metalMaterial(0x334155, 0.45, 0.65));
+    base.position.y = 0.37;
+    const book = new THREE.Mesh(makeBeveledBoxGeo(0.32, 0.05, 0.24, 0.01), clayMaterial(0x2563eb, 0.7));
+    book.position.set(-0.28, 0.85, 0);
+    g.add(top, base, book, makeContactShadow(0.76, 0.52, 0.38));
     this.root.add(g);
-    this.walls.push({ minX: cx - 0.52, maxX: cx + 0.52, minZ: cz - 0.52, maxZ: cz + 0.52, blocksVision: false, isGlass: false, active: true });
-    this.energyPylons.push({ x: cx, z: cz, crystal, halo, cooldown: 0 });
+    this.walls.push({ minX: cx - 0.72, maxX: cx + 0.72, minZ: cz - 0.46, maxZ: cz + 0.46, blocksVision: false, isSolidWall: false, active: true });
   }
 
-  // Contract 5 Sweep-Beam Tractor Grid (pulls player toward center!)
-  addTractorGrid([cx, cz], radius = 2.6) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(radius - 0.10, radius, 28), glowingMaterial(0xc04dff, 0.78));
-    ring.rotation.x = -Math.PI / 2; ring.position.set(cx, 0.05, cz);
-    const core = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.45, 20), glowingMaterial(0xc04dff, 0.22));
-    core.rotation.x = -Math.PI / 2; core.position.set(cx, 0.04, cz);
-    this.root.add(ring, core);
-    this.tractorGrids.push({ x: cx, z: cz, radius, ring, core });
+  addLabBench(cx, cz) {
+    this.assertPropAllowed('labBench');
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    const table = new THREE.Mesh(makeBeveledBoxGeo(2.35, 0.92, 1.02, 0.04), clayMaterial(0x1f2937, 0.45, 0.3));
+    table.position.y = 0.46; table.castShadow = true;
+    const slate = new THREE.Mesh(makeBeveledBoxGeo(2.42, 0.09, 1.08, 0.025), metalMaterial(0x111827, 0.25, 0.5));
+    slate.position.y = 0.95;
+    g.add(table, slate, makeContactShadow(1.25, 0.62, 0.44));
+    for (let i = 0; i < 3; i++) {
+      const flask = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.11, 0.28, 10), glowingMaterial(i === 0 ? 0x38e8ff : i === 1 ? 0x4cf5a6 : 0xc084fc, 0.88));
+      flask.position.set(-0.65 + i * 0.65, 1.14, 0);
+      g.add(flask);
+    }
+    this.root.add(g);
+    this.walls.push({ minX: cx - 1.22, maxX: cx + 1.22, minZ: cz - 0.55, maxZ: cz + 0.55, blocksVision: true, isSolidWall: false, active: true });
   }
 
-  // Contract 5 Low-Gravity Zone (silent floating steps + longer dash carry!)
-  addLowGravZone([cx, cz], w, d) {
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(w, d), glowingMaterial(0x38f2ff, 0.14));
-    plate.rotation.x = -Math.PI / 2; plate.position.set(cx, 0.032, cz);
-    const lbl = makeFloatingLabel('🌌 LOW-G ZONE', 'rgba(12,18,38,0.85)', '#7df3ff', '#38f2ff');
-    lbl.scale.set(1.45, 0.38, 1); lbl.position.set(cx, 0.7, cz);
-    this.root.add(plate, lbl);
+  // Contract 4 Industrial Refinery Props (Furnaces, Copper Steam Pipes, Conveyors, Crates)
+  addFurnace(cx, cz) {
+    this.assertPropAllowed('furnace');
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    const body = new THREE.Mesh(makeBeveledBoxGeo(1.85, 2.20, 1.45, 0.08), metalMaterial(0x4a3529, 0.42, 0.72));
+    body.position.y = 1.10; body.castShadow = true;
+    const mouth = new THREE.Mesh(makeBeveledBoxGeo(1.05, 0.76, 0.14, 0.03), glowingMaterial(0xff6b26, 0.95));
+    mouth.position.set(0, 0.72, 0.70);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.20, 1.2, 12), metalMaterial(0xb45309, 0.30, 0.85));
+    pipe.position.set(0.45, 2.6, 0);
+    const halo = makeEmissiveHaloSprite(0xff6b26, 2.4, 0.48);
+    halo.position.set(0, 0.78, 0.88);
+    g.add(body, mouth, pipe, halo, makeContactShadow(1.02, 0.82, 0.50));
+    this.root.add(g);
+    this.walls.push({ minX: cx - 0.95, maxX: cx + 0.95, minZ: cz - 0.75, maxZ: cz + 0.75, blocksVision: true, isSolidWall: true, active: true });
+  }
+
+  addCargoCrate(cx, cz) {
+    this.assertPropAllowed('cargoCrate');
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    const crate = new THREE.Mesh(makeBeveledBoxGeo(1.28, 1.24, 1.28, 0.06), clayMaterial(0x6b4f35, 0.76, 0.14));
+    crate.position.y = 0.62; crate.castShadow = true;
+    const strap = new THREE.Mesh(makeBeveledBoxGeo(1.32, 0.14, 1.32, 0.02), metalMaterial(0x27272a, 0.35, 0.8));
+    strap.position.y = 0.62;
+    g.add(crate, strap, makeContactShadow(0.72, 0.72, 0.45));
+    this.root.add(g);
+    this.walls.push({ minX: cx - 0.66, maxX: cx + 0.66, minZ: cz - 0.66, maxZ: cz + 0.66, blocksVision: true, isSolidWall: false, active: true });
+  }
+
+  addConveyor(cx, cz, w, d, dirX, dirZ) {
+    this.assertPropAllowed('conveyor');
+    const mat = metalGrateMaterial(Math.max(1, Math.round(w / 1.5)), Math.max(1, Math.round(d / 1.5)), 'industrial');
+    const belt = new THREE.Mesh(makeBeveledBoxGeo(w, 0.10, d, 0.02), mat);
+    belt.position.set(cx, 0.05, cz);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, 0.03, 0.12), glowingMaterial(0xffb703, 0.82));
+    stripe.position.set(cx, 0.11, cz);
+    this.root.add(belt, stripe);
+    this.conveyors.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, dirX, dirZ, speed: 2.3 });
+  }
+
+  // Contract 5 Alien UFO Mothership Props (Cryo-Pods, Energy Pylons, Warp Rings, Tractor Grids, Low-G)
+  addCryoPod(cx, cz) {
+    this.assertPropAllowed('cryoPod');
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.76, 0.34, 16), metalMaterial(0x1e1638, 0.25, 0.82));
+    base.position.y = 0.17;
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 1.88, 16), iceCrystalMaterial(0x38f2ff));
+    tube.position.y = 1.25;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.62, 0.28, 16), metalMaterial(0x1e1638, 0.25, 0.82));
+    cap.position.y = 2.26;
+    const halo = makeEmissiveHaloSprite(0x38f2ff, 2.0, 0.45);
+    halo.position.y = 1.25;
+    g.add(base, tube, cap, halo, makeContactShadow(0.75, 0.75, 0.45));
+    this.root.add(g);
+    this.walls.push({ minX: cx - 0.72, maxX: cx + 0.72, minZ: cz - 0.72, maxZ: cz + 0.72, blocksVision: true, isSolidWall: true, active: true });
+  }
+
+  addAlienEnergyPylon(cx, cz) {
+    this.assertPropAllowed('alienPylon');
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.62, 0.32, 8), metalMaterial(0x1a1333, 0.28, 0.84));
+    ped.position.y = 0.16;
+    const crystal = new THREE.Mesh(makeCrystalShardGeo(0.28, 1.45), glowingMaterial(0x4dff88, 0.92));
+    crystal.position.y = 0.45;
+    const halo = makeEmissiveHaloSprite(0x4dff88, 2.4, 0.58);
+    halo.position.y = 1.15;
+    g.add(ped, crystal, halo, makeContactShadow(0.62, 0.62, 0.45));
+    this.root.add(g);
+    this.walls.push({ minX: cx - 0.52, maxX: cx + 0.52, minZ: cz - 0.52, maxZ: cz + 0.52, blocksVision: true, isSolidWall: true, active: true });
+    this.energyPylons.push({ x: cx, z: cz, crystal, halo });
+  }
+
+  addTractorGrid(cx, cz, r = 2.4) {
+    this.assertPropAllowed('tractorGrid');
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(r, 24),
+      new THREE.MeshBasicMaterial({ color: 0xc04dff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
+    );
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(cx, 0.03, cz);
+    this.root.add(disc);
+    this.tractorGrids.push({ x: cx, z: cz, r, mesh: disc });
+  }
+
+  addLowGravZone(cx, cz, w, d) {
+    this.assertPropAllowed('lowGravZone');
+    const pad = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, d),
+      new THREE.MeshBasicMaterial({ color: 0x38f2ff, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false })
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(cx, 0.028, cz);
+    this.root.add(pad);
     this.lowGravZones.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 });
   }
 
-  // Contract 5 Bio-Motion Spores (pulse alien alert if player runs fast through them!)
-  addBioSpore([cx, cz]) {
+  addBioSpore(cx, cz) {
+    this.assertPropAllowed('bioSpore');
+    const pod = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 1), glowingMaterial(0x4dff88, 0.85));
+    pod.position.set(cx, 0.34, cz);
+    this.root.add(pod);
+    this.bioSpores.push({ x: cx, z: cz, mesh: pod, cooldown: 0 });
+  }
+
+  addSteamVent(cx, cz) {
+    this.assertPropAllowed('steamVent');
     const g = new THREE.Group();
     g.position.set(cx, 0, cz);
-    const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.32, 1), glowingMaterial(0x4dff88, 0.78));
-    orb.position.y = 0.78;
-    const halo = makeEmissiveHaloSprite(0x4dff88, 1.5, 0.45);
-    halo.position.y = 0.78;
-    g.add(orb, halo);
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 0.24, 12), metalMaterial(0x3f3f46, 0.35, 0.8));
+    nozzle.position.y = 0.12;
+    const steamCloud = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.32, 1.85, 10), glowingMaterial(this.biome === 'alien' ? 0x38f2ff : 0xe2e8f0, 0.28));
+    steamCloud.position.y = 1.05;
+    const iceBlock = new THREE.Mesh(makeBeveledBoxGeo(1.15, 1.85, 1.15, 0.12), iceCrystalMaterial(0x7dd3fc));
+    iceBlock.position.y = 0.92;
+    iceBlock.visible = false;
+    g.add(nozzle, steamCloud, iceBlock);
     this.root.add(g);
-    this.bioSpores.push({ x: cx, z: cz, orb, cooldown: 0 });
+    const wallCol = { minX: cx - 0.60, maxX: cx + 0.60, minZ: cz - 0.60, maxZ: cz + 0.60, blocksVision: true, isSolidWall: false, active: false };
+    this.walls.push(wallCol);
+    this.steamVents.push({ x: cx, z: cz, steamCloud, iceBlock, wallCol, active: true, frozenRem: 0, phase: Math.random() * 6 });
   }
 
-  // Contract 2 Spiked Trap Vine
-  addTrapVine([cx, cz]) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.92, 16), glowingMaterial(0xff5252, 0.72));
-    ring.rotation.x = -Math.PI / 2; ring.position.set(cx, 0.04, cz);
-    const spikes = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.55, 6), clayMaterial(0x4d7c42, 0.7));
-    spikes.position.set(cx, 0.27, cz);
-    this.root.add(ring, spikes);
-    this.trapVines.push({ x: cx, z: cz, radius: 0.95, cooldown: 0 });
+  addTrapVine(cx, cz) {
+    this.assertPropAllowed('trapVine');
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 6, 16), clayMaterial(0x4d7c0f, 0.82, 0.05));
+    mesh.rotation.x = Math.PI / 2;
+    mesh.position.set(cx, 0.06, cz);
+    this.root.add(mesh);
+    this.trapVines.push({ x: cx, z: cz, r: 0.95, mesh });
   }
 
-  addCoinLine(coords, value = 35) {
-    const mat = metalMaterial(0xffd43b, 0.20, 0.90);
-    for (const [x, z] of coords) {
-      const g = new THREE.Group();
-      g.position.set(x, 0.45, z);
-      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.07, 16), mat);
-      coin.rotation.x = Math.PI / 2;
-      const halo = makeEmissiveHaloSprite(0xffd43b, 0.95, 0.36);
-      g.add(coin, halo);
-      this.root.add(g);
-      this.coins.push({ x, z, value, mesh: g, collected: false });
-    }
-  }
-
-  addFuseBox([x, z], canRecharge = false) {
+  addHideLocker(cx, cz, facingYaw = 0) {
+    this.assertPropAllowed('locker');
     const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const box = new THREE.Mesh(makeBeveledBoxGeo(0.86, 1.32, 0.54, 0.06), metalMaterial(0x283242, 0.35, 0.75));
-    box.position.y = 0.66; box.castShadow = true;
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), fuseWarningSignMaterial(false));
-    sign.position.set(0, 0.80, 0.28);
-    const signB = sign.clone(); signB.position.z = -0.28; signB.rotation.y = Math.PI;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.18, 0.045, 8, 24), glowingMaterial(0xffd647, 0.82));
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.04;
-    const halo = makeEmissiveHaloSprite(0xffd647, 1.4, 0.42);
-    halo.position.y = 1.1;
-    const label = makeFloatingLabel('⚡ FUSE BOX', 'rgba(38,26,8,0.92)', '#ffe066', '#f59e0b');
-    label.position.set(0, 2.35, 0);
-    g.add(box, sign, signB, ring, halo, label);
+    g.position.set(cx, 0, cz);
+    g.rotation.y = facingYaw;
+    const col = this.biome === 'academy' ? 0x3b5998 : (this.biome === 'industrial' ? 0x574c44 : 0x263547);
+    const body = new THREE.Mesh(makeBeveledBoxGeo(1.18, 2.08, 0.86, 0.05), metalMaterial(col, 0.36, 0.72));
+    body.position.y = 1.04; body.castShadow = true;
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(-0.56, 1.04, 0.44);
+    const door = new THREE.Mesh(makeBeveledBoxGeo(1.12, 1.98, 0.07, 0.02), metalMaterial(col + 0x101010, 0.32, 0.78));
+    door.position.x = 0.56;
+    doorPivot.add(door);
+    const lbl = makeFloatingLabel('LOCKER', 'rgba(10,18,30,0.84)', '#4cf5a6', '#4cf5a6');
+    lbl.scale.set(1.25, 0.32, 1);
+    lbl.position.set(0, 2.42, 0);
+    g.add(body, doorPivot, lbl, makeContactShadow(0.65, 0.52, 0.46));
     this.root.add(g);
-    this.walls.push({ minX: x - 0.50, maxX: x + 0.50, minZ: z - 0.34, maxZ: z + 0.34, blocksVision: true, isGlass: false, active: true });
-    this.fuseBoxes.push({ x, z, signs: [sign, signB], ring, label, triggered: false, canRecharge, rechargeTimer: 0 });
+    this.walls.push({ minX: cx - 0.60, maxX: cx + 0.60, minZ: cz - 0.46, maxZ: cz + 0.46, blocksVision: true, isSolidWall: true, active: true });
+    this.hideSpots.push({ x: cx, z: cz, doorPivot, exitX: cx + Math.sin(facingYaw) * 1.15, exitZ: cz + Math.cos(facingYaw) * 1.15 });
   }
 
-  addAirVentPair([ax, az], [bx, bz], idA, idB) {
-    const isWarp = this.biome === 'alien';
-    const col = isWarp ? 0xc04dff : 0x38e8ff;
-    const makeOne = (x, z, id, linkedId) => {
-      const g = new THREE.Group();
-      g.position.set(x, 0, z);
-      const frame = new THREE.Mesh(makeBeveledBoxGeo(1.28, 0.10, 1.28, 0.04), metalMaterial(isWarp ? 0x261847 : 0x2d3a4b));
-      frame.position.y = 0.05;
-      const glow = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.042, 8, 24), glowingMaterial(col, 0.88));
-      glow.rotation.x = Math.PI / 2; glow.position.y = 0.10;
-      const halo = makeEmissiveHaloSprite(col, 1.6, 0.38);
-      halo.position.y = 0.25;
-      const lbl = makeFloatingLabel(isWarp ? '🌀 WARP PAD' : '💨 AIR VENT', 'rgba(10,18,34,0.90)', isWarp ? '#e879f9' : '#7df3ff', isWarp ? '#c04dff' : '#38e8ff');
-      lbl.scale.set(1.5, 0.40, 1); lbl.position.set(0, 1.15, 0);
-      g.add(frame, glow, halo, lbl);
-      this.root.add(g);
-      this.airVents.push({ id, linkedId, x, z, glow, isWarp });
-    };
-    makeOne(ax, az, idA, idB);
-    makeOne(bx, bz, idB, idA);
+  addSurface(cx, cz, w, d, type) {
+    const propName = type === 'grate' ? (this.biome === 'alien' ? 'alloyGrate' : 'metalGrate')
+      : type === 'leaves' ? 'leafPatch'
+      : type === 'gel' ? 'gelFloor'
+      : 'carpet';
+    this.assertPropAllowed(propName);
+    let mat;
+    if (type === 'grate') mat = metalGrateMaterial(Math.max(1, Math.round(w / 1.5)), Math.max(1, Math.round(d / 1.5)), this.biome);
+    else if (type === 'leaves') mat = clayMaterial(0x2d5a3c, 0.92, 0.02);
+    else if (type === 'gel') mat = new THREE.MeshStandardMaterial({ color: 0x16384c, emissive: 0x0e445e, emissiveIntensity: 0.35, roughness: 0.25 });
+    else mat = carpetMaterial(Math.max(1, Math.round(w / 1.8)), Math.max(1, Math.round(d / 1.8)));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(cx, 0.022, cz);
+    mesh.receiveShadow = true;
+    this.root.add(mesh);
+    this.surfaces.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, type });
   }
 
-  addTerminal([x, z], opts = {}) {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const body = new THREE.Mesh(makeBeveledBoxGeo(1.16, 1.08, 0.84, 0.08), metalMaterial(this.biome === 'alien' ? 0x1e153d : 0x253042, 0.32, 0.72));
-    body.position.y = 0.54; body.castShadow = true;
-    const hood = new THREE.Mesh(makeBeveledBoxGeo(1.08, 0.78, 0.52, 0.07), metalMaterial(0x161c28));
-    hood.position.set(0, 1.46, -0.04);
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.90, 0.58), computerScreenMaterial(false));
-    scr.position.set(0, 1.46, 0.24);
-    const scrB = scr.clone(); scrB.position.z = -0.32; scrB.rotation.y = Math.PI;
-    const ringCol = opts.isDisruptor ? 0xc04dff : (opts.miniGame ? 0xff9f43 : 0x38e8ff);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.052, 8, 30), glowingMaterial(ringCol, 0.86));
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.05;
-    const halo = makeEmissiveHaloSprite(ringCol, 1.8, 0.42);
-    halo.position.y = 1.46;
-    const label = makeFloatingLabel(opts.label || '💻 HACK', opts.labelBg || 'rgba(8,22,38,0.94)', opts.labelColor || '#63f0ff', opts.labelBorder || '#38e8ff');
-    label.position.set(0, 2.55, 0);
-    g.add(body, hood, scr, scrB, ring, halo, label);
-    this.root.add(g);
-    this.walls.push({ minX: x - 0.62, maxX: x + 0.62, minZ: z - 0.48, maxZ: z + 0.52, blocksVision: true, isGlass: false, active: true });
-    this.terminals.push({
-      x, z,
-      screens: [scr, scrB],
-      ring, label,
-      progress: 0,
-      hacked: false,
-      isDisruptor: Boolean(opts.isDisruptor),
-      miniGame: opts.miniGame || null, // 'wire' | 'keypad' | 'conduit' | null
-      passcode: opts.passcode || null,
-      rechargeTimer: 0
-    });
-  }
-
-  // Environmental Password Hunt: Glowing in-world whiteboard/desk note displaying the 4-digit PIN!
-  addPasscodeNote([x, z], code4) {
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const stand = new THREE.Mesh(makeBeveledBoxGeo(1.18, 1.38, 0.16, 0.04), metalMaterial(0x283242));
-    stand.position.y = 0.95;
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.54), makePasscodeNoteMaterial(code4));
-    board.position.set(0, 1.24, 0.10);
-    const boardB = board.clone(); boardB.position.z = -0.10; boardB.rotation.y = Math.PI;
-    const halo = makeEmissiveHaloSprite(0xffd647, 1.7, 0.44);
-    halo.position.y = 1.25;
-    const lbl = makeFloatingLabel(`🔑 PIN: ${code4}`, 'rgba(38,28,6,0.95)', '#ffe066', '#ffd647');
-    lbl.scale.set(1.65, 0.44, 1); lbl.position.set(0, 2.20, 0);
-    g.add(stand, board, boardB, halo, lbl);
-    this.root.add(g);
-    this.passcodeNotes.push({ x, z, code4, discovered: false, label: lbl });
-  }
-
-  // Ghost Heist / Speed Extraction Target Artifact (or Star Core in Contract 5!)
-  addArtifact([x, z], title = 'KEYCARD ARTIFACT') {
-    const isStarCore = this.biome === 'alien';
-    const col = isStarCore ? 0x4dff88 : 0xffd647;
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    const ped = new THREE.Mesh(makeBeveledBoxGeo(1.10, 0.96, 1.10, 0.08), metalMaterial(0x1b2333, 0.28, 0.78));
-    ped.position.y = 0.48;
-    const caseGlass = new THREE.Mesh(makeBeveledBoxGeo(0.92, 0.92, 0.92, 0.05), glassPartitionMaterial(col));
-    caseGlass.position.y = 1.42;
-    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), glowingMaterial(col));
-    gem.position.y = 1.42;
-    const halo = makeEmissiveHaloSprite(col, 2.3, 0.65);
-    halo.position.y = 1.42;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.052, 8, 28), glowingMaterial(col, 0.88));
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.05;
-    const label = makeFloatingLabel(isStarCore ? '⭐ STAR CORE' : `💎 ${title}`, 'rgba(34,24,6,0.95)', isStarCore ? '#4dff88' : '#ffe066', isStarCore ? '#4dff88' : '#ffd647');
-    label.position.set(0, 2.55, 0);
-    g.add(ped, caseGlass, gem, halo, ring, label);
-    this.root.add(g);
-    this.walls.push({ minX: x - 0.56, maxX: x + 0.56, minZ: z - 0.56, maxZ: z + 0.56, blocksVision: false, isGlass: true, active: true });
-    this.artifacts.push({ x, z, gem, caseGlass, ring, label, halo, stolen: false });
-  }
-
-  // Hostage / Abducted Crew for Live Escort Chain!
-  addHostage([x, z], facingYaw = 0) {
-    const rig = makeHostageRig(this.biome);
-    rig.root.position.set(x, 0, z);
-    rig.root.rotation.y = facingYaw;
-    const isAlien = this.biome === 'alien';
-    const label = makeFloatingLabel(isAlien ? '🛸 FREE CREW' : '🆘 RESCUE', 'rgba(8,34,24,0.95)', '#4cf5a6', '#38f59e');
-    label.position.set(0, 2.10, 0);
-    rig.root.add(label);
-    this.root.add(rig.root);
-    this.hostages.push({
-      x, z, yaw: facingYaw, walkPhase: 0,
-      rig, label, ring: rig.ring,
-      state: 'captive', // 'captive' | 'following' | 'extracted'
-      progress: 0
-    });
-  }
-
-  addLaserGrid([ax, az], [bx, bz], cycle, phase) {
-    const postMat = metalMaterial(0x283242);
-    const emitterMat = glowingMaterial(0xff2e44);
+  addLaserGate(ax, az, bx, bz, period = 3.8, offset = 0) {
+    this.assertPropAllowed('laserGate');
+    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+    const beamMat = glowingMaterial(0xff2644, 0.92);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, len, 8), beamMat);
+    beam.position.set((ax + bx) / 2, 0.95, (az + bz) / 2);
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, 0, dz).normalize());
+    this.root.add(beam);
     for (const [px, pz] of [[ax, az], [bx, bz]]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 1.55, 10), postMat);
-      post.position.set(px, 0.77, pz);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 1.45, 8), metalMaterial(0x1f2937, 0.3, 0.8));
+      post.position.set(px, 0.72, pz);
       this.root.add(post);
-      const halo = makeEmissiveHaloSprite(0xff2e44, 0.9, 0.45);
-      halo.position.set(px, 0.9, pz);
-      this.root.add(halo);
-      this.walls.push({ minX: px - 0.22, maxX: px + 0.22, minZ: pz - 0.22, maxZ: pz + 0.22, blocksVision: false, isGlass: false, active: true });
     }
-    const dx = bx - ax, dz = bz - az;
-    const length = Math.hypot(dx, dz);
-    const beamGroup = new THREE.Group();
-    beamGroup.position.set((ax + bx) / 2, 0, (az + bz) / 2);
-    beamGroup.rotation.y = Math.atan2(dx, dz);
-    const laserMat = glowingMaterial(0xff2938, 0.94);
-    for (const h of [0.42, 0.84, 1.24]) {
-      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, length, 8), laserMat);
-      b.position.y = h; b.rotation.x = Math.PI / 2;
-      beamGroup.add(b);
-    }
-    this.root.add(beamGroup);
-    this.laserGrids.push({ ax, az, bx, bz, beamGroup, cycle, activeFraction: 0.65, phase, active: true });
+    this.lasers.push({ ax, az, bx, bz, beam, period, offset, active: true });
   }
 
-  addEnemy(archetype, waypoints, speed, visionRange, halfAngle, opts = {}) {
-    const [sx, sz] = waypoints[0];
-    let yaw = opts.initialYaw;
-    if (yaw === undefined) {
-      yaw = waypoints.length > 1 ? Math.atan2(-(waypoints[1][0] - sx), -(waypoints[1][1] - sz)) : Math.PI;
-    }
+  // =========================================================================
+  // SINGLE SOURCE-OF-TRUTH WALKABLE GRID FINALIZATION!
+  // Called strictly BEFORE spawning guards, hostages, vents, terminals, notes, artifacts!
+  // =========================================================================
+  finalizeWalkableGrid() {
+    this.walkableGrid = new WalkableGrid(this.width, this.depth, 0.75);
+    this.walkableGrid.rebuildFromWalls(this.walls, 0.48);
+    this.spawn = this.walkableGrid.nearestWalkable(this.spawn.x, this.spawn.z, 0.52);
+  }
+
+  addFuseBox(rx, rz) {
+    this.assertPropAllowed('fuseBox');
+    const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.62);
+    const g = new THREE.Group();
+    g.position.set(pt.x, 0, pt.z);
+    const box = new THREE.Mesh(makeBeveledBoxGeo(0.76, 1.15, 0.42, 0.04), metalMaterial(0x273142, 0.34, 0.78));
+    box.position.y = 0.78;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), fuseWarningSignMaterial());
+    sign.position.set(0, 0.82, 0.22);
+    const lbl = makeFloatingLabel('⚡ FUSE BOX', 'rgba(32,26,8,0.88)', '#ffe033', '#ffe033');
+    lbl.scale.set(1.38, 0.34, 1); lbl.position.set(0, 1.75, 0);
+    g.add(box, sign, lbl);
+    this.root.add(g);
+    this.fuseBoxes.push({ x: pt.x, z: pt.z, mesh: g, used: false, cooldown: 0 });
+  }
+
+  addVentPair(ax, az, bx, bz) {
+    const isWarp = this.biome === 'alien';
+    this.assertPropAllowed(isWarp ? 'warpRing' : 'vent');
+    const pA = this.walkableGrid.nearestWalkable(ax, az, 0.65);
+    const pB = this.walkableGrid.nearestWalkable(bx, bz, 0.65, [pA], 3.5);
+    const makeNode = (pt, id, partnerId) => {
+      const g = new THREE.Group();
+      g.position.set(pt.x, 0, pt.z);
+      if (isWarp) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.075, 10, 24), glowingMaterial(0xc04dff, 0.94));
+        ring.position.y = 0.95;
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.70, 0.78, 0.12, 18), metalMaterial(0x1e1638, 0.25, 0.82));
+        pad.position.y = 0.06;
+        g.add(ring, pad);
+      } else {
+        const frame = new THREE.Mesh(makeBeveledBoxGeo(1.18, 0.10, 1.18, 0.03), metalGrateMaterial(1, 1, this.biome));
+        frame.position.y = 0.05;
+        g.add(frame);
+      }
+      const lbl = makeFloatingLabel(isWarp ? '🌀 WARP' : '💨 VENT', 'rgba(12,20,34,0.86)', '#38e8ff', '#38e8ff');
+      lbl.scale.set(1.18, 0.30, 1); lbl.position.set(0, 1.65, 0);
+      g.add(lbl);
+      this.root.add(g);
+      return { id, partnerId, x: pt.x, z: pt.z, mesh: g, isWarp };
+    };
+    const idA = `vent_${this.vents.length}_a`, idB = `vent_${this.vents.length}_b`;
+    this.vents.push(makeNode(pA, idA, idB), makeNode(pB, idB, idA));
+  }
+
+  addSabotageTerminal(rx, rz, miniGameType = 'wire', passcode = '4829', isRelay = false) {
+    this.assertPropAllowed('terminal');
+    const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.70, [this.spawn], 3.5);
+    const g = new THREE.Group();
+    g.position.set(pt.x, 0, pt.z);
+    const base = new THREE.Mesh(makeBeveledBoxGeo(1.05, 1.05, 0.72, 0.05), metalMaterial(this.biome === 'alien' ? 0x1e1538 : 0x1e293b, 0.30, 0.80));
+    base.position.y = 0.52; base.castShadow = true;
+    const scrMat = computerScreenMaterial(false);
+    const screen = new THREE.Mesh(makeBeveledBoxGeo(0.84, 0.52, 0.08, 0.02), scrMat);
+    screen.position.set(0, 1.25, -0.06);
+    screen.rotation.x = -0.18;
+    const halo = makeEmissiveHaloSprite(isRelay ? 0xc04dff : 0x38e8ff, 1.85, 0.48);
+    halo.position.set(0, 1.22, 0);
+    const tag = isRelay ? '⚡ POWER RELAY' : (miniGameType === 'keypad' ? '🔐 KEYPAD' : (miniGameType === 'conduit' ? '🛸 CONDUIT' : '⚡ JUNCTION'));
+    const lbl = makeFloatingLabel(tag, 'rgba(8,22,36,0.90)', '#38e8ff', '#38e8ff');
+    lbl.position.set(0, 2.08, 0);
+    g.add(base, screen, halo, lbl, makeContactShadow(0.62, 0.48, 0.45));
+    this.root.add(g);
+    this.terminals.push({
+      x: pt.x, z: pt.z, hacked: false, progress: 0,
+      miniGame: miniGameType, passcode, isRelay,
+      screens: [screen], halo, label: lbl, ring: null
+    });
+  }
+
+  addPasscodeNote(rx, rz, code4) {
+    this.assertPropAllowed('passcodeNote');
+    const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.60, [this.spawn], 3.0);
+    const g = new THREE.Group();
+    g.position.set(pt.x, 0, pt.z);
+    const stand = new THREE.Mesh(makeBeveledBoxGeo(0.62, 0.88, 0.46, 0.04), metalMaterial(0x1f2937, 0.35, 0.72));
+    stand.position.y = 0.44;
+    const note = new THREE.Mesh(new THREE.PlaneGeometry(0.50, 0.38), makePasscodeNoteMaterial(code4));
+    note.rotation.x = -Math.PI / 3;
+    note.position.set(0, 0.96, 0.04);
+    const lbl = makeFloatingLabel(`🔑 PIN NOTE`, 'rgba(32,26,8,0.90)', '#ffd647', '#ffd647');
+    lbl.position.set(0, 1.95, 0);
+    g.add(stand, note, lbl);
+    this.root.add(g);
+    this.passcodeNotes.push({ x: pt.x, z: pt.z, code4, discovered: false, label: lbl });
+  }
+
+  addArtifact(rx, rz) {
+    this.assertPropAllowed('displayCase');
+    const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.75, [this.spawn], 4.5);
+    const g = new THREE.Group();
+    g.position.set(pt.x, 0, pt.z);
+    const ped = new THREE.Mesh(makeBeveledBoxGeo(1.02, 0.92, 1.02, 0.05), metalMaterial(0x141b2b, 0.28, 0.8));
+    ped.position.y = 0.46;
+    const caseGlass = new THREE.Mesh(makeBeveledBoxGeo(0.88, 1.05, 0.88, 0.04), this.glassMat);
+    caseGlass.position.y = 1.44;
+    const gemColor = this.biome === 'alien' ? 0x4dff88 : 0xffd647;
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), glowingMaterial(gemColor, 0.98));
+    gem.position.y = 1.42;
+    const halo = makeEmissiveHaloSprite(gemColor, 2.2, 0.65);
+    halo.position.y = 1.42;
+    const lbl = makeFloatingLabel(this.biome === 'alien' ? '⭐ STAR CORE' : '💎 ARTIFACT', 'rgba(30,22,8,0.92)', '#ffd647', '#ffd647');
+    lbl.position.set(0, 2.55, 0);
+    g.add(ped, caseGlass, gem, halo, lbl, makeContactShadow(0.62, 0.62, 0.46));
+    this.root.add(g);
+    this.artifacts.push({ x: pt.x, z: pt.z, stolen: false, gem, caseGlass, halo, label: lbl, ring: null });
+  }
+
+  addHostage(rx, rz) {
+    const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.56, [this.spawn], 4.0);
+    const rig = makeHostageRig(this.biome);
+    rig.root.position.set(pt.x, 0, pt.z);
+    const lbl = makeFloatingLabel(this.biome === 'alien' ? '🛸 FREE CREW' : '🆘 RESCUE', 'rgba(8,36,24,0.90)', '#4cf5a6', '#38f59e');
+    lbl.position.set(0, 2.10, 0);
+    rig.root.add(lbl);
+    this.root.add(rig.root);
+    this.hostages.push({ x: pt.x, z: pt.z, yaw: 0, walkPhase: 0, state: 'captive', progress: 0, rig, ring: null, label: lbl });
+  }
+
+  addEnemy(archetype, rawWaypoints, opts = {}) {
+    this.assertEnemyAllowed(archetype);
+    const isBoss = archetype === 'bossWarden';
+    const radius = isBoss ? 0.64 : 0.48;
+    const waypoints = this.walkableGrid.validateWaypoints(rawWaypoints, radius);
+    const start = waypoints[0];
+
     const rig = makeEnemyRig(archetype, this.biome, this.contract.bossStyle);
-    rig.root.position.set(sx, 0, sz);
-    rig.root.rotation.y = yaw;
+    rig.root.position.set(start.x, 0, start.z);
     this.root.add(rig.root);
 
-    const effSpeed = speed * this.diff.patrolSpeedMul;
-    const effRange = visionRange * this.diff.visionRangeMul;
-    const coneColor = this.biome === 'alien'
-      ? (archetype === 'bossWarden' ? 0xc04dff : 0x38f2ff)
-      : (archetype === 'bossWarden' ? 0xff4d5e : 0xffe566);
+    const isDrone = archetype === 'detectorDrone';
+    const isSniper = archetype === 'laserSniper';
+    const baseRange = (opts.visionRange || (isSniper ? 11.5 : (isDrone ? 4.4 : 6.4))) * this.diff.visionRangeMul;
+    const halfAngle = opts.halfAngle || (isSniper ? 0.14 : (isDrone ? Math.PI : 0.50));
+    const coneColor = this.biome === 'alien' ? 0x38f2ff : 0xffe566;
 
-    let visionCone = null, visionGeo = null, visionMat = null, laserBeam = null;
-    if (archetype === 'laserSniper') {
-      visionMat = glowingMaterial(this.biome === 'alien' ? 0xc04dff : 0xff2e3d, 0.94);
-      laserBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1, 8), visionMat);
+    let visionGeo = null, visionMat = null, visionMesh = null, laserBeam = null;
+    if (isSniper) {
+      laserBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 1, 8), glowingMaterial(0xff2e44, 0.88));
       laserBeam.rotation.x = Math.PI / 2;
-      laserBeam.position.set(0, 1.0, -effRange / 2);
-      laserBeam.scale.set(1, effRange, 1);
+      laserBeam.position.set(0, 1.0, -0.5);
       rig.root.add(laserBeam);
-    } else {
-      const cone = makeDynamicVisionCone(effRange, halfAngle, coneColor, 0.40);
-      visionCone = cone.mesh; visionGeo = cone.geo; visionMat = cone.mat;
-      rig.root.add(visionCone);
+    } else if (!isDrone) {
+      // Soft-edged custom shader sight cone!
+      visionGeo = new THREE.BufferGeometry();
+      const verts = new Float32Array((CONE_SEGMENTS + 2) * 3);
+      const indices = [];
+      for (let i = 1; i <= CONE_SEGMENTS; i++) indices.push(0, i, i + 1);
+      visionGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+      visionGeo.setIndex(indices);
+      visionMat = makeSoftSightConeMaterial(coneColor, baseRange, halfAngle, 0.34);
+      visionMesh = new THREE.Mesh(visionGeo, visionMat);
+      rig.root.add(visionMesh);
     }
 
-    const maxHp = archetype === 'bossWarden' ? 5 : 1;
-    this.enemies.push({
+    const hp = isBoss ? (4 + Math.min(2, Math.floor(this.contract.number / 2))) : (archetype === 'vipTarget' ? 2 : 1);
+    const enemy = {
       id: `enemy_${this.enemies.length}`,
       archetype,
-      biome: this.biome,
-      bossStyle: this.contract.bossStyle,
-      bossName: this.contract.bossName,
-      rig,
-      visionCone, visionGeo, visionMat, laserBeam,
-      waypoints, wpIndex: waypoints.length > 1 ? 1 : 0,
-      x: sx, y: 0, z: sz, yaw,
-      speed: effSpeed,
-      visionRange: effRange,
+      label: getBiomeEnemyLabel(archetype, this.biome),
+      x: start.x,
+      z: start.z,
+      y: 0,
+      radius,
+      yaw: opts.yaw || 0,
+      baseYaw: opts.yaw || 0,
+      waypoints,
+      wpIndex: waypoints.length > 1 ? 1 : 0,
+      patrolPath: [],
+      speed: (opts.speed || (archetype === 'eliteTracker' ? 3.5 : (isBoss ? 3.2 : 2.35))) * this.diff.patrolSpeedMul,
+      sweepSpeed: (opts.sweepSpeed || 1.15) * this.diff.sweepSpeedMul,
+      sweepArc: opts.sweepArc || 0.72,
+      visionRange: baseRange,
       halfAngle,
-      sweepBaseYaw: yaw,
-      sweepAngle: opts.sweepAngle ?? 0.65,
-      sweepSpeed: (opts.sweepSpeed ?? 0.85) * this.diff.sweepSpeedMul,
-      sweepPhase: 0,
-      sonarCooldown: archetype === 'bossWarden' ? 4.2 : 3.2,
-      health: maxHp,
-      maxHealth: maxHp,
+      hearingRange: archetype === 'soundSensorGuard' ? 7.2 : 4.2,
+      hasFrontShield: archetype === 'shieldGuard' || (isBoss && !rig.isArchonDome),
+      archonShieldActive: isBoss && rig.isArchonDome,
       alive: true,
+      health: hp,
+      maxHealth: hp,
       suspicion: 0,
       stunRemaining: 0,
-      frozenRemaining: 0,
-      frozenBlock: null,
-      lifted: false,
-      chillRemaining: 0,
-      burnRemaining: 0,
-      burnAccum: 0,
+      frozenRem: 0,
+      iceBlockMesh: null,
+      burnRem: 0,
+      burnTick: 0,
+      ashRem: 0,
       highAlertTimer: 0,
-      bossInvulnRem: 0,
-      bossSkillCD: 3.6,
-      searchQueue: [],
       investigateTarget: null,
-      investigateTimer: 0,
-      walkPhase: 0,
-      fireCD: 0.35
-    });
+      lifted: false,
+      liftDebris: null,
+      walkPhase: Math.random() * 6,
+      sonarTimer: Math.random() * 2.5,
+      shootCD: 0.4,
+      hitStaggerRem: 0,
+      // Guard wall-stuck detector fields!
+      stuckTimer: 0,
+      stuckCheckX: start.x,
+      stuckCheckZ: start.z,
+      rig,
+      visionGeo,
+      visionMat,
+      visionMesh,
+      laserBeam
+    };
+    this.enemies.push(enemy);
+    return enemy;
   }
 
-  buildExitLift(exitX, exitZ) {
-    const g = new THREE.Group();
-    g.position.set(exitX, 0, exitZ);
-    const steel = metalMaterial(this.biome === 'alien' ? 0x261a47 : 0x3b4859, 0.25, 0.85);
-    const darkSteel = metalMaterial(0x161d28, 0.40, 0.72);
-    const jambL = new THREE.Mesh(makeBeveledBoxGeo(0.36, 2.8, 0.48, 0.05), darkSteel); jambL.position.set(-1.62, 1.4, 0.42);
-    const jambR = new THREE.Mesh(makeBeveledBoxGeo(0.36, 2.8, 0.48, 0.05), darkSteel); jambR.position.set(1.62, 1.4, 0.42);
-    const lintel = new THREE.Mesh(makeBeveledBoxGeo(3.6, 0.52, 0.48, 0.05), darkSteel); lintel.position.set(0, 2.66, 0.42);
-    const leftDoor = new THREE.Mesh(makeBeveledBoxGeo(1.42, 2.38, 0.14, 0.03), steel); leftDoor.position.set(-0.72, 1.19, 0.38);
-    const rightDoor = new THREE.Mesh(makeBeveledBoxGeo(1.42, 2.38, 0.14, 0.03), steel); rightDoor.position.set(0.72, 1.19, 0.38);
-    const headerSign = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.46), liftHeaderMaterial(false));
-    headerSign.position.set(0, 2.68, 0.68);
-    const callLight = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), glowingMaterial(0xff4d5a));
-    callLight.position.set(1.62, 1.28, 0.70);
-    const floorMat = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.4), glowingMaterial(0xff525e, 0.35));
-    floorMat.rotation.x = -Math.PI / 2; floorMat.position.set(0, 0.03, 1.05);
-    const label = makeFloatingLabel('🔒 EXIT LOCKED', 'rgba(32,12,18,0.94)', '#ff858f', '#ff4d5a');
-    label.scale.set(2.3, 0.58, 1); label.position.set(0, 3.45, 0.65);
-
-    g.add(jambL, jambR, lintel, leftDoor, rightDoor, headerSign, callLight, floorMat, label);
-    this.root.add(g);
-
-    this.walls.push({ minX: exitX - 1.85, maxX: exitX - 1.40, minZ: exitZ - 1.75, maxZ: exitZ + 0.65, blocksVision: true, isGlass: false, active: true });
-    this.walls.push({ minX: exitX + 1.40, maxX: exitX + 1.85, minZ: exitZ - 1.75, maxZ: exitZ + 0.65, blocksVision: true, isGlass: false, active: true });
-    this.walls.push({ minX: exitX - 1.80, maxX: exitX + 1.80, minZ: exitZ - 1.80, maxZ: exitZ - 1.45, blocksVision: true, isGlass: false, active: true });
-    const doorCollider = { minX: exitX - 1.45, maxX: exitX + 1.45, minZ: exitZ + 0.15, maxZ: exitZ + 0.62, blocksVision: true, isGlass: false, active: true };
-    this.walls.push(doorCollider);
-    return { group: g, leftDoor, rightDoor, headerSign, callLight, floorMat, label, doorCollider, doorOpenProgress: 0 };
-  }
-
-  finish(spawn, exit) {
-    const lift = this.buildExitLift(exit[0], exit[1]);
+  build() {
     return {
       floorIndex: this.floorIndex,
+      width: this.width,
+      depth: this.depth,
       contract: this.contract,
       biome: this.biome,
-      diff: this.diff,
-      zone: this.zone,
+      zone: this.contract.zones[this.floorIndex] || { name: 'SECTOR', accent: this.contract.accentHex },
+      templateName: this.templateName,
       objective: this.objective,
+      shortObjective: this.shortObjective,
       missionBrief: this.missionBrief,
       checklist: this.checklist,
       root: this.root,
-      width: this.width,
-      depth: this.depth,
-      spawn: { x: spawn[0], z: spawn[1] },
-      exit: { x: exit[0], z: exit[1] + 0.25 },
-      lift,
       walls: this.walls,
-      metalGrates: this.metalGrates,
-      silentCarpets: this.silentCarpets,
-      hidingSpots: this.hidingSpots,
-      bushes: this.bushes,
-      coins: this.coins,
-      corpses: [],
-      ashAnims: [],
-      bossBombs: [],
-      gasClouds: [],
-      hazards: [],
+      walkableGrid: this.walkableGrid,
+      surfaces: this.surfaces,
       enemies: this.enemies,
-      fuseBoxes: this.fuseBoxes,
-      airVents: this.airVents,
       terminals: this.terminals,
-      hostages: this.hostages,
-      artifacts: this.artifacts,
       passcodeNotes: this.passcodeNotes,
-      laserGrids: this.laserGrids,
-      steamVents: this.steamVents,
+      artifacts: this.artifacts,
+      hostages: this.hostages,
+      fuseBoxes: this.fuseBoxes,
+      vents: this.vents,
+      lasers: this.lasers,
+      hideSpots: this.hideSpots,
+      bushes: this.bushes,
       conveyors: this.conveyors,
+      steamVents: this.steamVents,
+      energyPylons: this.energyPylons,
       tractorGrids: this.tractorGrids,
       lowGravZones: this.lowGravZones,
       bioSpores: this.bioSpores,
-      energyPylons: this.energyPylons,
-      trapVines: this.trapVines
+      trapVines: this.trapVines,
+      collectibles: this.collectibles,
+      pointLights: this.pointLights,
+      propTypes: Array.from(this.propTypes),
+      enemyArchetypes: Array.from(this.enemyArchetypes),
+      spawn: this.spawn,
+      exit: this.exit,
+      exitLift: this.exitLift
     };
   }
 }
 
-export function generateFloor(index, seed = 1, contract = CONTRACTS[0]) {
-  const c = contract || CONTRACTS[0];
-  const diff = getDifficultyParams(c.number, index);
-  const flip = (seed % 2 === 0) ? 1 : -1;
-  const missionType = c.missions[index] || 'sabotageWire';
+// =========================================================================
+// 5 DISTINCT ARCHITECTURAL ROOM TEMPLATES + BIOME PROP DECORATION
+// =========================================================================
 
-  // FLOOR 5: BIOME BOSS FLOOR (With Archon Commander Cryo-Pods + 2 Deck Power Relays in Contract 5!)
-  if (missionType === 'boss' || index === 5) {
-    const isArchon = c.biome === 'alien';
-    const b = new FloorBuilder(
-      5, 24, 28,
-      { type: 'boss', targetRelays: isArchon ? 2 : 0 },
-      isArchon
-        ? `ARCHON COMMAND BRIDGE: Disable both alien DECK POWER RELAYS to shatter The Archon Commander's rotating shield dome, dodge scanning orbs & cryo-pod teleports, and defeat the Archon (5 HP)!`
-        : `${c.bossName.toUpperCase()} ARENA: Hack the purple ⚡ SHIELD RELAYS to drop the Boss's shield, dodge arcing bombs & toxic/elemental trails, and eliminate ${c.bossName} (5 HP)!`,
-      isArchon
-        ? ['Disable 2 Deck Power Relays to drop Archon shield dome', 'Defeat The Archon Commander (5 HP)', 'Board the EXIT LIFT to finish Orbiter-X!']
-        : [`Defeat ${c.bossName} (5 HP)`, 'Hack ⚡ SHIELD RELAYS to stun the Boss', 'Board the EXIT LIFT to unlock next Contract!'],
-      c, diff
-    );
-    b.addPerimeterWalls();
-    b.addBiomeCover([-5.8, 4.6], [2.2, 2.2, 2.2], 0);
-    b.addBiomeCover([5.8, 4.6], [2.2, 2.2, 2.2], 1);
-    b.addBiomeCover([-5.8, -4.6], [2.2, 2.2, 2.2], 1);
-    b.addBiomeCover([5.8, -4.6], [2.2, 2.2, 2.2], 0);
-    b.addGlassPartition([-9.8, 0], [0.24, 2.2, 8.6]);
-    b.addGlassPartition([9.8, 0], [0.24, 2.2, 8.6]);
-    b.addLaserGrid([-4.4, 4.6], [4.4, 4.6], 5.0, 0.4);
-    b.addLaserGrid([-4.4, -4.6], [4.4, -4.6], 5.0, 2.8);
+function buildRoomTemplate(b, templateName) {
+  const hw = b.width * 0.5, hd = b.depth * 0.5;
+  const biome = b.biome;
 
-    // 2 Deck Power Relays / Boss Shield Disruptors
-    b.addTerminal([-8.2, 0], { isDisruptor: true, label: isArchon ? '⚡ DECK RELAY A' : '⚡ DISRUPT BOSS', labelBg: 'rgba(34,12,52,0.95)', labelColor: '#f0abfc', labelBorder: '#c04dff' });
-    b.addTerminal([8.2, 0], { isDisruptor: true, label: isArchon ? '⚡ DECK RELAY B' : '⚡ DISRUPT BOSS', labelBg: 'rgba(34,12,52,0.95)', labelColor: '#f0abfc', labelBorder: '#c04dff' });
-
-    b.addHideLocker([-10.95, 10.0], 'east');
-    b.addHideLocker([10.95, 10.0], 'west');
-    b.addHideLocker([-10.95, -10.0], 'east');
-    b.addHideLocker([10.95, -10.0], 'west');
-
-    b.addSilentCarpet([0, 0], 6.4, 6.4);
-    b.addMetalGrate([0, 7.6], 6.0, 2.2);
-    b.addMetalGrate([0, -7.6], 6.0, 2.2);
-    b.addFuseBox([-10.2, 6.8], true);
-    b.addFuseBox([10.2, -6.8], true);
-    b.addAirVentPair([-8.0, 8.2], [8.0, -8.2], 1, 2);
-
-    if (isArchon) {
-      b.addEnergyPylon([-3.8, 0]);
-      b.addEnergyPylon([3.8, 0]);
-      b.addSteamVent([0, 6.2], true);
-      b.addLowGravZone([0, 0], 6.4, 6.4);
+  // 1. Structural walls unique to each template!
+  if (templateName === 'atriumHub') {
+    // Open central atrium flanked by twin wing partitions
+    b.addWallMesh(-hw * 0.44, -2.0, 0.55, 2.5, 6.2, true);
+    b.addWallMesh(hw * 0.44, 2.0, 0.55, 2.5, 6.2, true);
+    if (biome === 'corporate') b.addGlassPartition(0, -1.0, 4.4, 0.16);
+  } else if (templateName === 'lCorridor') {
+    // Classic L-corridor dogleg forcing flanking & vent bypasses
+    b.addWallMesh(-hw * 0.22, 2.6, hw * 0.92, 2.5, 0.55, true);
+    b.addWallMesh(hw * 0.24, -3.4, hw * 0.88, 2.5, 0.55, true);
+  } else if (templateName === 'splitLabs') {
+    // Split east/west chambers with central dividing spine & dual doorways
+    b.addWallMesh(0, -3.8, 0.55, 2.5, 4.8, true);
+    b.addWallMesh(0, 3.8, 0.55, 2.5, 4.8, true);
+    b.addWallMesh(-hw * 0.52, 0, hw * 0.52, 2.5, 0.55, true);
+    b.addWallMesh(hw * 0.52, 0, hw * 0.52, 2.5, 0.55, true);
+  } else if (templateName === 'mazeWing') {
+    // Interlocking stealth pillars & staggered baffles
+    b.addWallMesh(-4.0, -4.2, 3.2, 2.5, 0.55, true);
+    b.addWallMesh(4.0, -1.2, 3.2, 2.5, 0.55, true);
+    b.addWallMesh(-3.8, 2.4, 3.4, 2.5, 0.55, true);
+    b.addWallMesh(3.6, 5.0, 3.0, 2.5, 0.55, true);
+  } else {
+    // commandBridge (Boss Arena): Wide tactical pillars around a dramatic central arena
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        b.addWallMesh(sx * 4.8, sz * 4.0, 1.45, 2.55, 1.45, true);
+      }
     }
-
-    b.addCoinLine([[-3.2, 7.6], [3.2, 7.6], [-3.2, -7.6], [3.2, -7.6]], 60);
-    b.addEnemy('bossWarden', [[0, -2.5], [3.8 * flip, 0], [0, 2.5], [-3.8 * flip, 0]], 2.3, 8.2, 0.56);
-    b.addEnemy('detectorDrone', [[-8.2, -6.2], [-8.2, 6.2]], 2.1, 5.2, 0.48);
-    b.addEnemy('detectorDrone', [[8.2, 6.2], [8.2, -6.2]], 2.1, 5.2, 0.48);
-    return b.finish([0, 11.4], [0, -13.8]);
   }
 
-  // FLOORS 1-4: Varied Mission Types (Sabotage Mini-Games, Hostage Escort, Ghost Heist, VIP Assassination, Speed Extraction)
-  const w = index >= 3 ? 24 : 22;
-  const d = index >= 3 ? 30 : 28;
-  const passcode = String(1000 + ((seed * 733 + index * 197 + c.number * 419) % 8999));
+  // 2. Strict Biome-Whitelisted Props & Surfaces!
+  if (biome === 'corporate') {
+    b.addSurface(0, 3.5, 4.2, 5.2, 'carpet');
+    b.addSurface(0, -3.2, 4.2, 4.2, 'grate');
+    b.addOfficeDesk(-5.6, -5.2, 0);
+    b.addOfficeDesk(5.6, 4.8, Math.PI);
+    b.addServerRack(-hw + 1.4, -1.2);
+    b.addServerRack(hw - 1.4, -4.4);
+    b.addHideLocker(-hw + 1.0, 5.8, Math.PI / 2);
+    b.addHideLocker(hw - 1.0, -6.2, -Math.PI / 2);
+    b.addLaserGate(-2.4, -6.4, 2.4, -6.4, 3.8, 0.4);
+  } else if (biome === 'jungle') {
+    b.addJungleStream(0, 0, 2.6, b.depth - 2.4);
+    b.addSurface(-4.5, 2.0, 3.8, 4.5, 'leaves');
+    b.addSurface(4.5, -2.5, 3.8, 4.5, 'leaves');
+    b.addBambooGrove(-hw + 1.8, -5.6);
+    b.addBambooGrove(hw - 1.8, 4.6);
+    b.addBambooGrove(-hw + 1.8, 3.2);
+    b.addStoneShrine(5.4, -5.2);
+    b.addFoliageBush(-4.8, 5.6, 1.25);
+    b.addFoliageBush(4.8, 1.4, 1.20);
+    b.addTrapVine(-3.2, -1.8);
+    b.addTrapVine(3.4, 3.8);
+  } else if (biome === 'academy') {
+    // Classroom & Science Lab Floor: Chalkboard + Podium + School Desks + Lab Benches + Lockers!
+    // STRICTLY ZERO dogs/hounds, ZERO bamboo, ZERO servers!
+    b.addSurface(0, 4.6, 5.4, 3.8, 'carpet');
+    b.addSurface(0, -4.2, 4.4, 3.4, 'grate');
+    b.addChalkboard(0, -hd + 0.52);
+    b.addSchoolDesk(-4.6, 1.8);
+    b.addSchoolDesk(4.6, 1.8);
+    b.addSchoolDesk(-4.6, -2.4);
+    b.addLabBench(5.0, -3.6);
+    b.addHideLocker(-hw + 1.0, 5.6, Math.PI / 2);
+    b.addHideLocker(hw - 1.0, 4.2, -Math.PI / 2);
+  } else if (biome === 'industrial') {
+    b.addSurface(0, 0, 5.2, 6.2, 'grate');
+    b.addFurnace(-hw + 1.8, -5.2);
+    b.addFurnace(hw - 1.8, 4.8);
+    b.addCargoCrate(-4.8, 4.6);
+    b.addCargoCrate(5.2, -4.4);
+    b.addConveyor(-4.2, -1.0, 2.0, 5.6, 0, 1);
+    b.addConveyor(4.2, 0.8, 2.0, 5.6, 0, -1);
+    b.addSteamVent(0, -4.6);
+    b.addSteamVent(0, 4.4);
+    b.addHideLocker(-hw + 1.0, 6.2, Math.PI / 2);
+    b.addLaserGate(-2.4, -6.6, 2.4, -6.6, 3.6, 1.0);
+  } else if (biome === 'alien') {
+    b.addSurface(0, 3.2, 4.8, 4.4, 'gel');
+    b.addSurface(0, -2.8, 4.4, 4.4, 'grate');
+    b.addCryoPod(-hw + 1.6, -5.2);
+    b.addCryoPod(-hw + 1.6, 1.6);
+    b.addCryoPod(hw - 1.6, -4.8);
+    b.addAlienEnergyPylon(-4.2, -1.2);
+    b.addAlienEnergyPylon(4.2, 2.4);
+    b.addTractorGrid(0, -1.2, 2.35);
+    b.addLowGravZone(-4.6, 4.8, 4.2, 4.2);
+    b.addSteamVent(4.4, -3.2);
+    b.addBioSpore(-2.8, 4.0);
+    b.addBioSpore(3.0, -5.4);
+  }
+}
 
-  let obj, brief, checklist;
-  if (missionType === 'ghostHeist') {
-    const itemLabel = c.biome === 'alien' ? 'STAR CORE' : 'KEYCARD ARTIFACT';
-    obj = { type: 'ghostHeist', targetArtifacts: 1, noKills: true };
-    brief = `GHOST HEIST — ZERO KILL (${c.name}): All attacks & elemental skills are DISABLED! Slip past patrols unseen, steal the glowing ${itemLabel}, and board the north EXIT LIFT undetected!`;
-    checklist = [`Steal the ${itemLabel} (NO KILLS ALLOWED!)`, 'Use Lockers, Vents & Fuse Boxes to stay unseen', 'Extract via the north EXIT LIFT'];
-  } else if (missionType === 'hostageRescue') {
-    const count = index >= 3 ? 3 : 2;
-    const hName = c.biome === 'alien' ? 'Abducted Crew' : 'Hostages';
+export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
+  const c = contract || CONTRACTS[0];
+  const diff = getDifficultyParams(c.number, floorIndex);
+  const rng = makeRng(seed + floorIndex * 101 + c.number * 997);
+  const missionKind = c.missions[floorIndex] || 'sabotageWire';
+  const templateName = c.templates?.[floorIndex] || 'atriumHub';
+  const w = floorIndex === 5 ? 19.5 : 18.0;
+  const d = floorIndex === 5 ? 21.5 : 20.0;
+
+  let obj, shortObj, brief, checklist;
+  if (missionKind === 'ghostHeist') {
+    const item = c.biome === 'alien' ? 'STAR CORE' : 'ARTIFACT';
+    obj = { type: 'ghostHeist', noKills: true, targetArtifacts: 1 };
+    shortObj = `GHOST HEIST · STEAL ${item}`;
+    brief = `Steal the ${item} without any kills and extract.`;
+    checklist = [`Steal ${item} (No Kills Allowed)`, 'Avoid all vision cones & extract'];
+  } else if (missionKind === 'hostageRescue') {
+    const count = 2;
+    const who = c.biome === 'alien' ? 'CREW' : 'CAPTIVES';
     obj = { type: 'hostageRescue', targetRescues: count };
-    brief = `HOSTAGE ESCORT (${c.name}): Free all ${count} ${hName} — they will physically FOLLOW you in a chained line! They crouch when you freeze and run when you run. Escort every captive safely to the north EXIT LIFT!`;
-    checklist = [`Free all ${count} ${hName} & lead them in formation`, 'Keep your escort chain out of guard vision cones!', 'Reach the EXIT LIFT with every captive following'];
-  } else if (missionType === 'sabotageKeypad') {
-    obj = { type: 'sabotage', miniGame: 'keypad', targetHacks: 1, passcode };
-    brief = `PASSWORD HUNT SABOTAGE (${c.name}): Locate the glowing SECURITY PIN note hidden in the room, then access the orange Keypad Console and enter the 4-digit code to disable security!`;
-    checklist = ['Find the glowing 4-digit PIN note in the environment', 'Enter the PIN at the Keypad Console', 'Extract via the north EXIT LIFT'];
-  } else if (missionType === 'sabotageAlien') {
+    shortObj = `ESCORT ${count} ${who}`;
+    brief = `Free ${count} ${who.toLowerCase()} and lead them safely to the exit lift.`;
+    checklist = [`Free & escort ${count} ${who.toLowerCase()}`, 'Lead formation to EXIT LIFT'];
+  } else if (missionKind === 'sabotageKeypad') {
+    obj = { type: 'sabotage', miniGame: 'keypad', targetHacks: 1 };
+    shortObj = 'FIND PIN · UNLOCK KEYPAD';
+    brief = 'Find the glowing 4-digit PIN note and unlock the keypad console.';
+    checklist = ['Locate 4-digit PIN note', 'Enter PIN at Keypad & extract'];
+  } else if (missionKind === 'sabotageAlien') {
     obj = { type: 'sabotage', miniGame: 'conduit', targetHacks: 1 };
-    brief = `ALIEN CONDUIT SABOTAGE (${c.name}): Reach the glowing Plasma Conduit Console and rotate the alien glyph rings into alignment before lockdown!`;
-    checklist = ['Align the Energy Conduit glyph rings', 'Watch for Tractor Grids, Bio-Spores & Grey Scouts', 'Extract via the north EXIT LIFT'];
-  } else if (missionType === 'assassination') {
+    shortObj = 'ALIGN ALIEN CONDUIT';
+    brief = 'Rotate the glowing glyph rings to overload the alien conduit.';
+    checklist = ['Align Alien Energy Conduit', 'Extract via north EXIT LIFT'];
+  } else if (missionKind === 'assassination') {
     obj = { type: 'assassination', targetVIPs: 1 };
-    brief = `VIP ASSASSINATION (${c.name}): Infiltrate fortified security, neutralize the designated 🎯 VIP TARGET in the north wing, and escape via the EXIT LIFT!`;
-    checklist = ['Neutralize the 🎯 VIP TARGET', 'Watch for Elite Trackers & Acoustic Sentries', 'Extract via the north EXIT LIFT'];
-  } else if (missionType === 'speedExtraction') {
-    obj = { type: 'speedExtraction', targetArtifacts: 1, timeLimit: Math.max(40, 58 - c.number * 3) };
-    brief = `SPEED EXTRACTION (${c.name}): Retrieve the encrypted data core and reach the north EXIT LIFT before the lockdown timer hits zero!`;
-    checklist = ['Grab the encrypted Data Core fast', `Reach EXIT LIFT within ${obj.timeLimit}s`, 'Use Vents & Elemental Skills to clear choke points'];
+    shortObj = 'ELIMINATE VIP TARGET';
+    brief = 'Neutralize the marked VIP Target and escape through the lift.';
+    checklist = ['Eliminate VIP Target', 'Extract via north EXIT LIFT'];
+  } else if (missionKind === 'speedExtraction') {
+    const limit = Math.max(40, 56 - c.number * 3);
+    obj = { type: 'speedExtraction', targetArtifacts: 1, timeLimit: limit };
+    shortObj = `GRAB CORE · ${limit}S TIMER`;
+    brief = `Grab the encrypted core and extract before the ${limit}s lockdown.`;
+    checklist = ['Grab encrypted Data Core', `Board EXIT LIFT within ${limit}s`];
+  } else if (missionKind === 'boss') {
+    const relays = c.biome === 'alien' ? 2 : 0;
+    obj = { type: 'boss', targetRelays: relays };
+    shortObj = relays > 0 ? 'BREAK 2 RELAYS · DEFEAT ARCHON' : `DEFEAT ${c.bossName.toUpperCase()}`;
+    brief = relays > 0
+      ? 'Disable both deck power relays to drop the Archon shield dome, then strike!'
+      : `Defeat ${c.bossName} to unlock the next contract!`;
+    checklist = relays > 0
+      ? ['Disable 2 Deck Power Relays', `Defeat ${c.bossName} & extract`]
+      : [`Defeat ${c.bossName}`, 'Board north EXIT LIFT'];
   } else {
     obj = { type: 'sabotage', miniGame: 'wire', targetHacks: 1 };
-    brief = `WIRE-CUT SABOTAGE (${c.name}): Reach the Sabotage Junction Box and snip the frequency wires in the correct order before the timer expires, then board the EXIT LIFT!`;
-    checklist = ['Complete the Wire-Cutting sabotage console', 'Use Lockers, Vents & Hold-to-Aim Elemental Skills', 'Board the north EXIT LIFT'];
+    shortObj = 'CUT 3 FREQUENCY WIRES';
+    brief = 'Reach the junction box, snip the 3 wires in sequence, and extract.';
+    checklist = ['Complete Wire-Cutting sabotage', 'Board north EXIT LIFT'];
   }
 
-  const b = new FloorBuilder(index, w, d, obj, brief, checklist, c, diff);
-  b.addPerimeterWalls();
+  const b = new FloorBuilder(floorIndex, w, d, obj, shortObj, brief, checklist, c, diff, templateName);
+  buildRoomTemplate(b, templateName);
 
-  // Architectural dividers & glass security partition
-  b.addBiomeCover([-5.8, 6.2], [3.4, 1.2, 1.4], 0);
-  b.addBiomeCover([5.8, 6.2], [3.4, 1.2, 1.4], 1);
-  b.addGlassPartition([-6.6, 1.2], [8.2, 2.3, 0.24]);
-  b.addGlassPartition([6.6, 1.2], [8.2, 2.3, 0.24]);
-  b.addLaserGrid([-2.4, 1.2], [2.4, 1.2], Math.max(3.2, 4.6 - c.number * 0.22), 0.3);
+  // CRITICAL: Build single-source-of-truth WalkableGrid BEFORE placing any interactive actors or guards!
+  b.finalizeWalkableGrid();
 
-  b.addBiomeCover([0, -3.4], [3.8, 1.8, 1.5], 1);
-  b.addBiomeCover([-6.2, -7.8], [3.2, 1.3, 1.4], 0);
-  b.addBiomeCover([6.2, -7.8], [3.2, 1.3, 1.4], 1);
+  // Place Utility Props (Fuse Box + Vent / Warp Pair) on validated walkable tiles
+  b.addFuseBox(-5.8, 1.4);
+  b.addVentPair(-6.2, 6.2, 6.2, -5.8);
 
-  // Hiding lockers / bushes
-  const hx = w / 2 - 1.05;
-  b.addHideLocker([-hx, 9.6], 'east');
-  b.addHideLocker([hx, 9.6], 'west');
-  b.addHideLocker([-hx, -1.6], 'east');
-  b.addHideLocker([hx, -1.6], 'west');
-  b.addHideLocker([-hx, -9.8], 'east');
-  b.addHideLocker([hx, -9.8], 'west');
-
-  // Biome-Specific Hazards & Interactive Props!
-  if (c.biome === 'jungle') {
-    b.addBushCover([-3.8, 3.8]);
-    b.addBushCover([3.8, 3.8]);
-    b.addBushCover([-4.4, -5.0]);
-    b.addBushCover([4.4, -5.0]);
-    b.addTrapVine([0, 4.4]);
-    b.addTrapVine([-3.4, -6.2]);
-  } else if (c.biome === 'industrial') {
-    b.addConveyorBelt([0, -0.8], 7.4, 2.0, flip, 0);
-    b.addSteamVent([-4.6, -4.4], false);
-    b.addSteamVent([4.6, -4.4], false);
-  } else if (c.biome === 'alien') {
-    b.addLowGravZone([0, 5.2], 6.4, 4.0);
-    b.addTractorGrid([0, -6.6], 2.7);
-    b.addBioSpore([-4.2, 3.4]);
-    b.addBioSpore([4.2, -4.8]);
-    b.addEnergyPylon([-5.4, -2.0]);
-    b.addEnergyPylon([5.4, -2.0]);
-    b.addSteamVent([0, 2.8], true); // Cryo leak — freeze with Ice for instant cover!
+  // Place Mission Objectives
+  const code4 = `${1 + Math.floor(rng() * 8)}${Math.floor(rng() * 10)}${Math.floor(rng() * 10)}${1 + Math.floor(rng() * 8)}`;
+  if (obj.type === 'ghostHeist' || obj.type === 'speedExtraction') {
+    b.addArtifact(0, -5.2);
+  } else if (obj.type === 'hostageRescue') {
+    b.addHostage(-5.4, -3.4);
+    b.addHostage(5.4, -4.6);
+  } else if (obj.type === 'sabotage') {
+    if (obj.miniGame === 'keypad') b.addPasscodeNote(-5.6, 4.0, code4);
+    b.addSabotageTerminal(3.6, -5.2, obj.miniGame, code4, false);
+  } else if (obj.type === 'boss' && obj.targetRelays > 0) {
+    b.addSabotageTerminal(-5.8, -5.0, 'conduit', code4, true);
+    b.addSabotageTerminal(5.8, -5.0, 'conduit', code4, true);
   }
 
-  // Acoustic Surfaces
-  b.addSilentCarpet([0, 9.0], 3.8, 6.2);
-  b.addMetalGrate([0, 1.2], 4.6, 2.6);
-  b.addMetalGrate([0, -6.2], 4.4, 2.4);
-  b.addFuseBox([hx - 0.8, 5.2]);
-  b.addAirVentPair([-hx + 1.0, 5.4], [-hx + 1.0, -5.2], 1, 2);
+  // Place Biome-Whitelisted Enemies on WalkableGrid-Validated Patrol Routes!
+  const allowed = b.registry.allowedEnemies;
+  const patrolRoutes = [
+    [{ x: -5.2, z: -2.2 }, { x: 5.2, z: -2.2 }],
+    [{ x: 4.8, z: 3.4 }, { x: -4.8, z: 3.4 }],
+    [{ x: -5.6, z: -6.2 }, { x: -5.6, z: 1.6 }],
+    [{ x: 5.6, z: -6.2 }, { x: 5.6, z: 1.8 }],
+    [{ x: -2.8, z: -6.8 }, { x: 2.8, z: -6.8 }],
+    [{ x: -3.2, z: 0.4 }, { x: 3.2, z: 0.4 }]
+  ];
 
-  // Mission-Specific Objective Props!
-  if (missionType === 'ghostHeist' || missionType === 'speedExtraction') {
-    b.addArtifact([0, -9.8], missionType === 'speedExtraction' ? 'DATA CORE' : 'KEYCARD');
-  } else if (missionType === 'hostageRescue') {
-    b.addHostage([-6.8, -3.4], Math.PI / 2);
-    b.addHostage([6.8, -3.4], -Math.PI / 2);
-    if (obj.targetRescues >= 3) b.addHostage([0, -10.2], 0);
-  } else if (missionType === 'sabotageKeypad') {
-    // Hidden glowing passcode note on one side, Keypad Console in north wing!
-    b.addPasscodeNote([flip > 0 ? 7.2 : -7.2, 3.6], passcode);
-    b.addTerminal([0, -9.4], { miniGame: 'keypad', passcode, label: '🔢 KEYPAD LOCK', labelBg: 'rgba(42,20,8,0.95)', labelColor: '#ffd166', labelBorder: '#f59e0b' });
-  } else if (missionType === 'sabotageAlien') {
-    b.addTerminal([0, -9.4], { miniGame: 'conduit', label: '🔮 ALIEN CONDUIT', labelBg: 'rgba(28,12,48,0.95)', labelColor: '#e879f9', labelBorder: '#c04dff' });
-  } else if (missionType === 'sabotageWire') {
-    b.addTerminal([0, -9.4], { miniGame: 'wire', label: '✂️ WIRE JUNCTION', labelBg: 'rgba(46,16,12,0.95)', labelColor: '#ff9f43', labelBorder: '#ff5a36' });
+  if (obj.type === 'boss') {
+    b.addEnemy('bossWarden', [{ x: 0, z: -4.8 }, { x: -3.8, z: -3.2 }, { x: 3.8, z: -3.2 }]);
+    b.addEnemy('patrolGuard', patrolRoutes[1]);
+    if (allowed.includes('detectorDrone')) b.addEnemy('detectorDrone', patrolRoutes[0]);
+    else b.addEnemy('soundSensorGuard', patrolRoutes[0]);
+  } else {
+    const baseCount = Math.min(6, 3 + Math.floor(diff.extraGuards * 0.75));
+    const pool = ['patrolGuard', 'shieldGuard', 'laserSniper', 'soundSensorGuard'];
+    if (allowed.includes('detectorDrone')) pool.push('detectorDrone');
+    if (allowed.includes('eliteTracker')) pool.push('eliteTracker');
+
+    for (let i = 0; i < baseCount; i++) {
+      const arch = i === 0 ? 'patrolGuard' : pool[(i + floorIndex) % pool.length];
+      b.addEnemy(arch, patrolRoutes[i % patrolRoutes.length]);
+    }
+    if (obj.type === 'assassination') {
+      b.addEnemy('vipTarget', [{ x: 0, z: -5.6 }, { x: 3.2, z: -5.6 }, { x: -3.2, z: -5.6 }]);
+    }
   }
 
-  b.addCoinLine([[-7.2, 10.6], [7.2, 10.6], [-4.6, -1.0], [4.6, -1.0], [-4.0, -11.4], [4.0, -11.4]], 40);
-
-  // Enemies with Dynamic Floor-to-Floor & Contract-to-Contract Difficulty Ramp!
-  b.addEnemy('patrolGuard', [[-6.8 * flip, 4.0], [6.8 * flip, 4.0]], 2.05, 6.4, 0.44);
-  b.addEnemy(diff.unlocksSoundSensor ? 'soundSensorGuard' : 'patrolGuard', [[-6.8, -1.4], [6.8, -1.4]], 2.1, 6.2, 0.44);
-  b.addEnemy(index >= 2 ? 'shieldGuard' : 'patrolGuard', [[6.2, -5.6], [-6.2, -5.6]], 1.95, 6.0, 0.46);
-  b.addEnemy('detectorDrone', [[-5.6, -10.4], [5.6, -10.4]], 2.15, 5.4, 0.48);
-
-  if (missionType === 'assassination') {
-    b.addEnemy('vipTarget', [[-3.2, -9.8], [3.2, -9.8]], 1.85, 5.8, 0.46);
-  }
-  if (diff.extraGuards >= 1) {
-    b.addEnemy(diff.unlocksTracker ? 'eliteTracker' : 'patrolGuard', [[-8.2, 2.2], [-8.2, -8.2]], 2.25, 6.5, 0.44);
-  }
-  if (diff.extraGuards >= 2) {
-    b.addEnemy('laserSniper', [[8.0, -8.2]], 0, 10.5, 0.14, { initialYaw: Math.PI - 0.55, sweepAngle: 0.65, sweepSpeed: 0.85 });
-  }
-  if (diff.extraGuards >= 3) {
-    b.addEnemy('patrolGuard', [[7.8, 8.2], [-3.2, 8.2]], 2.25, 6.4, 0.44);
-  }
-
-  return b.finish([0, d / 2 - 2.2], [0, -d / 2 + 0.2]);
+  return b.build();
 }

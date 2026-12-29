@@ -266,7 +266,7 @@ export function makeSculptedWeapon(weaponId, bladeMat, glowMat, handleMat) {
     return g;
   }
 
-  if (weaponId === 'serratedKunai') {
+  if (weaponId === 'kunai' || weaponId === 'serratedKunai') {
     const shape = new THREE.Shape();
     shape.moveTo(0, 0);
     shape.lineTo(0.075, 0.12);
@@ -297,7 +297,7 @@ export function makeSculptedWeapon(weaponId, bladeMat, glowMat, handleMat) {
     return g;
   }
 
-  if (weaponId === 'energyStaff') {
+  if (weaponId === 'staff' || weaponId === 'energyStaff') {
     const shaft = new THREE.Mesh(makeTaperedLimbGeo(0.032, 0.036, 0.032, 1.56), handleMat);
     shaft.rotation.x = Math.PI / 2;
     shaft.position.set(0, 0, 0.72);
@@ -352,7 +352,117 @@ export function makeSculptedWeapon(weaponId, bladeMat, glowMat, handleMat) {
 }
 
 // =========================================================================
-// EMISSIVE BLOOM HALO SPRITES (Gives UnrealBloom-like glow at 60fps on WebGL!)
+// NON-HUMAN CREATURE SCULPTING HELPERS (Wings, Tails, Crystals, Lanterns, Snouts)
+// =========================================================================
+
+export function makeCrystalShardGeo(radius = 0.09, height = 0.48) {
+  const key = `cshard_${radius.toFixed(2)}_${height.toFixed(2)}`;
+  return cached(key, () => {
+    const pts = [
+      new THREE.Vector2(0.004, 0),
+      new THREE.Vector2(radius * 0.85, height * 0.18),
+      new THREE.Vector2(radius, height * 0.46),
+      new THREE.Vector2(radius * 0.62, height * 0.78),
+      new THREE.Vector2(0.004, height)
+    ];
+    const g = new THREE.LatheGeometry(pts, 6);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+export function makeLanternBodyGeo(radius = 0.34, height = 0.54) {
+  const key = `lantern_${radius.toFixed(2)}_${height.toFixed(2)}`;
+  return cached(key, () => {
+    const pts = [
+      new THREE.Vector2(0.01, 0),
+      new THREE.Vector2(radius * 0.55, height * 0.06),
+      new THREE.Vector2(radius * 0.94, height * 0.28),
+      new THREE.Vector2(radius * 1.04, height * 0.52),
+      new THREE.Vector2(radius * 0.88, height * 0.78),
+      new THREE.Vector2(radius * 0.54, height * 0.94),
+      new THREE.Vector2(0.01, height)
+    ];
+    const g = new THREE.LatheGeometry(pts, 18);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+export function makeSculptedWing(primaryMat, accentMat, side = 1, span = 0.92, style = 'feathered') {
+  const group = new THREE.Group();
+  const count = style === 'crystal' ? 5 : 4;
+  for (let i = 0; i < count; i++) {
+    const t = i / Math.max(1, count - 1);
+    const len = span * (1.0 - t * 0.42);
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.quadraticCurveTo(len * 0.45, 0.14 - t * 0.04, len, 0.04);
+    shape.quadraticCurveTo(len * 0.55, -0.09, 0, -0.06);
+    shape.closePath();
+    const geo = cached(`wing_${style}_${i}_${span.toFixed(2)}`, () => {
+      const eg = new THREE.ExtrudeGeometry(shape, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 1 });
+      eg.computeVertexNormals();
+      return eg;
+    });
+    const feather = new THREE.Mesh(geo, i === 0 || (style === 'crystal' && i % 2 === 0) ? accentMat : primaryMat);
+    feather.scale.x = side;
+    feather.position.set(0, -i * 0.075, i * 0.03);
+    feather.rotation.set(0.08 * i, -side * (0.28 + i * 0.08), side * (0.38 - i * 0.24));
+    feather.castShadow = true;
+    group.add(feather);
+  }
+  return group;
+}
+
+export function makeSculptedTail(baseMat, tipMat, length = 0.92, curlUp = 0.48) {
+  const piv = new THREE.Group();
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, curlUp * 0.18, length * 0.36),
+    new THREE.Vector3(0, curlUp * 0.65, length * 0.72),
+    new THREE.Vector3(0, curlUp, length)
+  ]);
+  const baseTube = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.072, 8, false), baseMat);
+  const tipFlame = new THREE.Mesh(makeCrystalShardGeo(0.11, 0.34), tipMat);
+  tipFlame.position.set(0, curlUp, length);
+  tipFlame.rotation.x = 0.55;
+  piv.add(baseTube, tipFlame);
+  return piv;
+}
+
+export function makeBeastHeadGroup(mainMat, accentMat, glowMat, style = 'fox') {
+  const head = new THREE.Group();
+  const cranium = new THREE.Mesh(makeSculptedHoodGeo(0.24), mainMat);
+  cranium.scale.set(0.95, 0.88, 1.15);
+  cranium.castShadow = true;
+  head.add(cranium);
+
+  // Sculpted protruding snout / beak
+  const snoutLen = style === 'bird' ? 0.28 : 0.24;
+  const snout = new THREE.Mesh(makeTaperedLimbGeo(0.13, 0.095, style === 'bird' ? 0.018 : 0.055, snoutLen), style === 'bird' ? accentMat : mainMat);
+  snout.rotation.x = -Math.PI / 2 - 0.08;
+  snout.position.set(0, -0.02, -0.18);
+  head.add(snout);
+
+  // Expressive glowing eyes
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(makeBeveledBoxGeo(0.085, 0.042, 0.04, 0.012), glowMat);
+    eye.position.set(s * 0.115, 0.045, -0.21);
+    eye.rotation.set(0, s * 0.24, -s * 0.18);
+    head.add(eye);
+
+    // Swept ears / horns / crest
+    const ear = new THREE.Mesh(makeCrystalShardGeo(0.062, style === 'dragon' ? 0.36 : 0.26), style === 'dragon' ? accentMat : mainMat);
+    ear.position.set(s * 0.13, 0.16, 0.02);
+    ear.rotation.set(-0.36, 0, -s * 0.34);
+    head.add(ear);
+  }
+  return head;
+}
+
+// =========================================================================
+// EMISSIVE BLOOM HALO SPRITES (Exact sRGB colors for crisp additive glow!)
 // =========================================================================
 
 export function makeEmissiveHaloSprite(colorHex = 0x38f2ff, size = 1.4, opacity = 0.65) {
@@ -362,14 +472,13 @@ export function makeEmissiveHaloSprite(colorHex = 0x38f2ff, size = 1.4, opacity 
     const c = document.createElement('canvas');
     c.width = 128; c.height = 128;
     const ctx = c.getContext('2d');
-    const col = new THREE.Color(colorHex);
-    const r = Math.round(col.r * 255);
-    const g = Math.round(col.g * 255);
-    const b = Math.round(col.b * 255);
+    const r = (colorHex >> 16) & 255;
+    const g = (colorHex >> 8) & 255;
+    const b = colorHex & 255;
     const grad = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
     grad.addColorStop(0.0, `rgba(255,255,255,0.95)`);
-    grad.addColorStop(0.22, `rgba(${r},${g},${b},0.78)`);
-    grad.addColorStop(0.55, `rgba(${r},${g},${b},0.22)`);
+    grad.addColorStop(0.24, `rgba(${r},${g},${b},0.78)`);
+    grad.addColorStop(0.56, `rgba(${r},${g},${b},0.22)`);
     grad.addColorStop(1.0, `rgba(${r},${g},${b},0.0)`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 128, 128);
@@ -415,3 +524,4 @@ export function makeContactShadow(radiusX = 0.55, radiusZ = 0.55, opacity = 0.55
   mesh.position.y = 0.018;
   return mesh;
 }
+

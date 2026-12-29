@@ -6,8 +6,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Shadow Step" />
-  <meta name="theme-color" content="#070b14" />
-  <meta name="description" content="Shadow Step (影行者) — Nocturnal 3D stealth arcade game with sculpted characters, 5 sequential biome contracts, interactive sabotage mini-games, and hold-to-aim elemental combat." />
+  <meta name="theme-color" content="#060b16" />
+  <meta name="description" content="Shadow Step (影行者) — Nocturnal 3D stealth arcade game with 20 non-human elemental creature skins, 5 biome contracts, and UnrealBloom VFX." />
   <title>Shadow Step (影行者)</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
@@ -22,14 +22,14 @@
       <div class="profile-pill">
         <span id="menu-level" class="lvl-badge">LV 1</span>
         <span class="pill-sep"></span>
-        <span id="menu-cash" class="cash-val">$350</span>
+        <span id="menu-cash" class="cash-val">$450</span>
       </div>
       <button id="btn-sound" class="icon-circle" aria-label="Toggle Sound">🔊</button>
     </div>
 
     <div class="title-block">
       <h1>SHADOW STEP</h1>
-      <div id="menu-subtitle" class="subtitle">影行者 · 5 SEQUENTIAL CONTRACTS · TRUE 3D</div>
+      <div id="menu-subtitle" class="subtitle">影行者 · 5 BIOME CONTRACTS · 20 ELEMENTAL FORMS</div>
     </div>
 
     <div id="contract-picker" class="contract-picker">
@@ -39,8 +39,8 @@
           <span id="menu-contract-badge" class="contract-badge">CONTRACT 1 · 5 FLOORS</span>
           <span id="menu-contract-lock" class="contract-lock-pill hidden">🔒 LOCKED</span>
         </div>
-        <div id="menu-contract-name" class="contract-name">OBSIDIAN SPIRE</div>
-        <div id="menu-contract-sub" class="contract-sub">Neo-Tokyo Penthouse · Boss: Obsidian Warden</div>
+        <div id="menu-contract-name" class="contract-name">NEO-TOKYO PENTHOUSE</div>
+        <div id="menu-contract-sub" class="contract-sub">Glass Atrium · Boss: Obsidian Warden</div>
       </div>
       <button id="btn-contract-next" class="contract-arrow" aria-label="Next Contract">›</button>
     </div>
@@ -50,14 +50,14 @@
     </div>
 
     <div class="equipped-strip">
-      <div class="eq-chip"><span class="eq-lbl">SKIN</span><span id="menu-tag-skin" class="eq-val">Base Shadow</span></div>
-      <div class="eq-chip"><span class="eq-lbl">WEAPON</span><span id="menu-tag-weapon" class="eq-val">⚔️ Curved Katana</span></div>
-      <div class="eq-chip"><span class="eq-lbl">ACTIVE SKILL</span><span id="menu-tag-element" class="eq-val">🔥 Flame Lash</span></div>
+      <div class="eq-chip"><span class="eq-lbl">ELEMENT</span><span id="menu-tag-element" class="eq-val">🔥 Fireball</span></div>
+      <div class="eq-chip"><span class="eq-lbl">FORM</span><span id="menu-tag-skin" class="eq-val">🏮 Magma Lantern</span></div>
+      <div class="eq-chip"><span class="eq-lbl">WEAPON</span><span id="menu-tag-weapon" class="eq-val">⚔️ Katana</span></div>
     </div>
 
     <div class="menu-actions">
-      <button id="btn-start" class="btn-primary">▶ START OBSIDIAN SPIRE</button>
-      <button id="btn-loadout" class="btn-secondary">LOADOUT · SKINS, WEAPONS &amp; SKILLS</button>
+      <button id="btn-start" class="btn-primary">▶ START NEO-TOKYO PENTHOUSE</button>
+      <button id="btn-loadout" class="btn-secondary">LOADOUT · ELEMENTS, 20 FORMS &amp; WEAPONS</button>
     </div>
 
     <div class="career-stats">
@@ -67,7 +67,7 @@
     </div>
   </section>
 
-  <!-- SCREEN 2: STRICT SINGLE-SLOT LOADOUT & UNLOCKS (LIVE 3D PEDESTAL PREVIEW) -->
+  <!-- SCREEN 2: ELEMENT-LOCKED 5x4 CREATURE FORMS + WEAPONS LOADOUT -->
   <section id="screen-loadout" class="screen screen-loadout hidden">
     <div class="loadout-header">
       <button id="btn-loadout-back" class="icon-circle" aria-label="Back">‹</button>
@@ -78,23 +78,31 @@
         </div>
         <div class="xp-track"><div id="loadout-xp-fill" class="xp-fill"></div></div>
       </div>
-      <div class="profile-pill"><span id="loadout-cash" class="cash-val">$350</span></div>
+      <div class="profile-pill"><span id="loadout-cash" class="cash-val">$450</span></div>
     </div>
 
     <div class="loadout-preview-card">
       <div id="preview-badge" class="preview-badge hidden">👁 PREVIEWING</div>
       <canvas id="loadout-preview-canvas"></canvas>
       <div class="slot-bar">
-        <div class="slot-item"><span>SKIN (1)</span><strong id="slot-skin">Base Shadow</strong></div>
-        <div class="slot-item"><span>WEAPON (1)</span><strong id="slot-weapon">Curved Katana</strong></div>
-        <div class="slot-item"><span>SKILL (1)</span><strong id="slot-element">🔥 Flame Lash</strong></div>
+        <div class="slot-item"><span>ELEMENT</span><strong id="slot-element">🔥 Fire</strong></div>
+        <div class="slot-item"><span>CREATURE FORM</span><strong id="slot-skin">T1 Magma Lantern</strong></div>
+        <div class="slot-item"><span>WEAPON</span><strong id="slot-weapon">⚔️ Katana</strong></div>
       </div>
     </div>
 
     <div class="tab-bar">
-      <button class="tab-btn active" data-tab="elements">SKILLS (4)</button>
+      <button class="tab-btn active" data-tab="elements">ELEMENTS (4)</button>
+      <button class="tab-btn" data-tab="skins">FORMS (5)</button>
       <button class="tab-btn" data-tab="weapons">WEAPONS (4)</button>
-      <button class="tab-btn" data-tab="skins">SKINS (5)</button>
+    </div>
+
+    <!-- Element Filter Bar on Forms tab to inspect all 20 Non-Human Creature Tiers! -->
+    <div id="loadout-elem-bar" class="elem-filter-bar hidden">
+      <button class="elem-filter-btn active" data-elem="fire">🔥 FIRE</button>
+      <button class="elem-filter-btn" data-elem="ice">❄️ ICE</button>
+      <button class="elem-filter-btn" data-elem="thunder">⚡ THUNDER</button>
+      <button class="elem-filter-btn" data-elem="magnetic">🧲 MAGNET</button>
     </div>
 
     <div id="loadout-list" class="loadout-list"></div>
@@ -102,13 +110,13 @@
     <!-- Live Preview & Confirm Purchase Bar -->
     <div id="purchase-confirm-bar" class="purchase-confirm-bar hidden">
       <div class="purchase-confirm-info">
-        <div id="pc-kicker" class="pc-kicker">PREVIEWING LOCKED SKIN</div>
-        <div id="pc-name" class="pc-name">Frost Spectre</div>
-        <div id="pc-desc" class="pc-desc">Dark obsidian bodysuit &amp; faceted ice pauldrons</div>
+        <div id="pc-kicker" class="pc-kicker">PREVIEWING TIER 3 FORM</div>
+        <div id="pc-name" class="pc-name">🦊 Volcanic Fox-Chimera</div>
+        <div id="pc-desc" class="pc-desc">Quadruped obsidian-lava fox with blazing mane</div>
       </div>
       <div class="purchase-confirm-actions">
         <button id="btn-pc-cancel" class="btn-pc-cancel">CANCEL</button>
-        <button id="btn-pc-buy" class="btn-pc-buy">UNLOCK $420</button>
+        <button id="btn-pc-buy" class="btn-pc-buy">UNLOCK $460</button>
       </div>
     </div>
 
@@ -124,40 +132,28 @@
     <div id="slowmo-vignette" class="slowmo-vignette hidden"></div>
     <div id="red-alert-overlay" class="red-alert-overlay hidden"></div>
 
-    <!-- 3-SECOND BLUEPRINT TACTICAL FLOOR BRIEFING INTERVAL -->
-    <div id="floor-briefing" class="floor-briefing hidden" role="dialog" aria-label="Floor Briefing">
-      <div class="briefing-card">
+    <!-- CONCISE, SCANNABLE, PAUSABLE MISSION BRIEFING CARD -->
+    <div id="floor-briefing" class="floor-briefing hidden" role="dialog" aria-label="Mission Card">
+      <div class="briefing-card compact-brief">
         <div class="briefing-grid-bg"></div>
-        <div class="briefing-top">
-          <span id="brief-contract" class="brief-contract">CONTRACT 1 · OBSIDIAN SPIRE</span>
-          <span id="brief-floor-tag" class="brief-floor-tag">FLOOR 1/5</span>
+        <div id="brief-floor-badge" class="brief-floor-badge">FLOOR 1/5 · GLASS ATRIUM</div>
+        <div class="brief-obj-row">
+          <span id="brief-target-icon" class="brief-target-icon">⚡</span>
+          <span id="brief-mission-title" class="brief-mission-title">CUT 3 FREQUENCY WIRES</span>
         </div>
-        <div class="briefing-radar-wrap">
-          <svg class="briefing-radar" viewBox="0 0 120 120" aria-hidden="true">
-            <circle cx="60" cy="60" r="52" class="radar-ring" />
-            <circle cx="60" cy="60" r="34" class="radar-ring dashed" />
-            <circle cx="60" cy="60" r="16" class="radar-ring" />
-            <line x1="60" y1="6" x2="60" y2="114" class="radar-axis" />
-            <line x1="6" y1="60" x2="114" y2="60" class="radar-axis" />
-            <path d="M60 60 L60 8 A52 52 0 0 1 106 34 Z" class="radar-sweep" />
-            <circle cx="60" cy="60" r="4.5" class="radar-core" />
-          </svg>
-          <div id="brief-target-icon" class="brief-target-icon">⚡</div>
-        </div>
-        <div id="brief-zone" class="brief-zone">SKYLINE ATRIUM</div>
-        <div id="brief-mission-title" class="brief-mission-title">SABOTAGE · WIRE-CUTTING</div>
-        <p id="brief-desc" class="brief-desc"></p>
-        <div id="brief-tags" class="brief-tags"></div>
         <div class="brief-progress-track"><div id="brief-progress-fill" class="brief-progress-fill"></div></div>
-        <div class="brief-skip-hint">TAP ANYWHERE OR PRESS SPACE TO DEPLOY</div>
+        <div class="brief-actions">
+          <button id="btn-brief-pause" class="brief-pause-btn" aria-label="Pause Mission Card">⏸ PAUSE</button>
+          <button id="btn-brief-start" class="brief-start-btn">▶ START (SPACE)</button>
+        </div>
       </div>
     </div>
 
-    <!-- TOP MINIMAL HUD -->
+    <!-- TOP MINIMAL HUD (Persistent Pause || Button on Top-Left!) -->
     <header class="hud-top">
-      <button id="btn-pause" class="hud-pill hud-left" aria-label="Pause">
+      <button id="btn-pause" class="hud-pill hud-left" aria-label="Pause Game">
         <span class="pause-glyph">❚❚</span>
-        <span id="hud-floor">FLOOR 1/5 - SKYLINE ATRIUM</span>
+        <span id="hud-floor">FLOOR 1/5 - GLASS ATRIUM</span>
       </button>
 
       <div class="hud-pill hud-center cash-pill-gold">
@@ -171,24 +167,20 @@
         </div>
       </div>
 
-      <button id="hud-goal" class="hud-pill hud-right hud-goal-btn" aria-expanded="false" aria-label="Mission Instructions">
+      <button id="hud-goal" class="hud-pill hud-right hud-goal-btn" aria-expanded="false" aria-label="Mission Objective">
         <span class="goal-pin">📋</span>
-        <span id="hud-goal-text">GOAL: SABOTAGE</span>
+        <span id="hud-goal-text">GOAL: CUT 3 WIRES</span>
         <span id="hud-goal-caret" class="goal-caret">▾</span>
       </button>
     </header>
 
-    <!-- COMPACT VITALS + SPECIAL MISSION BADGES (GHOST HEIST / SPEED EXTRACTION / LOW HP SUPPLY) -->
+    <!-- COMPACT VITALS + SPECIAL MISSION BADGES -->
     <div id="hud-vitals-row" class="hud-vitals-row">
       <div id="hud-hp-pill" class="hud-pill hp-pill">
         <span class="hp-heart">❤️</span>
         <div class="hp-bars-col">
-          <div class="hp-track">
-            <div id="hud-hp-fill" class="hp-fill"></div>
-          </div>
-          <div id="hud-armor-track" class="armor-track hidden">
-            <div id="hud-armor-fill" class="armor-fill"></div>
-          </div>
+          <div class="hp-track"><div id="hud-hp-fill" class="hp-fill"></div></div>
+          <div id="hud-armor-track" class="armor-track hidden"><div id="hud-armor-fill" class="armor-fill"></div></div>
         </div>
         <span id="hud-hp-text" class="hp-text">100</span>
         <span id="hud-armor-badge" class="armor-badge hidden">🛡️50</span>
@@ -198,18 +190,16 @@
       <button id="btn-low-supply" class="hud-pill supply-quick-btn hidden" aria-label="Open Field Supply">🩹 SUPPLY</button>
     </div>
 
-    <!-- PINNED TOP-RIGHT MISSION BRIEFING DRAWER -->
-    <aside id="mission-drawer" class="mission-drawer hidden" aria-label="Full Mission Briefing">
+    <!-- PINNED TOP-RIGHT MISSION DRAWER -->
+    <aside id="mission-drawer" class="mission-drawer hidden" aria-label="Mission Checklist">
       <div class="mission-drawer-head">
         <div>
-          <div class="mission-drawer-kicker">MISSION BRIEFING</div>
-          <div id="mission-drawer-title" class="mission-drawer-title">FLOOR 1/5 · SKYLINE ATRIUM</div>
+          <div class="mission-drawer-kicker">OBJECTIVE</div>
+          <div id="mission-drawer-title" class="mission-drawer-title">FLOOR 1/5 · GLASS ATRIUM</div>
         </div>
-        <button id="btn-mission-close" class="mission-close-btn" aria-label="Close Mission Brief">✕</button>
+        <button id="btn-mission-close" class="mission-close-btn" aria-label="Close">✕</button>
       </div>
-      <p id="mission-drawer-text" class="mission-drawer-text"></p>
       <ul id="mission-drawer-list" class="mission-checklist"></ul>
-      <div class="mission-drawer-foot">Tap top-right goal anytime to read or hide</div>
     </aside>
 
     <!-- CONTEXTUAL SUB-BANNERS -->
@@ -221,7 +211,7 @@
       </div>
       <div id="hud-body-alert" class="hud-pill body-alert-pill hidden">
         <span class="body-alert-dot"></span>
-        <span>☠️ <span id="body-alert-label">BODY ALERT</span> <strong id="body-alert-sec">12.0s</strong></span>
+        <span>☠️ <span id="body-alert-label">BODY FOUND</span> <strong id="body-alert-sec">12.0s</strong></span>
         <div class="body-alert-track"><div id="body-alert-fill" class="body-alert-fill"></div></div>
       </div>
       <div id="hud-boss" class="hud-pill boss-pill hidden">
@@ -229,7 +219,7 @@
         <div id="boss-pips" class="boss-pips"></div>
       </div>
       <div id="hud-hack" class="hud-pill hack-pill hidden">
-        <span><span id="hack-label">💻 INTERACTING</span> <strong id="hack-pct">0%</strong></span>
+        <span><span id="hack-label">💻 ACCESSING</span> <strong id="hack-pct">0%</strong></span>
         <div class="hack-track"><div id="hack-fill" class="hack-fill"></div></div>
       </div>
       <div id="hud-banner" class="hud-pill banner-pill hidden"></div>
@@ -240,90 +230,87 @@
       <div id="joy-knob" class="joy-knob"></div>
     </div>
 
-    <!-- BOTTOM CONTROLS (HOLD-TO-AIM ACTIVE ELEMENTAL SKILL + RECENTER) -->
+    <!-- BOTTOM CONTROLS: HOLD-TO-AIM SKILL (LEFT) + WEAPON STRIKE & RECENTER (RIGHT) -->
     <footer class="hud-bottom">
       <button id="btn-skill" class="skill-btn" aria-label="Hold and drag to aim elemental skill">
         <span id="skill-icon" class="skill-icon">🔥</span>
-        <span id="skill-label" class="skill-label">LASH</span>
+        <span id="skill-label" class="skill-label">FIREBALL</span>
         <span id="skill-sub" class="skill-sub">HOLD AIM</span>
       </button>
 
       <div class="bottom-hint-col">
         <div id="hud-sub-status" class="sub-status"></div>
-        <div id="joy-hint" class="joy-hint">DRAG MOVE · HOLD SKILL TO AIM · 2-FINGER CAMERA</div>
+        <div id="joy-hint" class="joy-hint">DRAG MOVE · HOLD SKILL · 2-FINGER CAM</div>
       </div>
 
-      <button id="btn-recenter" class="hud-pill recenter-btn hidden">⌖ RECENTER</button>
+      <div class="bottom-right-col">
+        <button id="btn-recenter" class="hud-pill recenter-btn hidden">⌖ RECENTER</button>
+        <button id="btn-attack" class="attack-btn" aria-label="Weapon Strike">
+          <span id="attack-icon" class="attack-icon">⚔️</span>
+          <span id="attack-label" class="attack-label">STRIKE</span>
+        </button>
+      </div>
     </footer>
 
     <!-- INTERACTIVE MINI-GAME 1: WIRE-CUTTING -->
     <div id="modal-minigame-wire" class="modal-backdrop hidden">
       <div class="modal-card mg-card">
         <div class="mg-header-row">
-          <span class="mg-kicker">⚡ SECURITY JUNCTION · WIRE-CUTTING</span>
+          <span class="mg-kicker">⚡ WIRE-CUTTING</span>
           <span id="mg-wire-timer" class="mg-timer">12.0s</span>
         </div>
-        <h2>SNIP FREQUENCY WIRES</h2>
-        <div id="mg-wire-order" class="mg-clue-box">CUT IN ORDER: CYAN → AMBER → CRIMSON</div>
+        <h2>CUT 3 FREQUENCY WIRES</h2>
+        <div id="mg-wire-order" class="mg-clue-box">ORDER: CYAN → AMBER → CRIMSON</div>
         <div id="mg-wire-list" class="wire-list"></div>
-        <button id="btn-wire-abort" class="btn-subtle">CANCEL (RETREAT)</button>
+        <button id="btn-wire-abort" class="btn-subtle">↩ STEP BACK (ESC)</button>
       </div>
     </div>
 
-    <!-- INTERACTIVE MINI-GAME 2: ENVIRONMENTAL 4-DIGIT KEYPAD -->
+    <!-- INTERACTIVE MINI-GAME 2: 4-DIGIT KEYPAD -->
     <div id="modal-minigame-keypad" class="modal-backdrop hidden">
       <div class="modal-card mg-card">
         <div class="mg-header-row">
-          <span class="mg-kicker">🔐 ENCRYPTED TERMINAL · KEYPAD</span>
-          <span id="mg-keypad-hint" class="mg-hint-badge">PIN NOT FOUND YET</span>
+          <span class="mg-kicker">🔐 KEYPAD OVERRIDE</span>
+          <span id="mg-keypad-hint" class="mg-hint-badge">FIND PIN NOTE</span>
         </div>
-        <h2>ENTER 4-DIGIT PASSCODE</h2>
+        <h2>ENTER 4-DIGIT PIN</h2>
         <div id="mg-keypad-display" class="keypad-display">_ _ _ _</div>
         <div id="mg-keypad-grid" class="keypad-grid"></div>
-        <button id="btn-keypad-abort" class="btn-subtle">STEP BACK</button>
+        <button id="btn-keypad-abort" class="btn-subtle">↩ STEP BACK (ESC)</button>
       </div>
     </div>
 
-    <!-- INTERACTIVE MINI-GAME 3: CONTRACT 5 ALIEN ENERGY CONDUIT ALIGNMENT -->
+    <!-- INTERACTIVE MINI-GAME 3: CONTRACT 5 ALIEN ENERGY CONDUIT -->
     <div id="modal-minigame-conduit" class="modal-backdrop hidden">
       <div class="modal-card mg-card mg-alien-card">
         <div class="mg-header-row">
-          <span class="mg-kicker alien">🛸 ORBITER-X · ENERGY CONDUIT</span>
+          <span class="mg-kicker alien">🛸 ALIEN CONDUIT</span>
           <span id="mg-conduit-timer" class="mg-timer">14.0s</span>
         </div>
-        <h2>ALIGN ALIEN GLYPH RINGS</h2>
-        <p class="modal-sub">Tap each ring to rotate its glowing plasma node to the top 12 o'clock emitter</p>
+        <h2>ALIGN GLYPH RINGS</h2>
         <div class="conduit-stage">
           <div class="conduit-beam"></div>
-          <button id="conduit-ring-0" class="conduit-ring ring-outer" data-ring="0" aria-label="Rotate Outer Ring">
-            <span class="conduit-node"></span>
-            <span class="conduit-glyph">◈</span>
-          </button>
-          <button id="conduit-ring-1" class="conduit-ring ring-mid" data-ring="1" aria-label="Rotate Middle Ring">
-            <span class="conduit-node"></span>
-            <span class="conduit-glyph">❖</span>
-          </button>
-          <button id="conduit-ring-2" class="conduit-ring ring-inner" data-ring="2" aria-label="Rotate Inner Ring">
-            <span class="conduit-node"></span>
-            <span class="conduit-glyph">✦</span>
-          </button>
+          <button id="conduit-ring-0" class="conduit-ring ring-outer" data-ring="0" aria-label="Outer Ring"><span class="conduit-node"></span><span class="conduit-glyph">◈</span></button>
+          <button id="conduit-ring-1" class="conduit-ring ring-mid" data-ring="1" aria-label="Middle Ring"><span class="conduit-node"></span><span class="conduit-glyph">❖</span></button>
+          <button id="conduit-ring-2" class="conduit-ring ring-inner" data-ring="2" aria-label="Inner Ring"><span class="conduit-node"></span><span class="conduit-glyph">✦</span></button>
           <div class="conduit-center-core">⚡</div>
         </div>
-        <button id="btn-conduit-abort" class="btn-subtle">DISENGAGE</button>
+        <button id="btn-conduit-abort" class="btn-subtle">↩ STEP BACK (ESC)</button>
       </div>
     </div>
 
-    <!-- PAUSE MODAL (DUAL MOBILE + DESKTOP CONTROLS GUIDE) -->
+    <!-- PAUSE MODAL -->
     <div id="modal-pause" class="modal-backdrop hidden">
       <div class="modal-card">
-        <h2>CONTRACT PAUSED</h2>
+        <h2>PAUSED</h2>
         <div class="controls-guide">
-          <div>• <strong>Move:</strong> Bottom-half drag or <code>WASD</code> / Arrows (<code>Shift</code> crouch)</div>
-          <div>• <strong>Aim Skill (0.3× Slow-Mo):</strong> Hold &amp; drag skill button (drag back to cancel) or hold <code>Space</code>/<code>F</code> + mouse</div>
-          <div>• <strong>3D Camera:</strong> 2-finger free pan / pinch zoom / 360° twist · Desktop: Right-drag orbit, Middle/Alt-drag pan, Wheel zoom, <code>R</code> recenter</div>
-          <div>• <strong>Auto-Takedown:</strong> Approach enemy blind spot (disabled on Ghost Heist)</div>
+          <div>• <strong>Move:</strong> Bottom drag or <code>WASD</code> / Arrows (<code>Shift</code> crouch)</div>
+          <div>• <strong>Weapon Strike:</strong> Tap ⚔️ or <code>J</code> / Left-Click</div>
+          <div>• <strong>Elemental Skill (0.3× Slow-Mo):</strong> Hold &amp; drag skill button or hold <code>Space</code>/<code>F</code> + mouse</div>
+          <div>• <strong>3D Camera:</strong> 2-finger pan/pinch/twist · Desktop: Right-drag / <code>Q</code><code>E</code> orbit, Middle-drag pan, Wheel zoom, <code>R</code> recenter</div>
+          <div>• <strong>Pause:</strong> Top-left <code>❚❚</code> or <code>P</code> / <code>Esc</code></div>
         </div>
-        <button id="btn-resume" class="btn-primary">RESUME</button>
+        <button id="btn-resume" class="btn-primary">▶ RESUME</button>
         <div class="modal-btn-row">
           <button id="btn-restart" class="btn-secondary">RESTART</button>
           <button id="btn-abort" class="btn-danger">ABORT</button>
@@ -331,61 +318,51 @@
       </div>
     </div>
 
-    <!-- LOW-HEALTH TACTICAL FIELD SUPPLY MODAL -->
+    <!-- LOW-HEALTH FIELD SUPPLY MODAL -->
     <div id="modal-supply" class="modal-backdrop hidden">
       <div class="modal-card supply-card">
-        <div class="supply-kicker">⚠️ LOW HEALTH · TACTICAL SUPPLY</div>
-        <h2>FIELD EMERGENCY KIT</h2>
+        <div class="supply-kicker">⚠️ LOW HEALTH · FIELD KIT</div>
+        <h2>EMERGENCY SUPPLY</h2>
         <div class="supply-wallet-row">
           <span>HP: <strong id="supply-hp-val" class="crimson">35/100</strong></span>
-          <span>FUNDS: <strong id="supply-funds-val" class="gold">$350</strong></span>
+          <span>FUNDS: <strong id="supply-funds-val" class="gold">$450</strong></span>
         </div>
-
         <div class="supply-options">
           <button id="btn-buy-bandage" class="supply-item-btn">
             <div class="supply-ico" style="background:rgba(76,245,166,0.18)">🩹</div>
-            <div class="supply-copy">
-              <strong>Buy Bandage</strong>
-              <span>Recover +55 HP immediately</span>
-            </div>
-            <span id="cost-bandage" class="supply-price">$80</span>
+            <div class="supply-copy"><strong>Bandage</strong><span>+55 HP immediately</span></div>
+            <span class="supply-price">$80</span>
           </button>
-
           <button id="btn-buy-armor" class="supply-item-btn">
             <div class="supply-ico" style="background:rgba(77,224,255,0.18)">🛡️</div>
-            <div class="supply-copy">
-              <strong>Add Protective Gear</strong>
-              <span>Equip Kevlar Vest (+50 Armor for this floor)</span>
-            </div>
-            <span id="cost-armor" class="supply-price">$140</span>
+            <div class="supply-copy"><strong>Kevlar Vest</strong><span>+50 Armor this floor</span></div>
+            <span class="supply-price">$140</span>
           </button>
         </div>
-
-        <button id="btn-supply-resume" class="btn-primary">▶ BACK TO ACTION</button>
+        <button id="btn-supply-resume" class="btn-primary">▶ RESUME</button>
       </div>
     </div>
 
-    <!-- ZERO-HEALTH DOWNED / PAID FLOOR REPLAY MODAL -->
+    <!-- ZERO-HEALTH DOWNED MODAL -->
     <div id="modal-downed" class="modal-backdrop hidden">
       <div class="modal-card downed-card">
         <div class="downed-icon">💀</div>
         <h2>AGENT DOWNED</h2>
-        <p id="downed-sub" class="modal-sub">Health reached zero on Floor 1.</p>
+        <p id="downed-sub" class="modal-sub">Health reached zero.</p>
         <div class="downed-info-box">
-          <div>Available Funds: <strong id="downed-funds" class="gold">$350</strong></div>
-          <div class="downed-note">Pay to replay this floor and keep your contract progress &amp; perks. Declining forfeits the entire contract with <strong>$0 earned</strong>.</div>
+          <div>Funds: <strong id="downed-funds" class="gold">$450</strong></div>
+          <div class="downed-note">Pay to replay this floor and keep progress, or forfeit with $0.</div>
         </div>
         <button id="btn-replay-floor" class="btn-primary btn-gold">💰 REPLAY FLOOR ($100)</button>
-        <button id="btn-forfeit-contract" class="btn-danger">✕ GIVE UP (LOSE PROGRESS &amp; $0)</button>
+        <button id="btn-forfeit-contract" class="btn-danger">✕ FORFEIT CONTRACT ($0)</button>
       </div>
     </div>
 
-    <!-- BETWEEN-FLOOR ROGUELIKE PERK MODAL -->
+    <!-- BETWEEN-FLOOR PERK MODAL -->
     <div id="modal-perk" class="modal-backdrop hidden">
       <div class="modal-card">
         <div id="perk-header" class="perk-kicker">FLOOR 1 CLEARED</div>
-        <h2>CHOOSE 1 RUN PERK</h2>
-        <p class="modal-sub">Temporary boost for the rest of this contract</p>
+        <h2>CHOOSE 1 PERK</h2>
         <div id="perk-cards" class="perk-list"></div>
       </div>
     </div>
