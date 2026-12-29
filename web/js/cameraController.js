@@ -1,21 +1,22 @@
 import * as THREE from '../vendor/three.module.min.js';
 
-// Full 3D tactical camera:
-// - Simultaneous two-finger rotation (360° yaw orbit) + two-finger pinch zoom
-// - One-finger vertical drag (top half, outside joystick zone) to scout rooms ahead
-// - Quick recenter + soft spring-back when ninja resumes moving
-// - Strict gesture isolation from floating joystick + desktop mouse/wheel support
+// Unrestricted Full 3D Tactical Camera:
+// - Simultaneous two-finger FREE PAN anywhere across the map (XZ plane)
+// - Two-finger PINCH zoom (birds-eye overview <-> tight tactical shoulder view)
+// - Two-finger 360° TWIST/ROTATE orbital camera around current focus point
+// - Desktop right-drag orbit, middle-drag / Alt-drag free pan, wheel zoom, Q/E rotate
+// - Quick-tap Recenter button + 3-second Floor Briefing isometric sweep intro
 
 export class CameraController {
   constructor(aspect) {
-    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.25, 150);
-    this.defaultYaw = 0.62; // Classic 3/4 isometric architectural diorama angle
-    this.defaultDistance = 16.8;
-    this.minDistance = 9.2;
-    this.maxDistance = 27.0;
-    this.minPitch = 0.76;
-    this.maxPitch = 1.06;
-    this.maxScoutDistance = 15.0;
+    this.camera = new THREE.PerspectiveCamera(42, aspect, 0.25, 160);
+    this.defaultYaw = 0.62;
+    this.defaultDistance = 17.5;
+    this.minDistance = 7.8;    // tight tactical shoulder view
+    this.maxDistance = 32.0;   // birds-eye floor overview
+    this.minPitch = 0.56;      // sleek tactical angle when zoomed in
+    this.maxPitch = 1.22;      // high birds-eye overview when zoomed out
+    this.maxScoutDistance = 26.0;
 
     this.currentYaw = this.defaultYaw;
     this.targetYaw = this.defaultYaw;
@@ -24,10 +25,12 @@ export class CameraController {
     this.currentFocus = new THREE.Vector3();
     this.currentScout = new THREE.Vector3();
     this.targetScout = new THREE.Vector3();
-    this.boundsX = [-12, 12];
-    this.boundsZ = [-16, 16];
+    this.boundsX = [-14, 14];
+    this.boundsZ = [-18, 18];
 
     this.isPanning = false;
+    this.briefingTimer = 0;
+    this.briefingTotal = 3.0;
     this.shakeIntensity = 0;
     this.lastOffsetFlag = false;
     this.onOffsetChange = null;
@@ -40,18 +43,26 @@ export class CameraController {
     this.camera.updateProjectionMatrix();
   }
 
-  configureForFloor(spawn, halfW, halfD) {
+  configureForFloor(spawn, halfW, halfD, playBriefingSweep = true) {
     this.boundsX = [-halfW, halfW];
     this.boundsZ = [-halfD, halfD];
-    this.currentYaw = this.defaultYaw;
+    this.currentYaw = playBriefingSweep ? this.defaultYaw - 0.55 : this.defaultYaw;
     this.targetYaw = this.defaultYaw;
-    this.currentDistance = this.defaultDistance;
+    this.currentDistance = playBriefingSweep ? 27.5 : this.defaultDistance;
     this.targetDistance = this.defaultDistance;
-    this.currentScout.set(0, 0, 0);
+    this.currentScout.set(0, 0, playBriefingSweep ? -5.0 : 0);
     this.targetScout.set(0, 0, 0);
     this.currentFocus.set(spawn.x, 0, spawn.z);
+    this.briefingTimer = playBriefingSweep ? this.briefingTotal : 0;
     this.applyTransform();
     this.checkOffsetFlag(true);
+  }
+
+  skipBriefingSweep() {
+    this.briefingTimer = 0;
+    this.targetScout.set(0, 0, 0);
+    this.targetDistance = this.defaultDistance;
+    this.targetYaw = this.defaultYaw;
   }
 
   recenter() {
@@ -76,12 +87,17 @@ export class CameraController {
     }
   }
 
-  applyScoutVerticalDelta(pixelDY) {
-    const panScale = 0.034 * (this.currentDistance / this.defaultDistance);
+  // Unrestricted 2D free pan across the entire map in camera-relative XZ coordinates!
+  applyFreePanDelta(pixelDX, pixelDY) {
+    const panScale = 0.032 * (this.currentDistance / this.defaultDistance);
     const fwdX = -Math.sin(this.currentYaw);
     const fwdZ = -Math.cos(this.currentYaw);
-    this.targetScout.x += fwdX * pixelDY * panScale;
-    this.targetScout.z += fwdZ * pixelDY * panScale;
+    const rightX = Math.cos(this.currentYaw);
+    const rightZ = -Math.sin(this.currentYaw);
+
+    this.targetScout.x += (-rightX * pixelDX + fwdX * pixelDY) * panScale;
+    this.targetScout.z += (-rightZ * pixelDX + fwdZ * pixelDY) * panScale;
+
     const len = Math.hypot(this.targetScout.x, this.targetScout.z);
     if (len > this.maxScoutDistance) {
       this.targetScout.x = (this.targetScout.x / len) * this.maxScoutDistance;
@@ -89,7 +105,11 @@ export class CameraController {
     }
   }
 
-  // Projects joystick (dx = right, dy = up) onto XZ floor relative to current 3D camera yaw
+  applyScoutVerticalDelta(pixelDY) {
+    this.applyFreePanDelta(0, pixelDY);
+  }
+
+  // Camera-relative movement direction (up on joystick/W always moves away from current camera yaw!)
   worldMoveDir(dx, dy) {
     const fwdX = -Math.sin(this.currentYaw);
     const fwdZ = -Math.cos(this.currentYaw);
@@ -106,8 +126,20 @@ export class CameraController {
   update(dt, playerPos, isPlayerMoving) {
     const cdt = Math.min(0.05, Math.max(0.001, dt));
 
+    if (this.briefingTimer > 0) {
+      this.briefingTimer = Math.max(0, this.briefingTimer - cdt);
+      const t = 1 - this.briefingTimer / this.briefingTotal;
+      const ease = 1 - Math.pow(1 - t, 3);
+      this.currentYaw = (this.defaultYaw - 0.55) + 0.55 * ease;
+      this.currentDistance = 27.5 + (this.defaultDistance - 27.5) * ease;
+      this.currentScout.set(0, 0, -5.0 * (1 - ease));
+      this.currentFocus.set(playerPos.x + this.currentScout.x, 0, playerPos.z + this.currentScout.z);
+      this.applyTransform();
+      return;
+    }
+
     if (isPlayerMoving && !this.isPanning) {
-      const f = Math.min(1, 3.2 * cdt);
+      const f = Math.min(1, 2.8 * cdt);
       this.targetScout.x += (0 - this.targetScout.x) * f;
       this.targetScout.z += (0 - this.targetScout.z) * f;
       if (Math.hypot(this.targetScout.x, this.targetScout.z) < 0.04) {
@@ -159,7 +191,7 @@ export class CameraController {
       vert + sy,
       fz + Math.cos(this.currentYaw) * horiz
     );
-    this.camera.lookAt(fx, 0, fz);
+    this.camera.lookAt(fx, 0.35, fz);
   }
 
   checkOffsetFlag(force) {

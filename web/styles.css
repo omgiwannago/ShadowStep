@@ -459,11 +459,18 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
+  max-width: 39vw;
   pointer-events: auto;
   cursor: pointer;
 }
+#hud-floor {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-.pause-glyph { font-size: 9px; opacity: 0.72; }
+.pause-glyph { font-size: 9px; opacity: 0.72; flex-shrink: 0; }
 
 .hud-center {
   position: relative;
@@ -471,12 +478,13 @@ html, body {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  flex-shrink: 0;
 }
 
 .cash-pill-gold {
   background: linear-gradient(180deg, rgba(196, 152, 58, 0.94), rgba(140, 102, 32, 0.94));
   border-color: rgba(255, 224, 128, 0.78);
-  padding: 5px 11px;
+  padding: 5px 10px;
 }
 .cash-pill-gold .cash-val { color: #ffffff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
 .bill-icon { font-size: 12px; line-height: 1; }
@@ -504,7 +512,7 @@ html, body {
 }
 .combo-fill { height: 100%; background: #fff3b0; }
 
-.hud-right { text-align: right; max-width: 42vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9.5px; padding: 6px 8px; }
+.hud-right { text-align: right; min-width: 0; max-width: 39vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 9.5px; padding: 6px 8px; }
 .hud-right.goal-ready { color: var(--emerald); border-color: rgba(76, 245, 166, 0.55); background: rgba(10, 38, 26, 0.88); }
 
 .hud-goal-btn {
@@ -515,6 +523,11 @@ html, body {
   cursor: pointer;
   border-color: rgba(77, 224, 255, 0.42);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.1s ease;
+}
+#hud-goal-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .hud-goal-btn:active { transform: scale(0.96); }
 .hud-goal-btn.open {
@@ -1242,127 +1255,469 @@ html, body {
   background: linear-gradient(90deg, #ff922b, #ffd43b);
 }
 
-/* Bottom-Left Passive Auto-Power Indicator Pill (replaces manual skill button!) */
-.power-auto-pill {
+/* ---------- V8 NOCTURNAL OVERHAUL: LOCKED CONTRACTS, SLOW-MO AIM, FLOOR BRIEFING & MINI-GAMES ---------- */
+.contract-picker.locked {
+  border-color: rgba(255, 92, 114, 0.42);
+  background: rgba(34, 14, 24, 0.56);
+}
+.contract-badge-row {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 10px;
-  margin-bottom: 18px;
-  border-radius: 14px;
-  border: 1.5px solid rgba(255, 107, 56, 0.55);
-  background: rgba(12, 18, 28, 0.84);
-  pointer-events: none;
+  justify-content: center;
+  gap: 6px;
 }
-.power-auto-ico { font-size: 18px; line-height: 1; }
-.power-auto-text { display: flex; flex-direction: column; text-align: left; line-height: 1.15; }
-.power-auto-text strong { font-size: 9.5px; font-weight: 900; color: #fff; letter-spacing: 0.05em; }
-.power-auto-text span { font-size: 8px; font-weight: 800; color: var(--emerald); letter-spacing: 0.08em; }
-
-/* Sniper Overwatch Scope Overlay (Floor 3) */
-.sniper-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 8;
-  pointer-events: none;
-}
-.sniper-lens {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.sniper-vignette {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at 50% 50%,
-    rgba(0, 0, 0, 0) 27%,
-    rgba(6, 12, 20, 0.35) 39%,
-    rgba(4, 8, 14, 0.88) 54%,
-    rgba(2, 4, 8, 0.96) 100%
-  );
-}
-.sniper-reticle {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(68vw, 270px);
-  height: min(68vw, 270px);
-}
-.reticle-ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 2px solid rgba(98, 236, 255, 0.72);
-  box-shadow: 0 0 22px rgba(98, 236, 255, 0.25), inset 0 0 18px rgba(98, 236, 255, 0.16);
-}
-.reticle-line-h {
-  position: absolute;
-  left: -18%;
-  right: -18%;
-  top: 50%;
-  height: 1.5px;
-  background: linear-gradient(90deg, rgba(98,236,255,0.12), rgba(98,236,255,0.78) 44%, transparent 48%, transparent 52%, rgba(98,236,255,0.78) 56%, rgba(98,236,255,0.12));
-}
-.reticle-line-v {
-  position: absolute;
-  top: -18%;
-  bottom: -18%;
-  left: 50%;
-  width: 1.5px;
-  background: linear-gradient(180deg, rgba(98,236,255,0.12), rgba(98,236,255,0.78) 44%, transparent 48%, transparent 52%, rgba(98,236,255,0.78) 56%, rgba(98,236,255,0.12));
-}
-.reticle-dot {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 8px;
-  height: 8px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: #ff3b47;
-  box-shadow: 0 0 10px #ff3b47, 0 0 2px #fff;
-}
-.sniper-controls {
-  position: fixed;
-  right: 16px;
-  bottom: calc(var(--safe-bottom) + 34px);
-  z-index: 15;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  pointer-events: auto;
-}
-.sniper-zoom-btn {
-  padding: 9px 14px;
+.contract-lock-pill {
+  padding: 2px 7px;
   border-radius: 999px;
-  border: 1.5px solid rgba(98, 236, 255, 0.65);
-  background: rgba(10, 18, 30, 0.90);
-  color: #a5f3fc;
+  background: rgba(255, 68, 92, 0.22);
+  border: 1px solid rgba(255, 92, 114, 0.55);
+  color: #ff8ea0;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+.btn-primary.btn-locked,
+.btn-primary:disabled {
+  background: rgba(255, 255, 255, 0.10) !important;
+  color: rgba(255, 255, 255, 0.55) !important;
+  border: 1px solid rgba(255, 92, 114, 0.35);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.slowmo-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(56, 232, 255, 0.0) 48%, rgba(28, 128, 224, 0.32) 100%);
+  box-shadow: inset 0 0 58px 14px rgba(56, 232, 255, 0.45);
+}
+
+.ghost-pill {
+  background: rgba(36, 16, 62, 0.90);
+  border-color: rgba(192, 132, 252, 0.72);
+  color: #e9d5ff;
+}
+.speed-pill {
+  background: rgba(58, 24, 12, 0.92);
+  border-color: rgba(255, 160, 56, 0.85);
+  color: #ffd89b;
+}
+.speed-pill.urgent {
+  background: rgba(84, 12, 22, 0.95);
+  border-color: #ff3b5c;
+  color: #ffd1d9;
+  animation: lowHpPulse 0.45s ease-in-out infinite alternate;
+}
+
+/* Hold-to-Aim Skill Button Enhancements */
+.skill-btn {
+  width: 78px;
+  height: 78px;
+  position: relative;
+  touch-action: none;
+  transition: transform 0.12s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+.skill-sub {
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: rgba(255, 255, 255, 0.72);
+}
+.skill-btn.aiming {
+  transform: scale(1.10);
+  box-shadow: 0 0 28px rgba(56, 232, 255, 0.78);
+}
+.skill-btn.cancelled {
+  border-color: #ff4757 !important;
+  box-shadow: 0 0 22px rgba(255, 71, 87, 0.72);
+  background: rgba(68, 12, 20, 0.92);
+}
+.skill-btn.ghost-disabled {
+  opacity: 0.44;
+  filter: grayscale(0.75);
+}
+
+.controls-guide code {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--cyan);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.contract-unlock-pill {
+  background: linear-gradient(135deg, rgba(76, 245, 166, 0.22), rgba(56, 232, 255, 0.22));
+  border: 1.5px solid rgba(76, 245, 166, 0.75);
+  color: #a7f3d0;
+  border-radius: 14px;
+  padding: 8px 12px;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  box-shadow: 0 0 16px rgba(76, 245, 166, 0.28);
+}
+
+/* ---------- 3-SECOND BLUEPRINT TACTICAL FLOOR BRIEFING ---------- */
+.floor-briefing {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: radial-gradient(circle at 50% 45%, rgba(10, 20, 38, 0.58), rgba(4, 7, 15, 0.84));
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  cursor: pointer;
+}
+.briefing-card {
+  position: relative;
+  width: min(352px, 100%);
+  border-radius: 22px;
+  padding: 18px 18px 15px;
+  background: linear-gradient(160deg, rgba(10, 22, 42, 0.94), rgba(7, 12, 24, 0.96));
+  border: 1.6px solid rgba(56, 232, 255, 0.58);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72), 0 0 28px rgba(56, 232, 255, 0.18);
+  overflow: hidden;
+  text-align: center;
+  animation: briefSlideIn 0.34s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+@keyframes briefSlideIn {
+  from { opacity: 0; transform: translateY(18px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.briefing-grid-bg {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.22;
+  background-image:
+    linear-gradient(rgba(56, 232, 255, 0.25) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 232, 255, 0.25) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.briefing-top {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--cyan);
+}
+.brief-floor-tag {
+  background: rgba(56, 232, 255, 0.18);
+  border: 1px solid rgba(56, 232, 255, 0.5);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.briefing-radar-wrap {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  margin: 12px auto 8px;
+  display: grid;
+  place-items: center;
+}
+.briefing-radar {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.radar-ring {
+  fill: none;
+  stroke: rgba(56, 232, 255, 0.42);
+  stroke-width: 1.4;
+}
+.radar-ring.dashed { stroke-dasharray: 4 4; stroke: rgba(56, 232, 255, 0.6); }
+.radar-axis { stroke: rgba(56, 232, 255, 0.24); stroke-width: 1; }
+.radar-sweep {
+  fill: rgba(56, 232, 255, 0.26);
+  transform-origin: 60px 60px;
+  animation: radarSpin 2.2s linear infinite;
+}
+@keyframes radarSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.radar-core { fill: #38e8ff; }
+.brief-target-icon {
+  position: relative;
+  z-index: 2;
+  font-size: 32px;
+  filter: drop-shadow(0 0 10px rgba(56, 232, 255, 0.75));
+}
+.brief-zone {
+  position: relative;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: rgba(255, 255, 255, 0.68);
+}
+.brief-mission-title {
+  position: relative;
+  margin-top: 3px;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+}
+.brief-desc {
+  position: relative;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.42;
+  color: rgba(226, 238, 255, 0.88);
+}
+.brief-tags {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.brief-tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e2eeff;
+}
+.brief-progress-track {
+  position: relative;
+  margin-top: 13px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.brief-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #38e8ff, #4cf5a6);
+  transition: width 0.06s linear;
+}
+.brief-skip-hint {
+  position: relative;
+  margin-top: 7px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  color: rgba(255, 255, 255, 0.56);
+}
+
+/* ---------- INTERACTIVE SABOTAGE MINI-GAME MODALS ---------- */
+.mg-card {
+  gap: 11px;
+  border-color: rgba(56, 232, 255, 0.42);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.75);
+}
+.mg-alien-card {
+  border-color: rgba(192, 77, 255, 0.65);
+  background: linear-gradient(165deg, #110c24, #090616);
+}
+.mg-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.mg-kicker {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--cyan);
+}
+.mg-kicker.alien { color: #d884ff; }
+.mg-timer {
   font-size: 12px;
   font-weight: 900;
-  cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 71, 87, 0.22);
+  border: 1px solid rgba(255, 71, 87, 0.6);
+  color: #ff9eaa;
 }
-.sniper-fire-btn {
-  width: 82px;
-  height: 82px;
-  border-radius: 50%;
-  border: 3px solid #ff9494;
-  background: radial-gradient(circle at 35% 30%, #ff4757, #b81426);
-  color: #fff;
-  font-size: 24px;
+.mg-hint-badge {
+  font-size: 10px;
   font-weight: 900;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(76, 245, 166, 0.16);
+  border: 1px solid rgba(76, 245, 166, 0.48);
+  color: var(--emerald);
+}
+.mg-clue-box {
+  background: rgba(56, 232, 255, 0.10);
+  border: 1px solid rgba(56, 232, 255, 0.34);
+  border-radius: 12px;
+  padding: 9px 10px;
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #e0f7ff;
+}
+
+/* Wire-Cutting */
+.wire-list {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  cursor: pointer;
-  box-shadow: 0 0 24px rgba(255, 56, 76, 0.65);
+  gap: 9px;
 }
-.sniper-fire-btn span { font-size: 10px; letter-spacing: 0.1em; }
-.sniper-fire-btn:active { transform: scale(0.93); }
-.sniper-fire-btn:disabled { opacity: 0.45; }
+.wire-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.6px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.wire-line {
+  flex: 1;
+  height: 7px;
+  margin: 0 12px;
+  border-radius: 999px;
+  box-shadow: 0 0 12px currentColor;
+}
+.wire-btn.cut {
+  opacity: 0.42;
+  cursor: default;
+  border-style: dashed;
+}
+.wire-btn.cut .wire-line {
+  background: transparent !important;
+  border-top: 3px dashed rgba(255, 255, 255, 0.35);
+  box-shadow: none;
+  height: 0;
+}
+
+/* 4-Digit Keypad */
+.keypad-display {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  padding: 12px 10px;
+  border-radius: 14px;
+  background: #07101c;
+  border: 1.5px solid rgba(56, 232, 255, 0.5);
+  color: #38f2ff;
+  text-shadow: 0 0 12px rgba(56, 242, 255, 0.55);
+}
+.keypad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.keypad-key {
+  padding: 13px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 17px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.keypad-key:active { transform: scale(0.94); background: rgba(56, 232, 255, 0.25); }
+.keypad-key.key-clr { font-size: 12px; color: #ff8e9b; }
+.keypad-key.key-ok { font-size: 12px; background: rgba(76, 245, 166, 0.22); border-color: rgba(76, 245, 166, 0.6); color: #86efac; }
+
+/* Contract 5 Alien Energy Conduit Rings */
+.conduit-stage {
+  position: relative;
+  width: 224px;
+  height: 224px;
+  margin: 4px auto;
+  display: grid;
+  place-items: center;
+}
+.conduit-beam {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 4px;
+  height: 118px;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #4dff88, rgba(77, 255, 136, 0.15));
+  box-shadow: 0 0 12px #4dff88;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 1;
+}
+.conduit-ring {
+  position: absolute;
+  border-radius: 50%;
+  background: transparent;
+  border: 5px solid rgba(192, 77, 255, 0.52);
+  box-shadow: inset 0 0 14px rgba(192, 77, 255, 0.25), 0 0 14px rgba(192, 77, 255, 0.25);
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(0.2, 0.85, 0.3, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.conduit-ring.ring-outer { width: 212px; height: 212px; z-index: 2; }
+.conduit-ring.ring-mid { width: 150px; height: 150px; z-index: 3; }
+.conduit-ring.ring-inner { width: 92px; height: 92px; z-index: 4; }
+.conduit-ring.aligned {
+  border-color: #4dff88;
+  box-shadow: inset 0 0 16px rgba(77, 255, 136, 0.4), 0 0 18px rgba(77, 255, 136, 0.55);
+}
+.conduit-node {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #c04dff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 14px #c04dff;
+}
+.conduit-ring.aligned .conduit-node {
+  background: #4dff88;
+  box-shadow: 0 0 16px #4dff88;
+}
+.conduit-glyph {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.65);
+  pointer-events: none;
+}
+.conduit-center-core {
+  position: relative;
+  z-index: 5;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #c04dff, #3b1366);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  display: grid;
+  place-items: center;
+  font-size: 17px;
+  pointer-events: none;
+}
+
 

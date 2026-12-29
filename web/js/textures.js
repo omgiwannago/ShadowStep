@@ -1,5 +1,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 
+// Nocturnal PBR Procedural Texture & Material Factory for All 5 Biomes
+// (Urban Corporate, Whispering Bamboo Jungle, St. Jude's Academy, Industrial Core, Orbiter-X Mothership)
+
 const cache = new Map();
 
 function makeCanvasTexture(key, w, h, draw, repeatX = 1, repeatY = 1) {
@@ -24,44 +27,49 @@ function makeCanvasTexture(key, w, h, draw, repeatX = 1, repeatY = 1) {
   return tex;
 }
 
-function clayBumpTexture() {
-  if (cache.has('clay_bump')) return cache.get('clay_bump');
+function fabricMicroBump() {
+  if (cache.has('fabric_bump')) return cache.get('fabric_bump');
   const c = document.createElement('canvas');
   c.width = 128; c.height = 128;
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#808080';
   ctx.fillRect(0, 0, 128, 128);
   let seed = 42;
-  for (let i = 0; i < 380; i++) {
+  for (let i = 0; i < 420; i++) {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     const x = seed % 128;
     seed = (seed * 1664525 + 1013904223) >>> 0;
     const y = seed % 128;
-    const r = (seed % 5) + 2;
-    ctx.fillStyle = (seed & 1) ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.07)';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillStyle = (seed & 1) ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+    ctx.fillRect(x, y, 3, 2);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  cache.set('clay_bump', tex);
+  cache.set('fabric_bump', tex);
   return tex;
 }
 
-export function clayMaterial(color, roughness = 0.72, metalness = 0.04) {
+export function clayMaterial(color, roughness = 0.68, metalness = 0.08, emissiveHex = 0x000000, emissiveIntensity = 0) {
   return new THREE.MeshStandardMaterial({
     color,
     roughness,
     metalness,
-    bumpMap: clayBumpTexture(),
-    bumpScale: 0.012
+    emissive: emissiveHex,
+    emissiveIntensity,
+    bumpMap: fabricMicroBump(),
+    bumpScale: 0.015
   });
 }
 
-export function metalMaterial(color, roughness = 0.30, metalness = 0.75) {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
+export function metalMaterial(color, roughness = 0.28, metalness = 0.80) {
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness,
+    metalness,
+    bumpMap: fabricMicroBump(),
+    bumpScale: 0.008
+  });
 }
 
 export function glowingMaterial(color, opacity = 1.0) {
@@ -73,86 +81,177 @@ export function glowingMaterial(color, opacity = 1.0) {
   });
 }
 
-// Bright architectural stone-concrete floor tiles (matches diorama reference)
-export function modernFloorMaterial(repX, repZ, tintHex = 0x9aa4ae) {
-  const base = new THREE.Color(tintHex);
-  const key = `floor_${tintHex}`;
-  const map = makeCanvasTexture(key, 256, 256, (ctx, w, h) => {
-    const r = Math.round(base.r * 255);
-    const g = Math.round(base.g * 255);
-    const b = Math.round(base.b * 255);
-    // Grout lines
-    ctx.fillStyle = `rgb(${Math.max(0, r - 38)},${Math.max(0, g - 38)},${Math.max(0, b - 36)})`;
-    ctx.fillRect(0, 0, w, h);
+export function iceCrystalMaterial(color = 0x7dd3fc) {
+  return new THREE.MeshPhysicalMaterial({
+    color,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 0.48,
+    roughness: 0.10,
+    metalness: 0.18,
+    transparent: true,
+    opacity: 0.88,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08
+  });
+}
 
+// Biome-Specific Nocturnal Floor Textures (Dark Slate, Mossy Ruins, Campus Terrazzo, Refinery Steel, Alien Bioluminescent Alloy)
+export function biomeFloorMaterial(biome, repX, repZ, tintHex = 0x334155) {
+  const key = `bfloor_${biome}_${tintHex}`;
+  const map = makeCanvasTexture(key, 256, 256, (ctx, w, h) => {
+    const r = Math.min(255, ((tintHex >> 16) & 255) + 18);
+    const g = Math.min(255, ((tintHex >> 8) & 255) + 20);
+    const b = Math.min(255, (tintHex & 255) + 24);
+
+    if (biome === 'alien') {
+      // Curved obsidian alloy deck with glowing violet & cyan bioluminescent floor veins!
+      ctx.fillStyle = '#120d26';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(5, 5, w - 10, h - 10);
+      // Hex / circuit bioluminescent veins
+      ctx.strokeStyle = 'rgba(192,77,255,0.58)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 64); ctx.lineTo(64, 64); ctx.lineTo(96, 96); ctx.lineTo(160, 96); ctx.lineTo(192, 64); ctx.lineTo(256, 64);
+      ctx.moveTo(64, 0); ctx.lineTo(64, 256);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(56,242,255,0.48)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 192); ctx.lineTo(110, 192); ctx.lineTo(140, 160); ctx.lineTo(256, 160);
+      ctx.stroke();
+      ctx.fillStyle = '#4dff88';
+      ctx.fillRect(61, 61, 6, 6);
+      ctx.fillRect(189, 61, 6, 6);
+      return;
+    }
+
+    if (biome === 'jungle') {
+      // Moonlit ancient flagstones with dark moss seams
+      ctx.fillStyle = '#16281d';
+      ctx.fillRect(0, 0, w, h);
+      const ts = w / 2;
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 2; col++) {
+          const d = ((row * 3 + col * 5) % 9) - 4;
+          ctx.fillStyle = `rgb(${Math.max(0, r + d)},${Math.max(0, g + d + 6)},${Math.max(0, b + d)})`;
+          ctx.fillRect(col * ts + 6, row * ts + 6, ts - 12, ts - 12);
+        }
+      }
+      ctx.fillStyle = 'rgba(64,168,104,0.34)';
+      ctx.fillRect(0, 122, w, 12);
+      ctx.fillRect(122, 0, 12, h);
+      return;
+    }
+
+    if (biome === 'industrial') {
+      // Riveted steel diamond-plate refinery floor
+      ctx.fillStyle = `rgb(${Math.max(0, r - 10)},${Math.max(0, g - 10)},${Math.max(0, b - 8)})`;
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(255,155,70,0.22)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      for (let y = 16; y < h; y += 32) {
+        for (let x = 16; x < w; x += 32) {
+          ctx.fillRect(x, y, 8, 3);
+          ctx.fillRect(x + 14, y + 14, 3, 8);
+        }
+      }
+      return;
+    }
+
+    if (biome === 'academy') {
+      // Nocturnal waxed terrazzo hallway tiles
+      ctx.fillStyle = '#22283a';
+      ctx.fillRect(0, 0, w, h);
+      const ts = w / 2;
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 2; col++) {
+          const alt = (row + col) % 2 === 0 ? 8 : -5;
+          ctx.fillStyle = `rgb(${r + alt},${g + alt},${b + alt})`;
+          ctx.fillRect(col * ts + 2, row * ts + 2, ts - 4, ts - 4);
+        }
+      }
+      return;
+    }
+
+    // Default Biome 1: Nocturnal Corporate Polished Dark Slate Tiles
+    ctx.fillStyle = `rgb(${Math.max(0, r - 16)},${Math.max(0, g - 16)},${Math.max(0, b - 14)})`;
+    ctx.fillRect(0, 0, w, h);
     const ts = w / 2;
-    const offsets = [0, 6, -5, 4];
+    const offsets = [0, 7, -5, 4];
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < 2; col++) {
         const d = offsets[(row * 2 + col) % 4];
         ctx.fillStyle = `rgb(${Math.min(255, r + d)},${Math.min(255, g + d)},${Math.min(255, b + d)})`;
         ctx.fillRect(col * ts + 3, row * ts + 3, ts - 6, ts - 6);
-        // Subtle architectural top-left sheen
-        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.strokeStyle = 'rgba(130,200,255,0.22)';
         ctx.lineWidth = 1.5;
         ctx.strokeRect(col * ts + 4, row * ts + 4, ts - 8, ts - 8);
       }
     }
-    // Fine concrete speckle
-    let seed = 1337;
-    for (let i = 0; i < 240; i++) {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      const px = seed % 256;
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      const py = seed % 256;
-      ctx.fillStyle = (seed & 1) ? 'rgba(255,255,255,0.06)' : 'rgba(20,30,40,0.06)';
-      ctx.fillRect(px, py, 2, 2);
-    }
   }, repX, repZ);
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.48, metalness: 0.08 });
+  return new THREE.MeshStandardMaterial({
+    map,
+    roughness: biome === 'alien' ? 0.30 : (biome === 'jungle' ? 0.78 : 0.42),
+    metalness: biome === 'alien' || biome === 'industrial' ? 0.38 : 0.14
+  });
 }
 
-// Crisp modern mint-sage / cool alabaster architectural interior plaster walls
-export function concreteWallMaterial(repX = 2, repY = 1, tintHex = 0xbecbc8) {
-  const base = new THREE.Color(tintHex);
-  const key = `wall_${tintHex}`;
+export function modernFloorMaterial(repX, repZ, tintHex = 0x2a3444, biome = 'corporate') {
+  return biomeFloorMaterial(biome, repX, repZ, tintHex);
+}
+
+export function concreteWallMaterial(repX = 2, repY = 1, tintHex = 0x3a4658, biome = 'corporate') {
+  const key = `bwall_${biome}_${tintHex}`;
   const map = makeCanvasTexture(key, 256, 256, (ctx, w, h) => {
-    const r = Math.round(base.r * 255);
-    const g = Math.round(base.g * 255);
-    const b = Math.round(base.b * 255);
+    const r = Math.min(255, ((tintHex >> 16) & 255) + 22);
+    const g = Math.min(255, ((tintHex >> 8) & 255) + 24);
+    const b = Math.min(255, (tintHex & 255) + 28);
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle vertical plaster panel seams
-    ctx.strokeStyle = 'rgba(55,70,78,0.16)';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(128, 0); ctx.lineTo(128, h); ctx.stroke();
-
-    // Clean modern dark baseboard along bottom edge
-    ctx.fillStyle = '#53606b';
-    ctx.fillRect(0, h - 22, w, 22);
-    ctx.fillStyle = 'rgba(255,255,255,0.18)';
-    ctx.fillRect(0, h - 24, w, 2);
-
-    // Subtle matte wall texture
-    let seed = 9001;
-    for (let i = 0; i < 160; i++) {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      const px = seed % 256;
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      const py = seed % (h - 28);
-      ctx.fillStyle = (seed & 1) ? 'rgba(255,255,255,0.05)' : 'rgba(30,45,55,0.04)';
-      ctx.fillRect(px, py, 6, 6);
+    if (biome === 'alien') {
+      // Obsidian curved hull ribs + glowing plasma accent trim
+      ctx.fillStyle = '#120d26';
+      ctx.fillRect(0, h - 30, w, 30);
+      ctx.fillStyle = '#c04dff';
+      ctx.fillRect(0, h - 32, w, 4);
+      ctx.strokeStyle = 'rgba(56,242,255,0.30)';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(64, 0); ctx.lineTo(64, h - 32); ctx.moveTo(192, 0); ctx.lineTo(192, h - 32); ctx.stroke();
+    } else if (biome === 'industrial') {
+      // Hazard yellow/black baseboard + steel panels
+      ctx.fillStyle = '#1e1918';
+      ctx.fillRect(0, h - 26, w, 26);
+      ctx.fillStyle = '#f59e0b';
+      for (let x = -20; x < w; x += 36) {
+        ctx.beginPath(); ctx.moveTo(x, h); ctx.lineTo(x + 16, h - 24); ctx.lineTo(x + 28, h - 24); ctx.lineTo(x + 12, h); ctx.fill();
+      }
+    } else {
+      ctx.strokeStyle = 'rgba(15,20,30,0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(128, 0); ctx.lineTo(128, h); ctx.stroke();
+      ctx.fillStyle = '#1a2230';
+      ctx.fillRect(0, h - 24, w, 24);
+      ctx.fillStyle = 'rgba(120,210,255,0.22)';
+      ctx.fillRect(0, h - 26, w, 2);
     }
   }, repX, repY);
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.68, metalness: 0.04 });
+  return new THREE.MeshStandardMaterial({
+    map,
+    roughness: biome === 'alien' ? 0.35 : 0.65,
+    metalness: biome === 'alien' || biome === 'industrial' ? 0.45 : 0.10
+  });
 }
 
-export function glassPartitionMaterial() {
+export function glassPartitionMaterial(tintHex = 0x56b4f5) {
   return new THREE.MeshPhysicalMaterial({
-    color: 0xaad8f5,
+    color: tintHex,
     roughness: 0.08,
-    metalness: 0.1,
+    metalness: 0.12,
     transparent: true,
     opacity: 0.34,
     depthWrite: false,
@@ -160,227 +259,200 @@ export function glassPartitionMaterial() {
   });
 }
 
-export function metalGrateMaterial(repX = 2, repZ = 2) {
-  const map = makeCanvasTexture('grate_v2', 128, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#181e26';
+export function metalGrateMaterial(repX = 2, repZ = 2, biome = 'corporate') {
+  const key = `grate_${biome}`;
+  const map = makeCanvasTexture(key, 128, 128, (ctx, w, h) => {
+    ctx.fillStyle = biome === 'alien' ? '#130e26' : '#1b222c';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#7c8896';
-    ctx.fillRect(0, 0, w, 10); ctx.fillRect(0, h - 10, w, 10);
-    ctx.fillRect(0, 0, 10, h); ctx.fillRect(w - 10, 0, 10, h);
-    for (let x = 20; x < 112; x += 18) {
-      ctx.fillStyle = '#758290'; ctx.fillRect(x, 10, 7, h - 20);
-      ctx.fillStyle = '#a5b2c2'; ctx.fillRect(x, 10, 2, h - 20);
+    ctx.strokeStyle = biome === 'alien' ? '#8b5cf6' : '#4b5a6e';
+    ctx.lineWidth = 4;
+    for (let i = 0; i <= w; i += 16) {
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(w, i); ctx.stroke();
     }
-    for (let y = 24; y < 108; y += 22) {
-      ctx.fillStyle = '#6c7987'; ctx.fillRect(10, y, w - 20, 6);
-    }
+    ctx.strokeStyle = biome === 'alien' ? '#4dff88' : '#f59e0b';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
   }, repX, repZ);
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.36, metalness: 0.72 });
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.32, metalness: 0.78 });
 }
 
-export function silentCarpetMaterial(accentHex) {
-  const c = new THREE.Color(accentHex);
-  const key = `carpet_v2_${accentHex}`;
+export function silentCarpetMaterial(repX = 2, repZ = 2, biome = 'corporate') {
+  const key = `carpet_${biome}`;
   const map = makeCanvasTexture(key, 128, 128, (ctx, w, h) => {
-    ctx.fillStyle = `rgb(${Math.round(52 + c.r * 55)},${Math.round(62 + c.g * 55)},${Math.round(78 + c.b * 65)})`;
+    const bg = biome === 'alien' ? '#0e2d3b' : (biome === 'jungle' ? '#162b1d' : '#261828');
+    const stripe = biome === 'alien' ? 'rgba(56,242,255,0.22)' : (biome === 'jungle' ? 'rgba(76,245,158,0.16)' : 'rgba(186,104,200,0.18)');
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    for (let y = 0; y < h; y += 6) ctx.fillRect(0, y, w, 2);
-    for (let x = 0; x < w; x += 12) ctx.fillRect(x, 0, 1, h);
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(6, 6, w - 12, h - 12);
-  }, 1, 1);
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.94, metalness: 0.0 });
+    ctx.fillStyle = stripe;
+    for (let y = 0; y < h; y += 10) ctx.fillRect(0, y, w, 3);
+    ctx.strokeStyle = biome === 'alien' ? '#38f2ff' : 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+  }, repX, repZ);
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.92, metalness: 0.02 });
 }
 
 export function walnutWoodMaterial() {
-  const map = makeCanvasTexture('wood_v2', 256, 256, (ctx, w, h) => {
-    for (let y = 0; y < h; y += 16) {
-      ctx.fillStyle = ((y / 16) % 2 === 0) ? '#7a5436' : '#8c6442';
-      ctx.fillRect(0, y, w, 14);
-      ctx.fillStyle = '#4e331f';
-      ctx.fillRect(0, y + 14, w, 2);
-    }
-  }, 1, 1);
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.04 });
-}
-
-export function serverRackFrontMaterial(accentHex) {
-  const c = new THREE.Color(accentHex);
-  const led = `rgb(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)})`;
-  const map = makeCanvasTexture(`server_v2_${accentHex}`, 128, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#1e242e';
+  const map = makeCanvasTexture('walnut_v8', 128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#3b261c';
     ctx.fillRect(0, 0, w, h);
-    for (let row = 0; row < 8; row++) {
-      const y = row * 30 + 10;
-      ctx.fillStyle = '#303947';
-      ctx.fillRect(10, y, w - 20, 22);
-      ctx.fillStyle = '#10141c';
-      for (let s = 0; s < 4; s++) ctx.fillRect(16 + s * 16, y + 7, 11, 8);
-      ctx.fillStyle = '#3ef5a0';
-      ctx.beginPath(); ctx.arc(w - 30, y + 11, 3.3, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = led;
-      ctx.beginPath(); ctx.arc(w - 19, y + 11, 2.8, 0, Math.PI * 2); ctx.fill();
-    }
-  }, 1, 1);
-  return new THREE.MeshStandardMaterial({
-    map,
-    emissive: new THREE.Color(0x28d688),
-    emissiveIntensity: 0.28,
-    roughness: 0.38,
-    metalness: 0.58
+    ctx.fillStyle = 'rgba(22,12,8,0.34)';
+    for (let y = 0; y < h; y += 8) ctx.fillRect(0, y, w, 2);
   });
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.56, metalness: 0.08 });
 }
 
-// Unmistakable Computer Terminal Screen (Code Display -> Green Hacked)
-export function computerScreenMaterial(hacked = false) {
-  const key = hacked ? 'term_screen_ok' : 'term_screen_hack';
-  const map = makeCanvasTexture(key, 256, 160, (ctx, w, h) => {
-    ctx.fillStyle = hacked ? '#0b2d1f' : '#082233';
+export function serverRackFrontMaterial(biome = 'corporate') {
+  const key = `rack_${biome}`;
+  const map = makeCanvasTexture(key, 128, 256, (ctx, w, h) => {
+    ctx.fillStyle = biome === 'alien' ? '#110c24' : '#141923';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = hacked ? '#4cf5a6' : '#4de0ff';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(6, 6, w - 12, h - 12);
+    for (let y = 12; y < h - 12; y += 22) {
+      ctx.fillStyle = biome === 'alien' ? '#1f1640' : '#202836';
+      ctx.fillRect(10, y, w - 20, 14);
+      ctx.fillStyle = (y % 44 === 12) ? (biome === 'alien' ? '#4dff88' : '#38e8ff') : (biome === 'alien' ? '#c04dff' : '#ff4d5a');
+      ctx.fillRect(16, y + 5, 10, 4);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(32, y + 5, 6, 4);
+    }
+  });
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.36, metalness: 0.65, emissive: 0x0b1628, emissiveIntensity: 0.4 });
+}
 
-    ctx.fillStyle = hacked ? '#4cf5a6' : '#63ecff';
-    ctx.font = 'bold 26px monospace';
-    ctx.fillText(hacked ? '✓ DATA' : '> HACK', 22, 54);
-    ctx.font = 'bold 22px monospace';
-    ctx.fillText(hacked ? 'EXTRACTED' : 'TERMINAL_', 22, 88);
-
-    // Fake code bars
-    ctx.fillStyle = hacked ? 'rgba(76,245,166,0.55)' : 'rgba(99,236,255,0.55)';
-    ctx.fillRect(22, 108, 120, 10);
-    ctx.fillRect(22, 126, 175, 10);
+export function computerScreenMaterial(hacked = false) {
+  const key = hacked ? 'screen_done_v8' : 'screen_live_v8';
+  const map = makeCanvasTexture(key, 128, 96, (ctx, w, h) => {
+    ctx.fillStyle = hacked ? '#072a1c' : '#081b2e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = hacked ? '#4cf5a6' : '#38e8ff';
+    ctx.font = 'bold 18px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(hacked ? 'BREACHED' : 'LOCKED', w / 2, 34);
+    ctx.fillStyle = hacked ? 'rgba(76,245,166,0.55)' : 'rgba(56,232,255,0.55)';
+    for (let y = 48; y < 82; y += 10) ctx.fillRect(16, y, w - 32 - ((y * 7) % 34), 4);
   });
   return new THREE.MeshBasicMaterial({ map });
+}
+
+// Glowing in-world Passcode Sticky Note / Whiteboard Texture for Environmental Password Hunt!
+export function makePasscodeNoteMaterial(code4) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#0e1726';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = '#ffd647';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(6, 6, 244, 116);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = 'bold 20px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('SECURITY PIN', 128, 38);
+  ctx.fillStyle = '#ffe066';
+  ctx.font = '900 54px monospace';
+  ctx.fillText(String(code4), 128, 98);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map: tex });
 }
 
 export function keyboardMaterial() {
-  const map = makeCanvasTexture('keyboard_tex', 128, 64, (ctx, w, h) => {
-    ctx.fillStyle = '#2b323d';
+  const map = makeCanvasTexture('kb_v8', 128, 64, (ctx, w, h) => {
+    ctx.fillStyle = '#181e28';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#aeb9c7';
-    for (let r = 0; r < 4; r++) {
-      for (let c = 0; c < 9; c++) {
-        ctx.fillRect(8 + c * 12.5, 8 + r * 12.5, 9, 8);
-      }
+    ctx.fillStyle = '#3b4a5e';
+    for (let y = 8; y < h - 8; y += 12) {
+      for (let x = 8; x < w - 8; x += 12) ctx.fillRect(x, y, 8, 8);
     }
-    ctx.fillStyle = '#4de0ff';
-    ctx.fillRect(102, 46, 18, 9);
   });
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.2 });
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.25 });
 }
 
-// High-voltage Fuse Box Warning Sign (Yellow triangle + lightning bolt)
-export function fuseWarningSignMaterial(off = false) {
-  const key = off ? 'fuse_sign_off' : 'fuse_sign_on';
+export function fuseWarningSignMaterial(cut = false) {
+  const key = cut ? 'fuse_off_v8' : 'fuse_on_v8';
   const map = makeCanvasTexture(key, 128, 128, (ctx, w, h) => {
-    ctx.fillStyle = off ? '#4a525c' : '#ffd22e';
+    ctx.fillStyle = cut ? '#1f2630' : '#f59e0b';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#181c22';
+    ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.moveTo(64, 14);
-    ctx.lineTo(114, 108);
-    ctx.lineTo(14, 108);
-    ctx.closePath();
-    ctx.stroke();
-
-    // Lightning bolt inside triangle
-    ctx.fillStyle = '#181c22';
-    ctx.beginPath();
-    ctx.moveTo(69, 36);
-    ctx.lineTo(48, 70);
-    ctx.lineTo(63, 70);
-    ctx.lineTo(57, 98);
-    ctx.lineTo(82, 62);
-    ctx.lineTo(66, 62);
-    ctx.closePath();
-    ctx.fill();
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.fillStyle = cut ? '#64748b' : '#0f172a';
+    ctx.font = '900 62px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(cut ? 'OFF' : '⚡', w / 2, h / 2 + 4);
   });
   return new THREE.MeshStandardMaterial({
     map,
-    emissive: off ? new THREE.Color(0x000000) : new THREE.Color(0xffb800),
-    emissiveIntensity: off ? 0 : 0.25,
-    roughness: 0.4
+    emissive: cut ? 0x000000 : 0xf59e0b,
+    emissiveIntensity: cut ? 0 : 0.35,
+    roughness: 0.42
   });
 }
 
-// Elevator Header Sign ("EXIT LIFT · LOCKED" vs "▲ EXIT LIFT · OPEN")
 export function liftHeaderMaterial(open = false) {
-  const key = open ? 'lift_open' : 'lift_locked';
-  const map = makeCanvasTexture(key, 256, 80, (ctx, w, h) => {
-    ctx.fillStyle = '#141a24';
+  const key = open ? 'lift_open_v8' : 'lift_lock_v8';
+  const map = makeCanvasTexture(key, 256, 64, (ctx, w, h) => {
+    ctx.fillStyle = open ? '#072b1e' : '#2b0d14';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = open ? '#3cf5a0' : '#ff4d5a';
+    ctx.strokeStyle = open ? '#4cf5a6' : '#ff4d5e';
     ctx.lineWidth = 5;
     ctx.strokeRect(4, 4, w - 8, h - 8);
-    ctx.fillStyle = open ? '#3cf5a0' : '#ff6b76';
-    ctx.font = 'bold 28px sans-serif';
+    ctx.fillStyle = open ? '#4cf5a6' : '#ff7a88';
+    ctx.font = '900 28px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(open ? '▲ LIFT OPEN' : 'LIFT LOCKED', w / 2, 50);
+    ctx.textBaseline = 'middle';
+    ctx.fillText(open ? '▲ EXTRACT OPEN' : '🔒 EXIT LOCKED', w / 2, h / 2 + 2);
   });
   return new THREE.MeshBasicMaterial({ map });
 }
 
-// Crisp Floating World Sprite Tag (e.g. "💻 HACK", "⚡ FUSE", "VENT", "▲ EXIT LIFT")
-export function makeFloatingLabel(text, bgColor = 'rgba(14,20,30,0.88)', textColor = '#ffffff', borderColor = '#4de0ff') {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 76;
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, 256, 76);
+export function cashBillStackMaterial() {
+  const map = makeCanvasTexture('cash_v8', 128, 64, (ctx, w, h) => {
+    ctx.fillStyle = '#22c55e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#dcfce7';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(w / 2 - 12, 0, 24, h);
+    ctx.fillStyle = '#052e16';
+    ctx.font = '900 28px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('$', w / 2, h / 2 + 2);
+  });
+  return new THREE.MeshStandardMaterial({ map, emissive: 0x16a34a, emissiveIntensity: 0.25, roughness: 0.45 });
+}
 
-  // Rounded pill
-  const r = 24;
+export function makeFloatingLabel(text, bg = 'rgba(8,14,26,0.92)', fg = '#ffffff', border = '#38e8ff') {
+  const c = document.createElement('canvas');
+  c.width = 360; c.height = 92;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  const pad = 10;
+  const rx = 24;
   ctx.beginPath();
-  ctx.moveTo(12 + r, 10);
-  ctx.lineTo(244 - r, 10);
-  ctx.quadraticCurveTo(244, 10, 244, 10 + r);
-  ctx.lineTo(244, 66 - r);
-  ctx.quadraticCurveTo(244, 66, 244 - r, 66);
-  ctx.lineTo(12 + r, 66);
-  ctx.quadraticCurveTo(12, 66, 12, 66 - r);
-  ctx.lineTo(12, 10 + r);
-  ctx.quadraticCurveTo(12, 10, 12 + r, 10);
-  ctx.closePath();
-  ctx.fillStyle = bgColor;
+  ctx.roundRect(pad, pad, c.width - pad * 2, c.height - pad * 2, rx);
+  ctx.fillStyle = bg;
   ctx.fill();
   ctx.lineWidth = 5;
-  ctx.strokeStyle = borderColor;
+  ctx.strokeStyle = border;
   ctx.stroke();
 
-  ctx.fillStyle = textColor;
-  ctx.font = '900 30px -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.fillStyle = fg;
+  ctx.font = '900 32px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 128, 39);
+  ctx.fillText(text, c.width / 2, c.height / 2 + 2);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sp = new THREE.Sprite(mat);
-  sp.scale.set(1.9, 0.56, 1);
+  sp.scale.set(2.15, 0.56, 1);
   sp.renderOrder = 20;
   return sp;
-}
-
-export function cashBillStackMaterial() {
-  const map = makeCanvasTexture('cash_stack', 128, 64, (ctx, w, h) => {
-    ctx.fillStyle = '#48a85c';
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#2d753c';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(4, 4, w - 8, h - 8);
-    // White currency band
-    ctx.fillStyle = '#f2efe4';
-    ctx.fillRect(50, 0, 28, h);
-    ctx.fillStyle = '#2d753c';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('$', 64, 42);
-  });
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.72, metalness: 0.05 });
 }

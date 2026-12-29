@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shadow-step-pwa-v7';
+const CACHE_NAME = 'shadow-step-pwa-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -11,9 +11,11 @@ const ASSETS = [
   './js/gameData.js',
   './js/soundEngine.js',
   './js/textures.js',
+  './js/sculptedMeshes.js',
   './js/clayCharacters.js',
   './js/cameraController.js',
   './js/levelGenerator.js',
+  './js/missionController.js',
   './js/gameEngine.js',
   './js/main.js'
 ];
