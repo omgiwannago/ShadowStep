@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shadow-step-pwa-v9';
+const CACHE_NAME = 'shadow-step-pwa-v10';
 const ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,11 @@ const ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './vendor/three.module.min.js',
+  './vendor/GLTFLoader.js',
+  './vendor/SkeletonUtils.js',
+  './vendor/BufferGeometryUtils.js',
+  './vendor/meshopt_decoder.module.js',
+  './js/assetLoader.js',
   './js/walkableGrid.js',
   './js/postFX.js',
   './js/gameData.js',

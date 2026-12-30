@@ -1262,6 +1262,10 @@ export class GameEngine {
     rig.orbiters.forEach(o => {
       o.group.rotation.y += dt * o.speed;
     });
+    if (rig.glbInstance?.mixer) {
+      rig.glbInstance.playClip(moving ? ['run', 'gallop', 'walk', 'fly'] : ['idle', 'survey', 'standing']);
+      rig.glbInstance.mixer.update(dt);
+    }
   }
 
   getSurfaceAt(x, z) {
@@ -1564,7 +1568,7 @@ export class GameEngine {
       maxSusp = Math.max(maxSusp, e.suspicion);
       this.updateConeColor(e);
 
-      // Smooth enemy limb walk animation
+      // Smooth enemy limb walk animation + embedded GLB skeletal mixer
       if (movedNow) {
         e.walkPhase += dt * 9.5;
         const sw = Math.sin(e.walkPhase) * 0.52;
@@ -1572,6 +1576,10 @@ export class GameEngine {
         e.rig.leftArm.rotation.x = -sw * 0.5; e.rig.rightArm.rotation.x = sw * 0.5;
       } else {
         e.rig.leftLeg.rotation.x *= 0.8; e.rig.rightLeg.rotation.x *= 0.8;
+      }
+      if (e.rig.glbInstance?.mixer) {
+        e.rig.glbInstance.playClip(movedNow ? ['walk', 'run', 'gallop', 'fly'] : ['idle', 'survey', 'standing']);
+        e.rig.glbInstance.mixer.update(dt);
       }
       if (e.rig.isArchonDome && e.rig.shieldMesh) e.rig.shieldMesh.rotation.y += dt * 1.4;
       e.rig.root.position.set(e.x, e.y || 0, e.z);

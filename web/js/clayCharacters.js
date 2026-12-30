@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { clayMaterial, metalMaterial, glowingMaterial, iceCrystalMaterial } from './textures.js';
+import { assetLoader, getCharacterGLBSpec, getEnemyGLBSpec } from './assetLoader.js';
 import {
   makeSculptedTorsoGeo,
   makeTaperedLimbGeo,
@@ -568,7 +569,7 @@ export function makeNinjaRig(loadout) {
     attachWeapon(rArm.hand, [0, 0, -0.05], [0, 0, 0], lArm.hand);
   }
 
-  return {
+  const rig = {
     root,
     bodyPivot,
     torsoPivot,
@@ -586,23 +587,70 @@ export function makeNinjaRig(loadout) {
     orbiters,
     isHovering,
     isQuadruped,
-    elementHex: elem.hex
+    elementHex: elem.hex,
+    glbInstance: null
   };
+
+  // Mount real CC0 .glb character mesh when spec is defined (keeps elemental wings/tails/orbiters/halos!)
+  const charSpec = getCharacterGLBSpec(skin);
+  if (charSpec) {
+    const glbHolder = new THREE.Group();
+    bodyPivot.add(glbHolder);
+    assetLoader.attachToRig(glbHolder, charSpec.path, charSpec, (inst) => {
+      rig.glbInstance = inst;
+      // Hide procedural fallback limbs/head while preserving elemental wings, tails, orbiters & weapon
+      if (leftLeg) leftLeg.visible = false;
+      if (rightLeg) rightLeg.visible = false;
+      if (backLeftLeg) backLeftLeg.visible = false;
+      if (backRightLeg) backRightLeg.visible = false;
+      if (head) head.visible = false;
+      const keepSet = new Set([
+        ...animatedWings.map(w => w.mesh),
+        ...(!isQuadruped ? animatedTails.map(t => t.mesh) : []),
+        ...orbiters.map(o => o.group),
+        weaponPivot
+      ]);
+      for (const child of torsoPivot.children) {
+        if (!keepSet.has(child) && !child.isSprite) child.visible = false;
+      }
+    });
+  }
+
+  return rig;
 }
 
 export function setNinjaExpression() {
   // Handled dynamically by glowing eye intensity & elemental bloom
 }
 
+function attachEnemyGLB(rig, archetype, biome) {
+  const spec = getEnemyGLBSpec(archetype, biome);
+  const glbHolder = new THREE.Group();
+  rig.bodyPivot.add(glbHolder);
+  rig.glbInstance = null;
+  assetLoader.attachToRig(glbHolder, spec.path, spec, (inst) => {
+    rig.glbInstance = inst;
+    for (const child of rig.bodyPivot.children) {
+      if (child === glbHolder || child === rig.alertBadge || child === rig.shieldMesh) continue;
+      child.visible = false;
+    }
+  });
+  return rig;
+}
+
 // =========================================================================
 // BIOME-RESKINNED ARTICULATED ENEMIES (Matching enemies_archetypes.png!)
-// ZERO static ground hoops — crisp contact shadows & distinct silhouettes!
+// ZERO static ground hoops — crisp contact shadows & real animated CC0 GLBs!
 // =========================================================================
 
 export function makeEnemyRig(archetype, biome = 'corporate', bossStyle = 'warden') {
-  if (archetype === 'bossWarden') return makeBossRig(biome, bossStyle);
-  if (archetype === 'detectorDrone') return makeDroneArchetypeRig(biome);
-  if (archetype === 'eliteTracker' && biome === 'jungle') return makeArmoredHoundRig();
+  if (archetype === 'bossWarden') return attachEnemyGLB(makeBossRig(biome, bossStyle), archetype, biome);
+  if (archetype === 'detectorDrone') return attachEnemyGLB(makeDroneArchetypeRig(biome), archetype, biome);
+  if (archetype === 'eliteTracker' && biome === 'jungle') return attachEnemyGLB(makeArmoredHoundRig(), archetype, biome);
+  return attachEnemyGLB(makeStandardEnemyRig(archetype, biome), archetype, biome);
+}
+
+function makeStandardEnemyRig(archetype, biome = 'corporate') {
 
   const root = new THREE.Group();
   root.add(makeContactShadow(0.48, 0.48, 0.52));
@@ -1152,6 +1200,9 @@ export class LobbyPedestalRenderer {
       rig.orbiters.forEach(o => {
         o.group.rotation.y += 0.016 * o.speed;
       });
+      if (rig.glbInstance?.mixer) {
+        rig.glbInstance.mixer.update(0.016);
+      }
     }
     this.renderer.render(this.scene, this.camera);
   }

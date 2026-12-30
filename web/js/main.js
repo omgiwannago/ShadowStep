@@ -5,8 +5,11 @@ import {
   ProgressionStore
 } from './gameData.js';
 import { soundEngine } from './soundEngine.js';
+import { assetLoader } from './assetLoader.js';
 import { LobbyPedestalRenderer } from './clayCharacters.js';
 import { GameEngine } from './gameEngine.js';
+
+assetLoader.preloadAll();
 
 const progression = new ProgressionStore();
 soundEngine.enabled = progression.profile.soundEnabled;

@@ -6,6 +6,7 @@ import {
   getBiomeEnemyLabel
 } from './gameData.js';
 import { makeEnemyRig, makeHostageRig } from './clayCharacters.js';
+import { assetLoader, MODEL_PATHS } from './assetLoader.js';
 import { makeBeveledBoxGeo, makeEmissiveHaloSprite, makeContactShadow, makeCrystalShardGeo } from './sculptedMeshes.js';
 import { WalkableGrid } from './walkableGrid.js';
 import { makeSoftSightConeMaterial } from './postFX.js';
@@ -247,13 +248,19 @@ class FloorBuilder {
     g.position.set(cx, 0, cz);
     g.rotation.y = rotY;
     const w = 2.15, d = 1.05;
+    const fallback = new THREE.Group();
     const top = new THREE.Mesh(makeBeveledBoxGeo(w, 0.10, d, 0.03), metalMaterial(0x1e293b, 0.35, 0.65));
     top.position.y = 0.84;
     const body = new THREE.Mesh(makeBeveledBoxGeo(w - 0.18, 0.80, d - 0.18, 0.04), clayMaterial(0x141b28, 0.72, 0.2));
     body.position.y = 0.40;
     const screen = new THREE.Mesh(makeBeveledBoxGeo(0.72, 0.42, 0.05, 0.015), computerScreenMaterial(false));
     screen.position.set(0, 1.15, -0.18);
-    g.add(top, body, screen, makeContactShadow(w * 0.52, d * 0.52, 0.42));
+    fallback.add(top, body, screen);
+    g.add(fallback, makeContactShadow(w * 0.52, d * 0.52, 0.42));
+    assetLoader.attachToRig(g, MODEL_PATHS.officeDesk, { height: 0.92, tint: 0x1e293b, tintStrength: 0.55 }, () => {
+      fallback.visible = false;
+      assetLoader.attachToRig(g, MODEL_PATHS.computerScreen, { height: 0.46, yLift: 0.86, tint: 0x38e8ff, emissive: 0x0ea5e9, emissiveIntensity: 0.42 });
+    });
     this.root.add(g);
     const rot90 = Math.abs(Math.sin(rotY)) > 0.7;
     const hw = (rot90 ? d : w) / 2, hd = (rot90 ? w : d) / 2;
@@ -280,6 +287,7 @@ class FloorBuilder {
     this.assertPropAllowed('bambooGrove');
     const g = new THREE.Group();
     g.position.set(cx, 0, cz);
+    const fallback = new THREE.Group();
     const stalkMat = clayMaterial(0x2d6a4f, 0.55, 0.08);
     const leafMat = clayMaterial(0x40916c, 0.78, 0.04);
     for (let i = 0; i < 5; i++) {
@@ -288,12 +296,14 @@ class FloorBuilder {
       const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 2.6 + (i % 2) * 0.5, 8), stalkMat);
       stalk.position.set(Math.cos(a) * r, 1.3, Math.sin(a) * r);
       stalk.castShadow = true;
-      g.add(stalk);
+      fallback.add(stalk);
     }
     const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(0.88, 1), leafMat);
     canopy.scale.set(1.1, 0.55, 1.1);
     canopy.position.y = 2.45;
-    g.add(canopy, makeContactShadow(0.76, 0.76, 0.46));
+    fallback.add(canopy);
+    g.add(fallback, makeContactShadow(0.76, 0.76, 0.46));
+    assetLoader.attachToRig(g, MODEL_PATHS.jungleTree, { height: 2.95, tint: 0x2d6a4f, tintStrength: 0.42 }, () => { fallback.visible = false; });
     this.root.add(g);
     this.walls.push({ minX: cx - 0.68, maxX: cx + 0.68, minZ: cz - 0.68, maxZ: cz + 0.68, blocksVision: true, isSolidWall: true, active: true });
   }
@@ -332,13 +342,16 @@ class FloorBuilder {
     this.assertPropAllowed('bush');
     const g = new THREE.Group();
     g.position.set(cx, 0, cz);
+    const fallback = new THREE.Group();
     const mat = clayMaterial(0x1b5e3a, 0.88, 0.02);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
       const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r * 0.56, 1), mat);
       puff.position.set(Math.cos(a) * r * 0.34, 0.42, Math.sin(a) * r * 0.34);
-      g.add(puff);
+      fallback.add(puff);
     }
+    g.add(fallback);
+    assetLoader.attachToRig(g, MODEL_PATHS.jungleFoliage, { height: 1.05, tint: 0x1b5e3a, tintStrength: 0.45 }, () => { fallback.visible = false; });
     this.root.add(g);
     this.bushes.push({ x: cx, z: cz, r });
   }
@@ -364,13 +377,19 @@ class FloorBuilder {
     this.assertPropAllowed('schoolDesk');
     const g = new THREE.Group();
     g.position.set(cx, 0, cz);
+    const fallback = new THREE.Group();
     const top = new THREE.Mesh(makeBeveledBoxGeo(1.38, 0.09, 0.86, 0.025), woodMaterial(1, 1));
     top.position.y = 0.78;
     const base = new THREE.Mesh(makeBeveledBoxGeo(1.22, 0.74, 0.72, 0.03), metalMaterial(0x334155, 0.45, 0.65));
     base.position.y = 0.37;
     const book = new THREE.Mesh(makeBeveledBoxGeo(0.32, 0.05, 0.24, 0.01), clayMaterial(0x2563eb, 0.7));
     book.position.set(-0.28, 0.85, 0);
-    g.add(top, base, book, makeContactShadow(0.76, 0.52, 0.38));
+    fallback.add(top, base, book);
+    g.add(fallback, makeContactShadow(0.76, 0.52, 0.38));
+    assetLoader.attachToRig(g, MODEL_PATHS.schoolDesk, { height: 0.86, tint: 0x8b6239, tintStrength: 0.45 }, () => {
+      fallback.visible = false;
+      assetLoader.attachToRig(g, MODEL_PATHS.books, { height: 0.22, yLift: 0.84 });
+    });
     this.root.add(g);
     this.walls.push({ minX: cx - 0.72, maxX: cx + 0.72, minZ: cz - 0.46, maxZ: cz + 0.46, blocksVision: false, isSolidWall: false, active: true });
   }
@@ -415,11 +434,14 @@ class FloorBuilder {
     this.assertPropAllowed('cargoCrate');
     const g = new THREE.Group();
     g.position.set(cx, 0, cz);
+    const fallback = new THREE.Group();
     const crate = new THREE.Mesh(makeBeveledBoxGeo(1.28, 1.24, 1.28, 0.06), clayMaterial(0x6b4f35, 0.76, 0.14));
     crate.position.y = 0.62; crate.castShadow = true;
     const strap = new THREE.Mesh(makeBeveledBoxGeo(1.32, 0.14, 1.32, 0.02), metalMaterial(0x27272a, 0.35, 0.8));
     strap.position.y = 0.62;
-    g.add(crate, strap, makeContactShadow(0.72, 0.72, 0.45));
+    fallback.add(crate, strap);
+    g.add(fallback, makeContactShadow(0.72, 0.72, 0.45));
+    assetLoader.attachToRig(g, MODEL_PATHS.cargoCrate, { height: 1.22, tint: 0x6b4f35, tintStrength: 0.5 }, () => { fallback.visible = false; });
     this.root.add(g);
     this.walls.push({ minX: cx - 0.66, maxX: cx + 0.66, minZ: cz - 0.66, maxZ: cz + 0.66, blocksVision: true, isSolidWall: false, active: true });
   }
@@ -464,6 +486,7 @@ class FloorBuilder {
     const halo = makeEmissiveHaloSprite(0x4dff88, 2.4, 0.58);
     halo.position.y = 1.15;
     g.add(ped, crystal, halo, makeContactShadow(0.62, 0.62, 0.45));
+    assetLoader.attachToRig(g, MODEL_PATHS.alienDish, { height: 1.55, tint: 0x261a4d, emissive: 0x4dff88, emissiveIntensity: 0.48 }, () => { ped.visible = false; });
     this.root.add(g);
     this.walls.push({ minX: cx - 0.52, maxX: cx + 0.52, minZ: cz - 0.52, maxZ: cz + 0.52, blocksVision: true, isSolidWall: true, active: true });
     this.energyPylons.push({ x: cx, z: cz, crystal, halo });
