@@ -113,7 +113,7 @@ class FloorBuilder {
     const floorTint = c.floorTints[this.floorIndex] || 0x263448;
 
     const plinth = new THREE.Mesh(makeBeveledBoxGeo(w + 1.0, 0.72, d + 1.0, 0.10), clayMaterial(c.plinthHex, 0.85, 0.2));
-    plinth.position.set(0, -0.36, 0);
+    plinth.position.set(0, -0.44, 0);
     this.root.add(plinth);
 
     const floorMesh = new THREE.Mesh(
@@ -121,6 +121,7 @@ class FloorBuilder {
       biome === 'academy' ? woodMaterial(Math.max(3, Math.round(w / 4)), Math.max(4, Math.round(d / 4))) : biomeFloorMaterial(biome, Math.max(4, Math.round(w / 3.4)), Math.max(4, Math.round(d / 3.4)), floorTint)
     );
     floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.y = 0.002;
     floorMesh.receiveShadow = true;
     this.root.add(floorMesh);
 

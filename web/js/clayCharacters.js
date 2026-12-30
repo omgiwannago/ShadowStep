@@ -628,17 +628,23 @@ export function makeNinjaRig(loadout) {
 
     const prismViolet = iceCrystalMaterial(0xb794f4);
     const prismMint = iceCrystalMaterial(0x5eead4);
-    const lLeg = makeArticulatedLeg(secondaryMat, accentMat, glowMat, -0.15);
-    const rLeg = makeArticulatedLeg(secondaryMat, accentMat, glowMat, 0.15);
-    bodyPivot.add(lLeg.hip, rLeg.hip);
+    const lLeg = makeArticulatedLeg(secondaryMat, accentMat, glowMat, -0.14);
+    const rLeg = makeArticulatedLeg(secondaryMat, accentMat, glowMat, 0.14);
+    lLeg.hip.position.set(-0.14, 0.06, 0);
+    rLeg.hip.position.set(0.14, 0.06, 0);
+    lLeg.knee.rotation.x = 0.20;
+    rLeg.knee.rotation.x = 0.12;
+    torsoPivot.add(lLeg.hip, rLeg.hip);
     leftLeg = lLeg.hip; rightLeg = rLeg.hip;
 
     const torso = new THREE.Mesh(makeSculptedTorsoGeo(1.06, 1.08), accentMat);
+    const pelvis = new THREE.Mesh(makeBeveledBoxGeo(0.38, 0.18, 0.26, 0.05), secondaryMat);
+    pelvis.position.set(0, 0.05, 0);
     const chestDiamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), glowMat);
     chestDiamond.position.set(0, 0.48, -0.22);
     const coreHalo = makeEmissiveHaloSprite(0x7df3ff, 1.85, 0.65);
     coreHalo.position.set(0, 0.52, 0);
-    torsoPivot.add(torso, chestDiamond, coreHalo);
+    torsoPivot.add(torso, pelvis, chestDiamond, coreHalo);
 
     // 4 Massive Iridescent Aurora Wings!
     for (const s of [-1, 1]) {
@@ -961,16 +967,22 @@ export function makeNinjaRig(loadout) {
     // Angular faceted dark-iron automaton with MAGNETICALLY DETACHED FLOATING ARMS & hovering violet plasma blades!
     isHovering = true;
     const ironMat = metalMaterial(0x3f4458, 0.28, 0.85);
-    const lLeg = makeArticulatedLeg(ironMat, darkObsidian, glowMat, -0.15);
-    const rLeg = makeArticulatedLeg(ironMat, darkObsidian, glowMat, 0.15);
-    bodyPivot.add(lLeg.hip, rLeg.hip);
+    const lLeg = makeArticulatedLeg(ironMat, darkObsidian, glowMat, -0.14);
+    const rLeg = makeArticulatedLeg(ironMat, darkObsidian, glowMat, 0.14);
+    lLeg.hip.position.set(-0.14, 0.06, 0);
+    rLeg.hip.position.set(0.14, 0.06, 0);
+    lLeg.knee.rotation.x = 0.18;
+    rLeg.knee.rotation.x = 0.12;
+    torsoPivot.add(lLeg.hip, rLeg.hip);
     leftLeg = lLeg.hip; rightLeg = rLeg.hip;
 
     const torso = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), ironMat);
     torso.scale.set(1.05, 1.35, 0.78); torso.position.set(0, 0.42, 0);
+    const pelvis = new THREE.Mesh(makeBeveledBoxGeo(0.32, 0.16, 0.22, 0.04), darkObsidian);
+    pelvis.position.set(0, 0.05, 0);
     const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), glowMat);
     core.position.set(0, 0.44, -0.22);
-    torsoPivot.add(torso, core);
+    torsoPivot.add(torso, pelvis, core);
 
     head = new THREE.Group();
     head.position.set(0, 0.90, 0);
@@ -1084,19 +1096,25 @@ export function makeNinjaRig(loadout) {
     bodyPivot.scale.setScalar(1.16);
 
     const voidPlate = metalMaterial(0x1f1638, 0.25, 0.86);
-    const lLeg = makeArticulatedLeg(voidPlate, darkObsidian, glowMat, -0.17);
-    const rLeg = makeArticulatedLeg(voidPlate, darkObsidian, glowMat, 0.17);
-    bodyPivot.add(lLeg.hip, rLeg.hip);
+    const lLeg = makeArticulatedLeg(voidPlate, darkObsidian, glowMat, -0.15);
+    const rLeg = makeArticulatedLeg(voidPlate, darkObsidian, glowMat, 0.15);
+    lLeg.hip.position.set(-0.15, 0.06, 0);
+    rLeg.hip.position.set(0.15, 0.06, 0);
+    lLeg.knee.rotation.x = 0.20;
+    rLeg.knee.rotation.x = 0.12;
+    torsoPivot.add(lLeg.hip, rLeg.hip);
     leftLeg = lLeg.hip; rightLeg = rLeg.hip;
 
     const torso = new THREE.Mesh(makeSculptedTorsoGeo(1.16, 1.08), voidPlate);
+    const pelvis = new THREE.Mesh(makeBeveledBoxGeo(0.40, 0.18, 0.26, 0.05), voidPlate);
+    pelvis.position.set(0, 0.05, 0);
     const starChest = makeStarHaloCrown(glowMat, glowingMaterial(0xffffff), 0.18, 6);
     starChest.position.set(0, 0.48, -0.24);
     const voidCape = makeTatteredCape(clayMaterial(0x190e33, 0.45, 0.25), glowMat, 0.98, 1.10);
     voidCape.position.set(0, 0.70, 0.20);
     const coreHalo = makeEmissiveHaloSprite(0xd46bff, 1.9, 0.65);
     coreHalo.position.set(0, 0.50, 0);
-    torsoPivot.add(torso, starChest, voidCape, coreHalo);
+    torsoPivot.add(torso, pelvis, starChest, voidCape, coreHalo);
 
     // Levitating Asteroid-Shard Monolith Pauldrons!
     for (const s of [-1, 1]) {

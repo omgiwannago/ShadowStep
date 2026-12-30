@@ -22,10 +22,11 @@ export class GameEngine {
     this.canvas = canvas;
     this.cb = callbacks;
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || window.innerWidth <= 900;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.isMobile, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.4 : 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
 
@@ -38,7 +39,7 @@ export class GameEngine {
     this.composer = new EffectComposer(this.renderer, this.scene, this.cameraCtrl.camera);
     this.missionCtrl = new MissionController(this);
 
-    // Nocturnal Architectural Lighting (cool navy shadows + directional key + localized pools + UnrealBloomPass!)
+    // Architectural Lighting (crisp directional key + hemisphere fill + localized pools + UnrealBloomPass!)
     this.ambientLight = new THREE.AmbientLight(0x5c7ca8, 0.80);
     this.scene.add(this.ambientLight);
     this.hemiLight = new THREE.HemisphereLight(0x88b4ed, 0x131d30, 0.68);
@@ -47,7 +48,8 @@ export class GameEngine {
     this.sunLight = new THREE.DirectionalLight(0xcfe4ff, 1.48);
     this.sunLight.position.set(12, 24, 14);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    const sRes = this.isMobile ? 512 : 1024;
+    this.sunLight.shadow.mapSize.set(sRes, sRes);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 65;
     const sc = 22;
@@ -55,7 +57,8 @@ export class GameEngine {
     this.sunLight.shadow.camera.right = sc;
     this.sunLight.shadow.camera.top = sc;
     this.sunLight.shadow.camera.bottom = -sc;
-    this.sunLight.shadow.bias = -0.0012;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.055;
     this.scene.add(this.sunLight);
 
     this.fillLight = new THREE.PointLight(0xff5a26, 2.8, 12.5, 1.5);
@@ -566,78 +569,139 @@ export class GameEngine {
   }
 
   // =========================================================================
-  // HOLD-TO-AIM 0.3x SLOW-MO ELEMENTAL SKILLS (4 Distinct Real 3D VFX!)
+  // AUTO-AIM & AUTO-FIRE ELEMENTAL SKILLS (No Manual Aim Required!)
+  // Automatically locks onto the nearest visible enemy within range and fires!
   // =========================================================================
 
-  beginSkillAim() {
+  findNearestElementTarget(range) {
+    let best = null, bestD = range;
+    for (const e of this.floor.enemies) {
+      if (!e.alive || e.lifted) continue;
+      const d = Math.hypot(e.x - this.player.x, e.z - this.player.z);
+      if (d <= bestD && d > 0.15 && this.hasLOS(this.player.x, this.player.z, e.x, e.z)) {
+        bestD = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  checkAutoElementSkill() {
+    if (this.state !== 'PLAYING' || !this.floor || this.skillCDRem > 0.01) return;
+    if (this.missionCtrl.isGhostHeist || this.lockerState.mode !== 'none' || this.isStealthed) return;
+    const elem = this.loadout.element;
+    const range = Math.min(elem.range, 7.2) * (this.hasPerk('extendedReach') ? 1.20 : 1.0);
+    const target = this.findNearestElementTarget(range);
+    if (!target) return;
+    this.fireAutoElementAt(target);
+  }
+
+  triggerAutoElementSkill() {
     if (this.state !== 'PLAYING' || !this.floor || this.skillCDRem > 0.01 || this.lockerState.mode !== 'none') return false;
     if (this.missionCtrl.isGhostHeist) {
       soundEngine.play('shieldBlock', 0.5);
       this.cb.onBanner?.('👻 GHOST HEIST · SKILLS DISABLED', 1500);
       return false;
     }
-    this.skillAim.active = true;
-    this.skillAim.cancelled = false;
-    this.skillAim.yaw = this.player.yaw;
-    this.skillAim.dirX = -Math.sin(this.player.yaw);
-    this.skillAim.dirZ = -Math.cos(this.player.yaw);
-    this.buildSkillAimVisual();
-    this.updateMagneticLiftPreview();
-    soundEngine.play('uiTap', 0.7);
+    const elem = this.loadout.element;
+    const range = elem.range * (this.hasPerk('extendedReach') ? 1.20 : 1.0);
+    const target = this.findNearestElementTarget(range);
+    if (target) {
+      this.fireAutoElementAt(target);
+      return true;
+    }
+    const dirX = -Math.sin(this.player.yaw);
+    const dirZ = -Math.cos(this.player.yaw);
+    this.executeAimedElementSkill(dirX, dirZ, this.player.yaw, null);
     return true;
   }
 
-  updateSkillAimVector(nx, ny, distFromCenter) {
-    if (!this.skillAim.active) return;
-    if (distFromCenter < 14) {
-      this.skillAim.cancelled = true;
-      if (this.skillAim.visualGroup) this.skillAim.visualGroup.visible = false;
-      this.releaseLiftedEnemy();
+  fireAutoElementAt(target) {
+    const dx = target.x - this.player.x;
+    const dz = target.z - this.player.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const dirX = dx / d;
+    const dirZ = dz / d;
+    const yaw = Math.atan2(-dirX, -dirZ);
+
+    // Magnetic auto-skill: briefly levitates target with orbiting stones, then slams it automatically!
+    if (this.loadout.element.id === 'magnetic') {
+      const elem = this.loadout.element;
+      this.skillCDTotal = elem.cooldown * (this.hasPerk('quickCooldown') ? 0.72 : 1.0);
+      this.skillCDRem = this.skillCDTotal;
+      this.player.yaw = yaw;
+      this.ninja.root.rotation.y = yaw;
+      this.player.swingAnim = 0.28;
+      this.applyEnemyLiftVisual(target);
+      this.pendingFollowups.push({
+        delay: 0.36,
+        fn: () => {
+          if (this.state === 'PLAYING' && target.alive) {
+            this.executeMagneticSlam(target, dirX, dirZ);
+          } else {
+            this.clearEnemyLiftVisual(target);
+          }
+        }
+      });
       return;
     }
-    this.skillAim.cancelled = false;
-    const worldDir = this.cameraCtrl.worldMoveDir(nx, ny);
-    if (worldDir.mag > 0.05) {
-      this.skillAim.dirX = worldDir.x / worldDir.mag;
-      this.skillAim.dirZ = worldDir.z / worldDir.mag;
-      this.skillAim.yaw = Math.atan2(-this.skillAim.dirX, -this.skillAim.dirZ);
-    }
-    if (this.skillAim.visualGroup) {
-      this.skillAim.visualGroup.visible = true;
-      this.skillAim.visualGroup.position.set(this.player.x, 0.09, this.player.z);
-      this.skillAim.visualGroup.rotation.y = this.skillAim.yaw;
-    }
-    this.updateMagneticLiftPreview();
+
+    this.executeAimedElementSkill(dirX, dirZ, yaw, target);
   }
 
-  cancelSkillAim() {
-    this.releaseLiftedEnemy();
-    if (this.skillAim.visualGroup) {
-      this.vfxContainer.remove(this.skillAim.visualGroup);
-      this.skillAim.visualGroup = null;
+  applyEnemyLiftVisual(target) {
+    if (!target || target.lifted) return;
+    target.lifted = true;
+    const debris = new THREE.Group();
+    debris.position.y = 0.85;
+    const rockMat = clayMaterial(0x2e2640, 0.6, 0.35);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.035, 8, 22), glowingMaterial(0xc04dff, 0.9));
+    ring.rotation.x = Math.PI / 2;
+    debris.add(ring);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), rockMat);
+      rock.position.set(Math.cos(a) * 0.95, Math.sin(i * 1.3) * 0.35, Math.sin(a) * 0.95);
+      debris.add(rock);
     }
-    this.skillAim.active = false;
-    this.skillAim.cancelled = false;
+    target.rig.root.add(debris);
+    target.liftDebris = debris;
+    soundEngine.play('magLift', 0.95);
   }
 
-  releaseSkillAim() {
-    if (!this.skillAim.active) return;
-    const cancelled = this.skillAim.cancelled;
-    const dx = this.skillAim.dirX, dz = this.skillAim.dirZ, yaw = this.skillAim.yaw;
-    const lifted = this.skillAim.liftedEnemy;
-    this.skillAim.liftedEnemy = null;
-    if (this.skillAim.visualGroup) {
-      this.vfxContainer.remove(this.skillAim.visualGroup);
-      this.skillAim.visualGroup = null;
+  executeMagneticSlam(tgt, dirX, dirZ) {
+    if (tgt && tgt.alive) {
+      this.clearEnemyLiftVisual(tgt);
+      const safe = this.floor.walkableGrid.nearestWalkable(tgt.x, tgt.z, tgt.radius);
+      tgt.x = safe.x; tgt.z = safe.z;
+      tgt.rig.root.position.set(safe.x, 0, safe.z);
+
+      soundEngine.play('magSlam', 1.0);
+      this.cameraCtrl.triggerShake(0.42);
+      this.spawnBurst(safe.x, 0.65, safe.z, 0xb86bff, 3.0, 0.48);
+      this.spawnRipple(safe.x, safe.z, 4.4, 0xd49eff, 0.90);
+      this.spawnScorchDecal(safe.x, safe.z, 1.85, 0x581c87);
+
+      tgt.hasFrontShield = false;
+      this.damageEnemy(tgt, 'magnetic');
+      for (const other of this.floor.enemies) {
+        if (other !== tgt && other.alive && Math.hypot(other.x - safe.x, other.z - safe.z) <= 4.0) {
+          other.stunRemaining = Math.max(other.stunRemaining, 4.2);
+          setAlertBadgeState(other.rig.alertBadge, 'stunned');
+          this.spawnBurst(other.x, 0.95, other.z, 0xc04dff, 1.0, 0.32);
+        }
+      }
+      this.cb.onBanner?.('🧲 GRAVITY SLAM! CRATER SHOCKWAVE!', 1700);
+    } else {
+      soundEngine.play('magSlam', 0.65);
+      this.spawnRipple(this.player.x + dirX * 2.8, this.player.z + dirZ * 2.8, 3.2, 0xb86bff, 0.72);
     }
-    this.skillAim.active = false;
-    this.skillAim.cancelled = false;
-    if (cancelled) {
-      if (lifted) this.clearEnemyLiftVisual(lifted);
-      return;
-    }
-    this.executeAimedElementSkill(dx, dz, yaw, lifted);
   }
+
+  beginSkillAim() { return this.triggerAutoElementSkill(); }
+  updateSkillAimVector() {}
+  cancelSkillAim() { this.skillAim.active = false; this.skillAim.cancelled = false; }
+  releaseSkillAim() { this.skillAim.active = false; this.skillAim.cancelled = false; }
 
   buildSkillAimVisual() {
     if (this.skillAim.visualGroup) this.vfxContainer.remove(this.skillAim.visualGroup);
@@ -1125,6 +1189,7 @@ export class GameEngine {
     this.updateTerminalsAndFuseBoxes(dt);
     this.missionCtrl.update(dt, this.input.held);
     this.checkContextualMeleeEngage();
+    this.checkAutoElementSkill();
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
     this.updateBullets(dt);
@@ -1136,7 +1201,11 @@ export class GameEngine {
     this.checkExitLift(dt);
 
     this.fillLight.position.set(this.player.x, 3.6, this.player.z);
-    this.pushHUD(false);
+    this.hudTimer = (this.hudTimer || 0) + dt;
+    if (this.hudTimer >= 0.065) {
+      this.hudTimer = 0;
+      this.pushHUD(false);
+    }
   }
 
   updatePlayerMovement(dt) {

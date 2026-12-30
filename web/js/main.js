@@ -718,24 +718,19 @@ function renderHUD(h) {
     hudHack.classList.add('hidden');
   }
 
-  // Hold-to-Aim Elemental Skill Button
+  // Auto-Aim Elemental Skill Indicator (fires automatically in range, or tap for instant auto-aim cast)
   const ready = h.skillRem <= 0.05 && !h.isGhostHeist;
-  btnSkill.style.borderColor = h.skillCancelled ? '#ff4757' : h.element.color;
-  btnSkill.classList.toggle('aiming', h.skillAiming && !h.skillCancelled);
-  btnSkill.classList.toggle('cancelled', h.skillAiming && h.skillCancelled);
+  btnSkill.style.borderColor = h.element.color;
+  btnSkill.classList.remove('aiming', 'cancelled');
   btnSkill.classList.toggle('ghost-disabled', h.isGhostHeist);
-  btnSkill.disabled = !ready && !h.skillAiming;
+  btnSkill.disabled = !ready;
 
   if (h.isGhostHeist) {
     skillIcon.textContent = '👻'; skillLabel.textContent = 'LOCKED'; skillSub.textContent = 'GHOST';
-  } else if (h.skillAiming) {
-    skillIcon.textContent = h.skillCancelled ? '✕' : h.element.icon;
-    skillLabel.textContent = h.skillCancelled ? 'CANCEL' : 'RELEASE';
-    skillSub.textContent = h.skillCancelled ? 'CENTER' : '0.3× AIM';
   } else if (h.skillRem > 0.05) {
     skillIcon.textContent = `${h.skillRem.toFixed(1)}`; skillLabel.textContent = h.element.shortLabel; skillSub.textContent = 'COOLING';
   } else {
-    skillIcon.textContent = h.element.icon; skillLabel.textContent = h.element.shortLabel; skillSub.textContent = 'HOLD AIM';
+    skillIcon.textContent = h.element.icon; skillLabel.textContent = h.element.shortLabel; skillSub.textContent = 'AUTO';
   }
 
   if (h.skillAiming) {
@@ -963,54 +958,22 @@ document.getElementById('btn-sum-retry').addEventListener('click', startPlay);
 document.getElementById('btn-sum-loadout').addEventListener('click', () => { modalSummary.classList.add('hidden'); engine.setPlayState('IDLE'); setScreen('loadout'); });
 document.getElementById('btn-sum-menu').addEventListener('click', () => { modalSummary.classList.add('hidden'); engine.setPlayState('IDLE'); setScreen('menu'); });
 
-// MARK: - Hold-to-Aim Elemental Skill Button (Touch + Mouse)
+// MARK: - Auto-Aim Elemental Skill Tap Button (Also fires automatically when enemy is in range!)
 
 let skillTouchId = null, skillOrigin = { x: 0, y: 0 }, skillMouseDown = false;
 
 btnSkill.addEventListener('touchstart', (e) => {
   if (engine.state !== 'PLAYING') return;
   e.preventDefault(); e.stopPropagation(); soundEngine.unlock();
-  const t = e.changedTouches[0];
-  if (t && engine.beginSkillAim()) {
-    skillTouchId = t.identifier;
-    const rect = btnSkill.getBoundingClientRect();
-    skillOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    engine.pushHUD(true);
-  }
-}, { passive: false });
-
-btnSkill.addEventListener('touchmove', (e) => {
-  if (skillTouchId === null) return;
-  e.preventDefault(); e.stopPropagation();
-  const t = Array.from(e.changedTouches).find(x => x.identifier === skillTouchId);
-  if (!t) return;
-  const dx = t.clientX - skillOrigin.x, dy = t.clientY - skillOrigin.y, dist = Math.hypot(dx, dy);
-  engine.updateSkillAimVector(dist > 1 ? dx / dist : 0, dist > 1 ? -dy / dist : 0, dist);
+  engine.triggerAutoElementSkill();
   engine.pushHUD(true);
-}, { passive: false });
-
-btnSkill.addEventListener('touchend', (e) => {
-  if (skillTouchId === null) return;
-  const t = Array.from(e.changedTouches).find(x => x.identifier === skillTouchId);
-  if (!t) return;
-  e.preventDefault(); e.stopPropagation();
-  skillTouchId = null; engine.releaseSkillAim(); engine.pushHUD(true);
-}, { passive: false });
-
-btnSkill.addEventListener('touchcancel', () => {
-  if (skillTouchId === null) return;
-  skillTouchId = null; engine.cancelSkillAim(); engine.pushHUD(true);
 }, { passive: false });
 
 btnSkill.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || engine.state !== 'PLAYING') return;
   e.preventDefault(); e.stopPropagation(); soundEngine.unlock();
-  if (engine.beginSkillAim()) {
-    skillMouseDown = true;
-    const rect = btnSkill.getBoundingClientRect();
-    skillOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    engine.pushHUD(true);
-  }
+  engine.triggerAutoElementSkill();
+  engine.pushHUD(true);
 });
 
 // MARK: - Unrestricted 3D Camera + Floating Joystick Touch Controls

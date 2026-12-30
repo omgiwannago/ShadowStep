@@ -125,10 +125,11 @@ export class UnrealBloomPass {
   setSize(w, h) {
     this.w = Math.max(2, w);
     this.h = Math.max(2, h);
-    const hw = Math.max(2, Math.floor(this.w * 0.5));
-    const hh = Math.max(2, Math.floor(this.h * 0.5));
-    const qw = Math.max(2, Math.floor(this.w * 0.25));
-    const qh = Math.max(2, Math.floor(this.h * 0.25));
+    const mobile = typeof window !== 'undefined' && (window.innerWidth <= 900 || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent));
+    const hw = Math.max(2, Math.floor(this.w * (mobile ? 0.32 : 0.5)));
+    const hh = Math.max(2, Math.floor(this.h * (mobile ? 0.32 : 0.5)));
+    const qw = Math.max(2, Math.floor(this.w * (mobile ? 0.16 : 0.25)));
+    const qh = Math.max(2, Math.floor(this.h * (mobile ? 0.16 : 0.25)));
     const opts = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat };
 
     if (!this.rtHalfA) {
