@@ -21,13 +21,14 @@ export class MissionController {
     this.artifactsStolen = 0;
     this.vipsEliminated = 0;
     this.relaysDisabled = 0;
+    this.overwatchDisabled = false;
     this.escortHistory = [];
   }
 
   configureForFloor(floor) {
     this.reset();
     if (floor.objective.type === 'speedExtraction') {
-      this.speedTimerMax = floor.objective.timeLimit || 50;
+      this.speedTimerMax = floor.objective.timeLimit || 150;
       this.speedTimerRem = this.speedTimerMax;
     }
   }
@@ -46,17 +47,24 @@ export class MissionController {
     return hs.length > 0 && hs.every(h => h.state === 'following' || h.state === 'extracted');
   }
 
+  get snipersRemaining() {
+    if (!this.engine.floor?.enemies) return 0;
+    return this.engine.floor.enemies.filter(e => e.alive && e.isOverwatchSniper).length;
+  }
+
   isObjectiveComplete() {
     const floor = this.engine.floor;
     if (!floor) return false;
     const obj = floor.objective;
     const fs = this.engine.floorState;
-    if (obj.type === 'ghostHeist' || obj.type === 'speedExtraction') return this.artifactsStolen >= (obj.targetArtifacts || 1);
-    if (obj.type === 'hostageRescue') return this.freedHostageCount >= (obj.targetRescues || 1);
-    if (obj.type === 'sabotage') return fs.hacks >= (obj.targetHacks || 1);
-    if (obj.type === 'assassination') return this.vipsEliminated >= (obj.targetVIPs || 1);
-    if (obj.type === 'boss') return fs.bossDefeated;
-    return fs.kos >= (obj.targetKOs || 1);
+    const hacksOk = !obj.targetHacks || fs.hacks >= obj.targetHacks;
+    const artOk = !obj.targetArtifacts || this.artifactsStolen >= obj.targetArtifacts;
+    const rescueOk = !obj.targetRescues || this.freedHostageCount >= obj.targetRescues;
+    const vipOk = !obj.targetVIPs || this.vipsEliminated >= obj.targetVIPs;
+    const relayOk = !obj.targetRelays || this.relaysDisabled >= obj.targetRelays;
+    const sniperOk = obj.type !== 'sniperOverwatch' || this.overwatchDisabled || this.snipersRemaining === 0;
+    if (obj.type === 'boss') return relayOk && fs.bossDefeated;
+    return hacksOk && artOk && rescueOk && vipOk && sniperOk;
   }
 
   objectiveText() {
@@ -68,20 +76,31 @@ export class MissionController {
     if (this.isObjectiveComplete()) {
       return obj.type === 'hostageRescue' ? 'ESCORT TO LIFT' : 'BOARD EXIT LIFT';
     }
-    if (obj.type === 'ghostHeist') return floor.biome === 'alien' ? 'STEAL STAR CORE' : 'STEAL ARTIFACT';
-    if (obj.type === 'speedExtraction') return `CORE · ${Math.ceil(this.speedTimerRem)}s`;
-    if (obj.type === 'hostageRescue') return `${floor.biome === 'alien' ? 'CREW' : 'ESCORT'} ${this.freedHostageCount}/${obj.targetRescues}`;
-    if (obj.type === 'sabotage') {
-      if (obj.miniGame === 'keypad') return this.discoveredCode ? `PIN: ${this.discoveredCode}` : 'FIND 4-DIGIT PIN';
-      if (obj.miniGame === 'conduit') return 'ALIGN CONDUIT';
-      return 'CUT 3 WIRES';
+    const parts = [];
+    if (obj.type === 'sniperOverwatch') {
+      if (!this.overwatchDisabled && this.snipersRemaining > 0) parts.push(`🎯 SNIPERS ${this.snipersRemaining}`);
+      else parts.push('✓ OVERWATCH OFF');
     }
-    if (obj.type === 'assassination') return `VIP ${this.vipsEliminated}/${obj.targetVIPs}`;
-    if (obj.type === 'boss') {
-      if (obj.targetRelays > 0 && this.relaysDisabled < obj.targetRelays) return `RELAYS ${this.relaysDisabled}/${obj.targetRelays}`;
-      return `DEFEAT ${(fs.bossName || 'BOSS').toUpperCase()}`;
+    if (obj.targetRelays > 0 && this.relaysDisabled < obj.targetRelays) {
+      parts.push(`⚡ RELAYS ${this.relaysDisabled}/${obj.targetRelays}`);
+    } else if (obj.type === 'boss') {
+      parts.push(`👑 DEFEAT ${(fs.bossName || 'BOSS').toUpperCase()}`);
     }
-    return `KO ${fs.kos}/${obj.targetKOs || 4}`;
+    if (obj.targetHacks > 0 && fs.hacks < obj.targetHacks) {
+      if (obj.miniGame === 'keypad' && !this.discoveredCode) parts.push('🔑 FIND PIN');
+      else parts.push(`💻 HACK ${fs.hacks}/${obj.targetHacks}`);
+    }
+    if (obj.targetRescues > 0 && this.freedHostageCount < obj.targetRescues) {
+      parts.push(`🆘 ${floor.biome === 'alien' ? 'CREW' : 'ESCORT'} ${this.freedHostageCount}/${obj.targetRescues}`);
+    }
+    if (obj.targetArtifacts > 0 && this.artifactsStolen < obj.targetArtifacts) {
+      const label = floor.biome === 'alien' ? 'CORE' : 'INTEL';
+      parts.push(obj.type === 'speedExtraction' ? `⏱ ${Math.ceil(this.speedTimerRem)}s · ${label}` : `💎 ${label} ${this.artifactsStolen}/${obj.targetArtifacts}`);
+    }
+    if (obj.targetVIPs > 0 && this.vipsEliminated < obj.targetVIPs) {
+      parts.push(`🎯 VIP ${this.vipsEliminated}/${obj.targetVIPs}`);
+    }
+    return parts.join(' · ') || 'COMPLETE OBJECTIVE';
   }
 
   update(dt, isPlayerMoving) {
@@ -271,12 +290,26 @@ export class MissionController {
         } else {
           this.engine.cb.onBanner?.(`⚡ DECK RELAY ${this.relaysDisabled}/2 DISABLED!`, 1900);
         }
+      } else if (t.isOverwatchKillSwitch) {
+        this.overwatchDisabled = true;
+        this.engine.run.hacks += 1;
+        this.engine.floorState.hacks += 1;
+        for (const e of this.engine.floor.enemies) {
+          if (e.alive && e.isOverwatchSniper) {
+            e.stunRemaining = 999;
+            if (e.laserBeam) e.laserBeam.visible = false;
+            this.engine.spawnBurst(e.x, 1.1, e.z, 0x38e8ff, 1.6, 0.45);
+          }
+        }
+        this.engine.run.xp += 85;
+        this.engine.spawnCashOrbs(t.x, t.z, 240, 5);
+        this.engine.cb.onBanner?.('🎯 OVERWATCH OPTICS SHUT DOWN!', 2300);
       } else {
         this.engine.run.hacks += 1;
         this.engine.floorState.hacks += 1;
         this.engine.run.xp += 65;
         this.engine.spawnCashOrbs(t.x, t.z, 220, 5);
-        this.engine.cb.onBanner?.('✅ SABOTAGE COMPLETE! BOARD LIFT!', 2100);
+        this.engine.cb.onBanner?.(this.isObjectiveComplete() ? '✅ ALL OBJECTIVES DONE · BOARD LIFT!' : '✅ TERMINAL HACKED!', 2000);
       }
     } else {
       t.progress = 0.25;

@@ -63,6 +63,7 @@ const BRIEFING_DURATION_MS = 6000;
 
 function iconForObjective(obj, biome) {
   if (!obj) return '🎯';
+  if (obj.type === 'sniperOverwatch') return '🎯';
   if (obj.type === 'ghostHeist') return '👻';
   if (obj.type === 'hostageRescue') return '🆘';
   if (obj.type === 'sabotage') return obj.miniGame === 'keypad' ? '🔐' : (obj.miniGame === 'conduit' ? '🛸' : '⚡');
@@ -88,7 +89,7 @@ function showFloorBriefing(data) {
   hudGoalBtn.classList.remove('pulse');
   void hudGoalBtn.offsetWidth;
   hudGoalBtn.classList.add('pulse');
-  renderMissionChecklist({ objectiveDone: false, freedHostages: 0, discoveredCode: null });
+  renderMissionChecklist({ objectiveDone: false, freedHostages: 0, discoveredCode: null, hacksDone: 0, artifactsCollected: 0, relaysDisabled: 0, overwatchDisabled: false, snipersRemaining: 0 });
 
   if (data.isReplay) { closeBriefingOverlay(false); return; }
 
@@ -139,7 +140,7 @@ btnBriefStart.addEventListener('click', (e) => {
 function renderMissionChecklist(h) {
   if (!currentMission) return;
   const obj = currentMission.objective || {};
-  const key = `${currentMission.title}|${h.objectiveDone}|${h.freedHostages}|${h.discoveredCode || ''}`;
+  const key = `${currentMission.title}|${h.objectiveDone}|${h.freedHostages}|${h.discoveredCode || ''}|${h.hacksDone}|${h.artifactsCollected}|${h.relaysDisabled}|${h.overwatchDisabled}|${h.snipersRemaining}`;
   if (key === lastChecklistKey) return;
   lastChecklistKey = key;
 
@@ -147,17 +148,47 @@ function renderMissionChecklist(h) {
   missionDrawerList.innerHTML = items.map((line, idx) => {
     let done = false;
     let suffix = '';
-    if (idx === 0) {
-      if (obj.type === 'hostageRescue') {
-        done = (h.freedHostages || 0) >= (obj.targetRescues || 1);
-        suffix = ` (${h.freedHostages || 0}/${obj.targetRescues || 1})`;
-      } else if (obj.type === 'sabotage' && obj.miniGame === 'keypad') {
-        done = Boolean(h.discoveredCode);
-        if (h.discoveredCode) suffix = ` (${h.discoveredCode})`;
-      } else {
+    const isLast = idx === items.length - 1;
+    if (isLast) {
+      done = false;
+    } else if (obj.type === 'sniperOverwatch') {
+      if (idx === 0) {
+        done = Boolean(h.overwatchDisabled) || (h.snipersRemaining === 0 && (h.hacksDone || 0) > 0);
+        suffix = done ? ' ✓' : ` (${h.snipersRemaining || 0} active)`;
+      } else if (idx === 1) {
+        done = (h.artifactsCollected || 0) >= (obj.targetArtifacts || 1);
+      }
+    } else if (obj.type === 'boss') {
+      if (idx === 0) {
+        done = (h.relaysDisabled || 0) >= (obj.targetRelays || 2);
+        suffix = ` (${h.relaysDisabled || 0}/${obj.targetRelays || 2})`;
+      } else if (idx === 1) {
         done = Boolean(h.objectiveDone);
       }
-    } else if (idx === 1 && obj.type === 'sabotage' && obj.miniGame === 'keypad') {
+    } else if (obj.type === 'hostageRescue') {
+      if (idx === 0 && (obj.targetHacks || 0) > 0) {
+        done = (h.hacksDone || 0) >= obj.targetHacks;
+        suffix = ` (${h.hacksDone || 0}/${obj.targetHacks})`;
+      } else {
+        done = (h.freedHostages || 0) >= (obj.targetRescues || 1);
+        suffix = ` (${h.freedHostages || 0}/${obj.targetRescues || 1})`;
+      }
+    } else if (obj.type === 'sabotage' && obj.miniGame === 'keypad') {
+      if (idx === 0) {
+        done = Boolean(h.discoveredCode);
+        if (h.discoveredCode) suffix = ` (${h.discoveredCode})`;
+      } else if (idx === 1) {
+        done = (h.hacksDone || 0) >= (obj.targetHacks || 1);
+      } else {
+        done = (h.artifactsCollected || 0) >= (obj.targetArtifacts || 1);
+      }
+    } else if (idx === 0 && (obj.targetHacks || 0) > 0) {
+      done = (h.hacksDone || 0) >= obj.targetHacks;
+      suffix = ` (${h.hacksDone || 0}/${obj.targetHacks})`;
+    } else if ((obj.targetArtifacts || 0) > 0) {
+      done = (h.artifactsCollected || 0) >= obj.targetArtifacts;
+      suffix = ` (${h.artifactsCollected || 0}/${obj.targetArtifacts})`;
+    } else {
       done = Boolean(h.objectiveDone);
     }
     return `<li class="${done ? 'done' : ''}"><span class="mission-check-icon">${done ? '✓' : '○'}</span><span>${line}${suffix}</span></li>`;
@@ -718,26 +749,53 @@ function renderHUD(h) {
     hudHack.classList.add('hidden');
   }
 
-  // Auto-Aim Elemental Skill Indicator (fires automatically in range, or tap for instant auto-aim cast)
-  const ready = h.skillRem <= 0.05 && !h.isGhostHeist;
-  btnSkill.style.borderColor = h.element.color;
-  btnSkill.classList.remove('aiming', 'cancelled');
+  // Rebalanced Elemental Skill Button (shows remaining charges 3/3 + hold-to-aim ground-arc state!)
+  const charges = h.skillCharges ?? 3;
+  const maxCharges = h.skillMaxCharges ?? 3;
+  const ready = !h.isGhostHeist && charges > 0 && h.skillRem <= 0.05;
+  btnSkill.style.borderColor = h.skillCancelled ? '#ff4d6d' : h.element.color;
+  btnSkill.classList.toggle('aiming', Boolean(h.skillAiming) && !h.skillCancelled);
+  btnSkill.classList.toggle('cancelled', Boolean(h.skillAiming) && Boolean(h.skillCancelled));
   btnSkill.classList.toggle('ghost-disabled', h.isGhostHeist);
-  btnSkill.disabled = !ready;
+  btnSkill.disabled = !ready && !h.skillAiming;
 
   if (h.isGhostHeist) {
     skillIcon.textContent = '👻'; skillLabel.textContent = 'LOCKED'; skillSub.textContent = 'GHOST';
+  } else if (h.skillAiming) {
+    skillIcon.textContent = h.skillCancelled ? '✕' : '🎯';
+    skillLabel.textContent = h.skillCancelled ? 'CANCEL' : 'RELEASE';
+    skillSub.textContent = `${charges}/${maxCharges}`;
+  } else if (charges <= 0) {
+    skillIcon.textContent = `${(h.skillRechargeRem || 0).toFixed(1)}`;
+    skillLabel.textContent = h.element.shortLabel;
+    skillSub.textContent = `0/${maxCharges}`;
   } else if (h.skillRem > 0.05) {
-    skillIcon.textContent = `${h.skillRem.toFixed(1)}`; skillLabel.textContent = h.element.shortLabel; skillSub.textContent = 'COOLING';
+    skillIcon.textContent = `${h.skillRem.toFixed(1)}`;
+    skillLabel.textContent = h.element.shortLabel;
+    skillSub.textContent = `⚡${charges}/${maxCharges}`;
   } else {
-    skillIcon.textContent = h.element.icon; skillLabel.textContent = h.element.shortLabel; skillSub.textContent = 'AUTO';
+    skillIcon.textContent = h.element.icon;
+    skillLabel.textContent = h.element.shortLabel;
+    skillSub.textContent = `⚡${charges}/${maxCharges}`;
   }
 
-  if (h.skillAiming) {
-    hudSubStatus.textContent = h.skillCancelled ? '✕ RELEASE TO CANCEL' : `🎯 0.3× AIM · ${h.element.skillName.toUpperCase()}`;
+  if (h.state === 'BOSS_REVEAL') {
+    hudSubStatus.textContent = `👑 ${(h.bossName || 'BOSS').toUpperCase()} AWAKENING · TAP/SPACE TO SKIP`;
+    hudSubStatus.style.color = '#ff6b78';
+  } else if (h.state === 'EXITING') {
+    hudSubStatus.textContent = '▲ BOARDING EXIT LIFT...';
+    hudSubStatus.style.color = '#4cf5a6';
+  } else if (h.skillAiming) {
+    hudSubStatus.textContent = h.skillCancelled ? '✕ RELEASE TO CANCEL' : `🎯 0.3× AIM · ${h.element.skillName.toUpperCase()} (DRAG CENTER TO CANCEL)`;
     hudSubStatus.style.color = h.skillCancelled ? '#ff6b78' : h.element.color;
   } else if (h.lockerInside) {
     hudSubStatus.textContent = '🚪 INSIDE LOCKER · MOVE TO EXIT';
+    hudSubStatus.style.color = '#4cf5a6';
+  } else if (h.nearbyInteractPrompt) {
+    hudSubStatus.textContent = h.nearbyInteractPrompt;
+    hudSubStatus.style.color = '#38e8ff';
+  } else if (h.inSafeZone) {
+    hudSubStatus.textContent = '🛡️ SAFE FOYER · ENEMIES CANNOT SPOT YOU HERE';
     hudSubStatus.style.color = '#4cf5a6';
   } else if (h.inBush) {
     hudSubStatus.textContent = '🌿 HIDDEN IN FOLIAGE';
@@ -958,22 +1016,80 @@ document.getElementById('btn-sum-retry').addEventListener('click', startPlay);
 document.getElementById('btn-sum-loadout').addEventListener('click', () => { modalSummary.classList.add('hidden'); engine.setPlayState('IDLE'); setScreen('loadout'); });
 document.getElementById('btn-sum-menu').addEventListener('click', () => { modalSummary.classList.add('hidden'); engine.setPlayState('IDLE'); setScreen('menu'); });
 
-// MARK: - Auto-Aim Elemental Skill Tap Button (Also fires automatically when enemy is in range!)
+// MARK: - Rebalanced Elemental Skill Button (Quick Tap = Short-Range Tactical Cast · Press & Hold = 0.3× Slow-Mo Ground-Arc Aim!)
 
-let skillTouchId = null, skillOrigin = { x: 0, y: 0 }, skillMouseDown = false;
+let skillTouchId = null, skillOrigin = { x: 0, y: 0 }, skillMouseDown = false, skillHoldTimer = null, skillEnteredAim = false;
+
+function startSkillPress(cx, cy) {
+  skillOrigin = { x: cx, y: cy };
+  skillEnteredAim = false;
+  clearTimeout(skillHoldTimer);
+  skillHoldTimer = setTimeout(() => {
+    if (engine.state === 'PLAYING' && (skillTouchId !== null || skillMouseDown) && !skillEnteredAim) {
+      if (engine.beginSkillAim()) {
+        skillEnteredAim = true;
+        engine.pushHUD(true);
+      }
+    }
+  }, 165);
+}
+
+function moveSkillPress(cx, cy) {
+  const dx = cx - skillOrigin.x, dy = cy - skillOrigin.y, dist = Math.hypot(dx, dy);
+  if (!skillEnteredAim && dist >= 14) {
+    clearTimeout(skillHoldTimer);
+    if (engine.beginSkillAim()) skillEnteredAim = true;
+  }
+  if (skillEnteredAim && engine.skillAim.active) {
+    engine.updateSkillAimVector(dist > 1 ? dx / dist : 0, dist > 1 ? -dy / dist : 0, dist);
+    engine.pushHUD(true);
+  }
+}
+
+function endSkillPress() {
+  clearTimeout(skillHoldTimer);
+  if (skillEnteredAim && engine.skillAim.active) {
+    engine.releaseSkillAim();
+  } else if (engine.state === 'PLAYING') {
+    engine.triggerAutoElementSkill();
+  }
+  skillEnteredAim = false;
+  engine.pushHUD(true);
+}
 
 btnSkill.addEventListener('touchstart', (e) => {
-  if (engine.state !== 'PLAYING') return;
+  if (engine.state !== 'PLAYING' || skillTouchId !== null) return;
   e.preventDefault(); e.stopPropagation(); soundEngine.unlock();
-  engine.triggerAutoElementSkill();
-  engine.pushHUD(true);
+  const t = e.changedTouches[0];
+  skillTouchId = t.identifier;
+  startSkillPress(t.clientX, t.clientY);
 }, { passive: false });
+
+btnSkill.addEventListener('touchmove', (e) => {
+  if (skillTouchId === null) return;
+  e.preventDefault(); e.stopPropagation();
+  for (const t of Array.from(e.changedTouches)) {
+    if (t.identifier === skillTouchId) moveSkillPress(t.clientX, t.clientY);
+  }
+}, { passive: false });
+
+function endSkillTouch(e) {
+  if (skillTouchId === null) return;
+  for (const t of Array.from(e.changedTouches)) {
+    if (t.identifier === skillTouchId) {
+      skillTouchId = null;
+      endSkillPress();
+    }
+  }
+}
+btnSkill.addEventListener('touchend', endSkillTouch, { passive: false });
+btnSkill.addEventListener('touchcancel', endSkillTouch, { passive: false });
 
 btnSkill.addEventListener('mousedown', (e) => {
   if (e.button !== 0 || engine.state !== 'PLAYING') return;
   e.preventDefault(); e.stopPropagation(); soundEngine.unlock();
-  engine.triggerAutoElementSkill();
-  engine.pushHUD(true);
+  skillMouseDown = true;
+  startSkillPress(e.clientX, e.clientY);
 });
 
 // MARK: - Unrestricted 3D Camera + Floating Joystick Touch Controls
@@ -1009,7 +1125,9 @@ function twoFingerMetrics() {
 }
 
 gameCanvas.addEventListener('touchstart', (e) => {
-  if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
+  if (currentScreen !== 'game') return;
+  if (engine.state === 'BOSS_REVEAL') { e.preventDefault(); engine.skipBossReveal(); return; }
+  if (engine.state !== 'PLAYING') return;
   e.preventDefault(); soundEngine.unlock();
   const h = window.innerHeight;
   for (const t of Array.from(e.changedTouches)) {
@@ -1097,6 +1215,10 @@ window.addEventListener('keydown', (e) => {
     else if (e.code === 'KeyP') { e.preventDefault(); btnBriefPause.click(); }
     return;
   }
+  if (engine.state === 'BOSS_REVEAL') {
+    if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') { e.preventDefault(); engine.skipBossReveal(); }
+    return;
+  }
   if (engine.state === 'MINIGAME' && e.code === 'Escape') {
     e.preventDefault(); abortMiniGame(); return;
   }
@@ -1140,7 +1262,9 @@ window.addEventListener('keyup', (e) => {
 let mouseMode = null, mouseLast = { x: 0, y: 0 };
 gameCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 gameCanvas.addEventListener('mousedown', (e) => {
-  if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
+  if (currentScreen !== 'game') return;
+  if (engine.state === 'BOSS_REVEAL') { engine.skipBossReveal(); return; }
+  if (engine.state !== 'PLAYING') return;
   soundEngine.unlock();
   if (e.button === 2) mouseMode = 'orbit';
   else if (e.button === 1 || (e.button === 0 && e.altKey)) { mouseMode = 'pan'; engine.cameraCtrl.isPanning = true; }
@@ -1152,9 +1276,8 @@ window.addEventListener('mousemove', (e) => {
   lastMouse = { x: e.clientX, y: e.clientY };
   if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
   if (skillMouseDown) {
-    const dx = e.clientX - skillOrigin.x, dy = e.clientY - skillOrigin.y, dist = Math.hypot(dx, dy);
-    engine.updateSkillAimVector(dist > 1 ? dx / dist : 0, dist > 1 ? -dy / dist : 0, dist);
-    engine.pushHUD(true); return;
+    moveSkillPress(e.clientX, e.clientY);
+    return;
   }
   if (keyAiming && engine.skillAim.active) {
     const dx = e.clientX - window.innerWidth / 2, dy = e.clientY - window.innerHeight / 2, dist = Math.hypot(dx, dy);
@@ -1166,7 +1289,7 @@ window.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mouseup', () => {
-  if (skillMouseDown) { skillMouseDown = false; engine.releaseSkillAim(); engine.pushHUD(true); }
+  if (skillMouseDown) { skillMouseDown = false; endSkillPress(); }
   if (mouseMode) { mouseMode = null; engine.cameraCtrl.isPanning = false; }
 });
 

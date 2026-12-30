@@ -32,22 +32,30 @@ import {
 function makeArticulatedLeg(thighMat, bootMat, trimMat, xOffset, scale = 1.0) {
   const hip = new THREE.Group();
   hip.position.set(xOffset, 0.54 * scale, 0);
-  const thigh = new THREE.Mesh(makeTaperedLimbGeo(0.095 * scale, 0.105 * scale, 0.072 * scale, 0.27 * scale), thighMat);
+  const thigh = new THREE.Mesh(makeTaperedLimbGeo(0.098 * scale, 0.106 * scale, 0.074 * scale, 0.28 * scale), thighMat);
   thigh.castShadow = true;
   hip.add(thigh);
 
   const knee = new THREE.Group();
   knee.position.set(0, -0.25 * scale, 0);
-  const shin = new THREE.Mesh(makeTaperedLimbGeo(0.074 * scale, 0.070 * scale, 0.058 * scale, 0.27 * scale), bootMat);
+  const shin = new THREE.Mesh(makeTaperedLimbGeo(0.076 * scale, 0.072 * scale, 0.060 * scale, 0.27 * scale), bootMat);
   shin.castShadow = true;
   const foot = new THREE.Mesh(makeBeveledBoxGeo(0.14 * scale, 0.088 * scale, 0.23 * scale, 0.025 * scale), bootMat);
-  foot.position.set(0, -0.25 * scale, -0.04 * scale);
+  foot.position.set(0, -0.246 * scale, -0.04 * scale);
   foot.castShadow = true;
   const guard = new THREE.Mesh(makeBeveledBoxGeo(0.11 * scale, 0.065 * scale, 0.065 * scale, 0.015 * scale), trimMat);
   guard.position.set(0, -0.03 * scale, -0.058 * scale);
   knee.add(shin, foot, guard);
   hip.add(knee);
   return { hip, knee };
+}
+
+// Solid sculpted pelvis/hip connector anchored inside bodyPivot so torso & legs NEVER visually detach during walk, stagger, or KO!
+function makePelvisBridge(mat, w = 0.36, h = 0.20, d = 0.26, y = 0.52) {
+  const pelvis = new THREE.Mesh(makeBeveledBoxGeo(w, h, d, 0.05), mat);
+  pelvis.position.set(0, y, 0);
+  pelvis.castShadow = true;
+  return pelvis;
 }
 
 function makeArticulatedArm(upperMat, gauntletMat, trimMat, side = 1, scale = 1.0, detached = false) {
@@ -1226,10 +1234,10 @@ function makeCorporateEnforcerRig(archetype) {
 
   const lLeg = makeArticulatedLeg(armorMat, darkMat, visorMat, -0.16);
   const rLeg = makeArticulatedLeg(armorMat, darkMat, visorMat, 0.16);
-  bodyPivot.add(lLeg.hip, rLeg.hip);
+  bodyPivot.add(lLeg.hip, rLeg.hip, makePelvisBridge(darkMat, isHeavy ? 0.46 : 0.38, 0.22, 0.28, 0.52));
 
   const torsoPivot = new THREE.Group();
-  torsoPivot.position.set(0, 0.52, 0);
+  torsoPivot.position.set(0, 0.50, 0);
   bodyPivot.add(torsoPivot);
 
   const torso = new THREE.Mesh(makeSculptedTorsoGeo(isHeavy ? 1.24 : 1.06, 1.04), armorMat);
@@ -1318,10 +1326,10 @@ function makeReptilianHunterRig(archetype) {
 
   const lLeg = makeArticulatedLeg(scaleMat, leafMat, boneMat, -0.15);
   const rLeg = makeArticulatedLeg(scaleMat, leafMat, boneMat, 0.15);
-  bodyPivot.add(lLeg.hip, rLeg.hip);
+  bodyPivot.add(lLeg.hip, rLeg.hip, makePelvisBridge(leafMat, 0.38, 0.22, 0.28, 0.52));
 
   const torsoPivot = new THREE.Group();
-  torsoPivot.position.set(0, 0.52, 0);
+  torsoPivot.position.set(0, 0.50, 0);
   bodyPivot.add(torsoPivot);
 
   const torso = new THREE.Mesh(makeSculptedTorsoGeo(1.04, 1.02), scaleMat);
@@ -1448,10 +1456,10 @@ function makeClockworkWardenRig(archetype) {
 
   const lLeg = makeArticulatedLeg(bronzeMat, brassMat, brassMat, -0.15);
   const rLeg = makeArticulatedLeg(bronzeMat, brassMat, brassMat, 0.15);
-  bodyPivot.add(lLeg.hip, rLeg.hip);
+  bodyPivot.add(lLeg.hip, rLeg.hip, makePelvisBridge(bronzeMat, 0.38, 0.22, 0.28, 0.52));
 
   const torsoPivot = new THREE.Group();
-  torsoPivot.position.set(0, 0.52, 0);
+  torsoPivot.position.set(0, 0.50, 0);
   bodyPivot.add(torsoPivot);
 
   const torso = new THREE.Mesh(makeSculptedTorsoGeo(1.02, 1.06), bronzeMat);
@@ -1536,35 +1544,35 @@ function makeSteamExoBruteRig(archetype) {
 
   const lLeg = makeArticulatedLeg(ironMat, copperMat, hazardMat, -0.22, 1.05);
   const rLeg = makeArticulatedLeg(ironMat, copperMat, hazardMat, 0.22, 1.05);
-  bodyPivot.add(lLeg.hip, rLeg.hip);
+  bodyPivot.add(lLeg.hip, rLeg.hip, makePelvisBridge(ironMat, 0.56, 0.26, 0.40, 0.55));
 
   const torsoPivot = new THREE.Group();
   torsoPivot.position.set(0, 0.52, 0);
   bodyPivot.add(torsoPivot);
 
-  // Bulky riveted diesel-mech torso + glowing furnace belly grate!
-  const chassis = new THREE.Mesh(makeBeveledBoxGeo(0.76, 0.72, 0.54, 0.08), copperMat);
-  chassis.position.set(0, 0.44, 0); chassis.castShadow = true;
+  // Bulky riveted diesel-mech torso + glowing furnace belly grate (anchored cleanly onto pelvis!)
+  const chassis = new THREE.Mesh(makeBeveledBoxGeo(0.76, 0.74, 0.54, 0.08), copperMat);
+  chassis.position.set(0, 0.37, 0); chassis.castShadow = true;
   const furnaceBelly = new THREE.Mesh(makeBeveledBoxGeo(0.32, 0.20, 0.08, 0.02), furnaceGlow);
-  furnaceBelly.position.set(0, 0.32, -0.26);
+  furnaceBelly.position.set(0, 0.28, -0.26);
   const hazardStrip = new THREE.Mesh(makeBeveledBoxGeo(0.54, 0.08, 0.06, 0.015), hazardMat);
-  hazardStrip.position.set(0, 0.52, -0.27);
+  hazardStrip.position.set(0, 0.48, -0.27);
   torsoPivot.add(chassis, furnaceBelly, hazardStrip);
 
   // Twin Vertical Smoking Exhaust Chimney Stacks on Back!
   for (const s of [-1, 1]) {
     const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 0.58, 10), ironMat);
-    stack.position.set(s * 0.22, 0.96, 0.14);
+    stack.position.set(s * 0.22, 0.92, 0.14);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.022, 6, 12), copperMat);
-    rim.rotation.x = Math.PI / 2; rim.position.set(s * 0.22, 1.24, 0.14);
+    rim.rotation.x = Math.PI / 2; rim.position.set(s * 0.22, 1.20, 0.14);
     const pauldron = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.20, 0.32, 12), copperMat);
-    pauldron.rotation.z = Math.PI / 2; pauldron.position.set(s * 0.46, 0.64, 0);
+    pauldron.rotation.z = Math.PI / 2; pauldron.position.set(s * 0.46, 0.60, 0);
     torsoPivot.add(stack, rim, pauldron);
   }
 
   // Recessed Armored Helmet with Glowing Amber Furnace Eyes
   const head = new THREE.Group();
-  head.position.set(0, 0.72, -0.16);
+  head.position.set(0, 0.70, -0.16);
   head.add(new THREE.Mesh(makeBeveledBoxGeo(0.32, 0.28, 0.26, 0.06), ironMat));
   const visor = new THREE.Mesh(makeBeveledBoxGeo(0.22, 0.075, 0.06, 0.015), furnaceGlow);
   visor.position.set(0, 0.02, -0.13);
@@ -1574,8 +1582,8 @@ function makeSteamExoBruteRig(archetype) {
   // Huge Hazard-Striped Hydraulic Piston Arms & Fists!
   const lArm = makeArticulatedArm(ironMat, copperMat, hazardMat, -1, 1.28);
   const rArm = makeArticulatedArm(ironMat, copperMat, hazardMat, 1, 1.28);
-  lArm.shoulder.position.set(-0.50, 0.62, 0);
-  rArm.shoulder.position.set(0.50, 0.62, 0);
+  lArm.shoulder.position.set(-0.50, 0.58, 0);
+  rArm.shoulder.position.set(0.50, 0.58, 0);
   for (const hand of [lArm.hand, rArm.hand]) {
     const bigFist = new THREE.Mesh(makeBeveledBoxGeo(0.24, 0.26, 0.26, 0.04), hazardMat);
     const knuckle = new THREE.Mesh(makeBeveledBoxGeo(0.26, 0.12, 0.10, 0.02), ironMat);
@@ -1615,10 +1623,10 @@ function makeGreyBioScoutRig() {
 
   const lLeg = makeArticulatedLeg(greySkin, greySkin, cyanGlow, -0.13, 0.96);
   const rLeg = makeArticulatedLeg(greySkin, greySkin, cyanGlow, 0.13, 0.96);
-  bodyPivot.add(lLeg.hip, rLeg.hip);
+  bodyPivot.add(lLeg.hip, rLeg.hip, makePelvisBridge(greySkin, 0.32, 0.20, 0.22, 0.50));
 
   const torsoPivot = new THREE.Group();
-  torsoPivot.position.set(0, 0.56, 0);
+  torsoPivot.position.set(0, 0.48, 0);
   bodyPivot.add(torsoPivot);
 
   const torso = new THREE.Mesh(makeSculptedTorsoGeo(0.78, 1.04), greySkin);
@@ -1717,7 +1725,7 @@ function makePlasmaStalkerRig() {
   bodyPivot.add(alertBadge);
 
   const dummy = () => new THREE.Group();
-  return { root, bodyPivot, torsoPivot, head, leftArm: lArm.shoulder, rightArm: rArm.shoulder, leftLeg: dummy(), rightLeg: dummy(), shieldMesh: null, alertBadge };
+  return { root, bodyPivot, torsoPivot, head, leftArm: lArm.shoulder, rightArm: rArm.shoulder, leftLeg: dummy(), rightLeg: dummy(), shieldMesh: null, isHovering: true, alertBadge };
 }
 
 // 5C. CONTRACT 5 (ALIEN): Horned Chitinous Carapace Shield Brute!
@@ -1735,10 +1743,10 @@ function makeCarapaceBruteRig() {
 
   const lLeg = makeArticulatedLeg(fleshMat, chitinMat, hornMat, -0.24, 1.04);
   const rLeg = makeArticulatedLeg(fleshMat, chitinMat, hornMat, 0.24, 1.04);
-  bodyPivot.add(lLeg.hip, rLeg.hip);
+  bodyPivot.add(lLeg.hip, rLeg.hip, makePelvisBridge(chitinMat, 0.56, 0.24, 0.36, 0.54));
 
   const torsoPivot = new THREE.Group();
-  torsoPivot.position.set(0, 0.50, 0);
+  torsoPivot.position.set(0, 0.52, 0);
   bodyPivot.add(torsoPivot);
 
   const torso = new THREE.Mesh(makeSculptedTorsoGeo(1.42, 1.08), fleshMat);
@@ -1922,10 +1930,10 @@ function makeBossRig(biome, bossStyle) {
 
   const lLeg = makeArticulatedLeg(armorMat, armorMat, trimMat, -0.18);
   const rLeg = makeArticulatedLeg(armorMat, armorMat, trimMat, 0.18);
-  bodyPivot.add(lLeg.hip, rLeg.hip);
+  bodyPivot.add(lLeg.hip, rLeg.hip, makePelvisBridge(armorMat, 0.46, 0.24, 0.32, 0.52));
 
   const torsoPivot = new THREE.Group();
-  torsoPivot.position.set(0, 0.52, 0);
+  torsoPivot.position.set(0, 0.50, 0);
   bodyPivot.add(torsoPivot);
 
   const torso = new THREE.Mesh(makeSculptedTorsoGeo(1.28, 1.08), armorMat);
@@ -2003,22 +2011,22 @@ function makeBossRig(biome, bossStyle) {
   rArm.shoulder.position.set(0.44, 0.62, 0);
   torsoPivot.add(lArm.shoulder, rArm.shoulder);
 
-  // Towering Boss Halberd / Glaive!
-  const pole = new THREE.Mesh(makeTaperedLimbGeo(0.036, 0.036, 0.030, 1.85), trimMat);
-  pole.position.set(0, 0.95, -0.16);
+  // Towering Boss Halberd / Glaive (butt sits cleanly above floor!)
+  const pole = new THREE.Mesh(makeTaperedLimbGeo(0.036, 0.036, 0.030, 1.60), trimMat);
+  pole.position.set(0, 1.18, -0.16);
   const halberdBlade = new THREE.Mesh(makeCurvedScytheGeo(0.68, 0.22, 0.16), coreMat);
-  halberdBlade.position.set(0, 1.05, -0.22);
+  halberdBlade.position.set(0, 1.28, -0.22);
   rArm.hand.add(pole, halberdBlade);
 
   let shieldMesh = null;
   if (isArchon) {
     const dome = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.18, 1),
+      new THREE.IcosahedronGeometry(1.12, 1),
       new THREE.MeshBasicMaterial({ color: cfg.shield, transparent: true, opacity: 0.24, wireframe: true })
     );
-    dome.position.set(0, 0.85, 0);
-    const domeCore = new THREE.Mesh(new THREE.IcosahedronGeometry(1.14, 1), glowingMaterial(cfg.shield, 0.14));
-    domeCore.position.set(0, 0.85, 0);
+    dome.position.set(0, 1.12, 0);
+    const domeCore = new THREE.Mesh(new THREE.IcosahedronGeometry(1.08, 1), glowingMaterial(cfg.shield, 0.14));
+    domeCore.position.set(0, 1.12, 0);
     const domeGroup = new THREE.Group();
     domeGroup.add(dome, domeCore);
     bodyPivot.add(domeGroup);

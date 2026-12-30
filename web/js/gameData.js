@@ -67,7 +67,7 @@ export const CONTRACTS = [
       4: { name: 'SERVER MAZE', accent: 0xff9f43 },
       5: { name: 'SKYLINE HELIPAD', accent: 0xff3b5c }
     },
-    missions: { 1: 'sabotageWire', 2: 'hostageRescue', 3: 'ghostHeist', 4: 'assassination', 5: 'boss' }
+    missions: { 1: 'sabotageWire', 2: 'sniperOverwatch', 3: 'hostageRescue', 4: 'ghostHeist', 5: 'boss' }
   },
   {
     number: 2,
@@ -92,11 +92,11 @@ export const CONTRACTS = [
     zones: {
       1: { name: 'BAMBOO GROVE', accent: 0x4cf59e },
       2: { name: 'LANTERN STREAM', accent: 0x38e8ff },
-      3: { name: 'MOSSY SHRINE', accent: 0xffd647 },
+      3: { name: 'SNIPER CANOPY', accent: 0xffd647 },
       4: { name: 'ROOT CATACOMBS', accent: 0xff7b42 },
       5: { name: 'MOONLIT ALTAR', accent: 0xff425e }
     },
-    missions: { 1: 'sabotageKeypad', 2: 'hostageRescue', 3: 'ghostHeist', 4: 'speedExtraction', 5: 'boss' }
+    missions: { 1: 'sabotageKeypad', 2: 'hostageRescue', 3: 'sniperOverwatch', 4: 'speedExtraction', 5: 'boss' }
   },
   {
     number: 3,
@@ -122,10 +122,10 @@ export const CONTRACTS = [
       1: { name: 'SCIENCE LAB', accent: 0x38e8ff },
       2: { name: 'LECTURE HALL', accent: 0xffd166 },
       3: { name: 'TROPHY ARCHIVE', accent: 0xc084fc },
-      4: { name: 'LOCKER WING', accent: 0xff8c42 },
+      4: { name: 'OVERWATCH COURTYARD', accent: 0xff8c42 },
       5: { name: 'CLOCKTOWER HALL', accent: 0xff3b5c }
     },
-    missions: { 1: 'sabotageKeypad', 2: 'hostageRescue', 3: 'ghostHeist', 4: 'assassination', 5: 'boss' }
+    missions: { 1: 'sabotageKeypad', 2: 'hostageRescue', 3: 'ghostHeist', 4: 'sniperOverwatch', 5: 'boss' }
   },
   {
     number: 4,
@@ -149,12 +149,12 @@ export const CONTRACTS = [
     templates: { 1: 'mazeWing', 2: 'splitLabs', 3: 'lCorridor', 4: 'atriumHub', 5: 'commandBridge' },
     zones: {
       1: { name: 'STEAM CONDUITS', accent: 0xff7b38 },
-      2: { name: 'SMELTER LOCKUP', accent: 0x4cf59e },
-      3: { name: 'CONVEYOR FOUNDRY', accent: 0xffd647 },
+      2: { name: 'CATWALK OVERWATCH', accent: 0x4cf59e },
+      3: { name: 'SMELTER LOCKUP', accent: 0xffd647 },
       4: { name: 'BLAST CORE', accent: 0xff5242 },
       5: { name: 'FURNACE BRIDGE', accent: 0xff2e44 }
     },
-    missions: { 1: 'sabotageWire', 2: 'hostageRescue', 3: 'ghostHeist', 4: 'speedExtraction', 5: 'boss' }
+    missions: { 1: 'sabotageWire', 2: 'sniperOverwatch', 3: 'hostageRescue', 4: 'speedExtraction', 5: 'boss' }
   },
   {
     number: 5,
@@ -180,10 +180,10 @@ export const CONTRACTS = [
       1: { name: 'PLASMA CONDUIT BAY', accent: 0xc04dff },
       2: { name: 'CRYO-STASIS DECK', accent: 0x4dff88 },
       3: { name: 'STAR CORE SANCTUM', accent: 0x38f2ff },
-      4: { name: 'LOW-G OBSERVATORY', accent: 0xff52c8 },
+      4: { name: 'STALKER OBSERVATORY', accent: 0xff52c8 },
       5: { name: 'ARCHON BRIDGE', accent: 0xc04dff }
     },
-    missions: { 1: 'sabotageAlien', 2: 'hostageRescue', 3: 'ghostHeist', 4: 'speedExtraction', 5: 'boss' }
+    missions: { 1: 'sabotageAlien', 2: 'hostageRescue', 3: 'ghostHeist', 4: 'sniperOverwatch', 5: 'boss' }
   }
 ];
 
@@ -195,7 +195,7 @@ export function getDifficultyParams(contractNumber, floorIndex) {
   const cIdx = Math.max(0, contractNumber - 1);
   const fIdx = Math.max(0, floorIndex - 1);
   return {
-    extraGuards: Math.min(4, Math.floor(fIdx * 1.0) + Math.floor(cIdx * 0.55)),
+    extraGuards: Math.min(5, Math.floor(fIdx * 1.1) + Math.floor(cIdx * 0.6)),
     visionRangeMul: 1.0 + cIdx * 0.08 + fIdx * 0.04,
     patrolSpeedMul: 1.0 + cIdx * 0.07 + fIdx * 0.05,
     sweepSpeedMul: 1.0 + cIdx * 0.12 + fIdx * 0.09,
@@ -206,7 +206,7 @@ export function getDifficultyParams(contractNumber, floorIndex) {
 }
 
 // =========================================================================
-// 4 ELEMENTS (Distinct Mechanics + Real 3D VFX)
+// 4 ELEMENTS (Tactical Short-to-Mid Range, 3 Charges, Tighter Cooldowns)
 // =========================================================================
 export const ELEMENTS = {
   fire: {
@@ -218,10 +218,11 @@ export const ELEMENTS = {
     color: '#ff5a26',
     hex: 0xff5a26,
     glowHex: 0xff9238,
-    cooldown: 5.2,
-    range: 7.4,
+    cooldown: 6.8,
+    range: 5.0,
+    maxCharges: 3,
     arcHalfAngle: 0.28,
-    summary: 'Launches an aimed 3D Fireball that explodes, leaves a scorch decal, applies Burn DoT, and cremates corpses to ash in 2s.',
+    summary: 'Short-to-mid-range 3D Fireball that explodes, scorches, applies Burn DoT, and cremates corpses to ash in 2s.',
     passive: 'Scorch Burn DoT · 2s Corpse Cremation',
     reqLevel: 1,
     cost: 0
@@ -235,10 +236,11 @@ export const ELEMENTS = {
     color: '#4de8ff',
     hex: 0x4de8ff,
     glowHex: 0x99f6ff,
-    cooldown: 5.6,
-    range: 7.0,
+    cooldown: 7.2,
+    range: 4.8,
+    maxCharges: 3,
     arcHalfAngle: 0.36,
-    summary: 'Fires a 3-shard Frost Volley encasing targets in faceted ice blocks. Strike frozen enemies to shatter them + AoE chill!',
+    summary: 'Fires a tactical Frost Volley encasing targets in faceted ice blocks. Strike frozen enemies to shatter + AoE chill!',
     passive: 'Ice Encasement · Shatter AoE Chill',
     reqLevel: 1,
     cost: 280
@@ -252,8 +254,9 @@ export const ELEMENTS = {
     color: '#ffe033',
     hex: 0xffe033,
     glowHex: 0xfff580,
-    cooldown: 5.4,
-    range: 6.8,
+    cooldown: 7.0,
+    range: 4.8,
+    maxCharges: 3,
     arcHalfAngle: 0.34,
     summary: 'Fires a forked 3D lightning bolt that arcs across nearby guards, fuse boxes, metal grates, and alien pylons with stun.',
     passive: 'Forked 3D Chain Arc · Electronics Stun',
@@ -269,10 +272,11 @@ export const ELEMENTS = {
     color: '#b86bff',
     hex: 0xb86bff,
     glowHex: 0xd9a6ff,
-    cooldown: 6.0,
-    range: 7.2,
+    cooldown: 7.8,
+    range: 4.6,
+    maxCharges: 3,
     arcHalfAngle: 0.38,
-    summary: 'Hold to levitate a target mid-air with orbiting debris; release to SLAM them down in a shield-crushing shockwave.',
+    summary: 'Hold to levitate a nearby target mid-air with orbiting debris; release to SLAM them down in a shield-crushing shockwave.',
     passive: 'Hold Levitate · Release Crater Slam',
     reqLevel: 2,
     cost: 520

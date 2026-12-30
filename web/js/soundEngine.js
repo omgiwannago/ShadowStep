@@ -256,6 +256,33 @@ class SoundEngine {
         [440, 554, 659, 880].forEach((f, i) => this.tone(now + i * 0.09, f, f, 0.20, 'triangle', 0.38 * v));
         break;
 
+      case 'elevatorDoor':
+        this.noiseBurst(now, 0.26, 900, 320, 0.28 * v, 1.2);
+        this.tone(now, 660, 880, 0.16, 'sine', 0.32 * v);
+        this.tone(now + 0.12, 880, 880, 0.22, 'sine', 0.26 * v);
+        break;
+
+      case 'elevatorAscend':
+        this.tone(now, 110, 260, 0.65, 'sine', 0.34 * v);
+        this.tone(now, 220, 520, 0.65, 'triangle', 0.18 * v);
+        break;
+
+      case 'bossReveal':
+        this.tone(now, 74, 48, 0.85, 'sawtooth', 0.48 * v);
+        this.tone(now + 0.08, 110, 92, 0.75, 'triangle', 0.36 * v);
+        this.noiseBurst(now, 0.45, 520, 120, 0.34 * v, 0.8);
+        this.vibrate([40, 30, 80]);
+        break;
+
+      case 'ventWhoosh':
+        this.noiseBurst(now, 0.24, 1400, 380, 0.36 * v, 1.4);
+        this.tone(now, 420, 180, 0.18, 'triangle', 0.22 * v);
+        break;
+
+      case 'chargeEmpty':
+        this.tone(now, 280, 190, 0.08, 'square', 0.22 * v);
+        break;
+
       case 'levelUp':
         [523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(now + i * 0.08, f, f, 0.22, 'triangle', 0.40 * v));
         break;

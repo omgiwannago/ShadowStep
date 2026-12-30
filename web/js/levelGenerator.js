@@ -78,8 +78,10 @@ class FloorBuilder {
     this.enemyArchetypes = new Set();
     this.walkableGrid = null;
 
-    this.spawn = { x: 0, z: depth * 0.5 - 2.6 };
+    this.spawn = { x: 0, z: depth * 0.5 - 2.5 };
     this.exit = { x: 0, z: -depth * 0.5 + 0.55 };
+    this.safeZone = { minX: -4.4, maxX: 4.4, minZ: depth * 0.5 - 5.4, maxZ: depth * 0.5 };
+    this.entryDoor = null;
 
     this.wallMat = concreteWallMaterial(2, 1, contract.wallTint, this.biome);
     this.glassMat = new THREE.MeshPhysicalMaterial({
@@ -118,7 +120,7 @@ class FloorBuilder {
 
     const floorMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
-      biome === 'academy' ? woodMaterial(Math.max(3, Math.round(w / 4)), Math.max(4, Math.round(d / 4))) : biomeFloorMaterial(biome, Math.max(4, Math.round(w / 3.4)), Math.max(4, Math.round(d / 3.4)), floorTint)
+      biome === 'academy' ? woodMaterial(Math.max(4, Math.round(w / 4)), Math.max(5, Math.round(d / 4))) : biomeFloorMaterial(biome, Math.max(5, Math.round(w / 3.4)), Math.max(6, Math.round(d / 3.4)), floorTint)
     );
     floorMesh.rotation.x = -Math.PI / 2;
     floorMesh.position.y = 0.002;
@@ -132,11 +134,11 @@ class FloorBuilder {
     trimS.position.set(0, 0.04, d / 2 - 0.12);
     this.root.add(trimS);
 
-    // Localized nocturnal architectural overhead light pools
+    // Localized architectural overhead light pools spanning the expanded multi-room compound
     const poolColor = biome === 'alien' ? 0x9f6bff : (biome === 'industrial' ? 0xff9e54 : (biome === 'jungle' ? 0x7df5a8 : (biome === 'academy' ? 0xffdfa8 : 0x6ecbff)));
-    for (const pz of [-d * 0.28, 0, d * 0.28]) {
-      const pt = new THREE.PointLight(poolColor, 3.6, 17, 1.5);
-      pt.position.set(0, 5.4, pz);
+    for (const pz of [-d * 0.34, -d * 0.10, d * 0.14, d * 0.36]) {
+      const pt = new THREE.PointLight(poolColor, 3.6, 20, 1.45);
+      pt.position.set(0, 5.8, pz);
       this.root.add(pt);
       this.pointLights.push(pt);
     }
@@ -167,7 +169,57 @@ class FloorBuilder {
       this.root.add(stars);
     }
 
+    this.buildSafeEntryFoyer();
     this.buildExitLift(0, -d / 2);
+  }
+
+  // Enclosed Safe Entry Waiting Room / Foyer / Airlock at South Spawn on EVERY floor!
+  buildSafeEntryFoyer() {
+    const hd = this.depth * 0.5;
+    const foyerW = 8.8;
+    const foyerD = 5.4;
+    const northZ = hd - foyerD;
+    const wallH = 2.55;
+    const t = 0.50;
+    const doorGap = 2.8;
+    const sideW = (foyerW - doorGap) / 2;
+
+    // Solid side walls enclosing the waiting room (zero enemy sightlines into spawn!)
+    this.addWallMesh(-foyerW / 2, hd - foyerD / 2, t, wallH, foyerD, true, false);
+    this.addWallMesh(foyerW / 2, hd - foyerD / 2, t, wallH, foyerD, true, false);
+    // North bulkhead wall with central doorway into the main arena
+    this.addWallMesh(-doorGap / 2 - sideW / 2, northZ, sideW, wallH, t, true, false);
+    this.addWallMesh(doorGap / 2 + sideW / 2, northZ, sideW, wallH, t, true, false);
+
+    // Subtle safe-zone floor mat & glowing threshold strip
+    const safeStrip = new THREE.Mesh(
+      new THREE.PlaneGeometry(foyerW - 0.8, foyerD - 0.8),
+      new THREE.MeshStandardMaterial({ color: 0x16293d, roughness: 0.72, metalness: 0.15 })
+    );
+    safeStrip.rotation.x = -Math.PI / 2;
+    safeStrip.position.set(0, 0.014, hd - foyerD / 2);
+    safeStrip.receiveShadow = true;
+    const thresh = new THREE.Mesh(new THREE.BoxGeometry(doorGap + 0.2, 0.05, 0.18), glowingMaterial(0x4cf5a6, 0.85));
+    thresh.position.set(0, 0.03, northZ);
+
+    // Automatic Sliding Entry Doors (slide open smoothly as player approaches!)
+    const doorMat = this.biome === 'alien' ? glowingMaterial(0xc04dff, 0.45) : this.glassMat;
+    const frameMat = metalMaterial(0x283548, 0.28, 0.82);
+    const doorGrp = new THREE.Group();
+    doorGrp.position.set(0, 0, northZ);
+    const leftLeaf = new THREE.Mesh(makeBeveledBoxGeo(doorGap * 0.48, 2.28, 0.12, 0.02), doorMat);
+    leftLeaf.position.set(-doorGap * 0.25, 1.14, 0);
+    const rightLeaf = new THREE.Mesh(makeBeveledBoxGeo(doorGap * 0.48, 2.28, 0.12, 0.02), doorMat);
+    rightLeaf.position.set(doorGap * 0.25, 1.14, 0);
+    const lintel = new THREE.Mesh(makeBeveledBoxGeo(doorGap + 0.6, 0.34, 0.56, 0.04), frameMat);
+    lintel.position.set(0, 2.42, 0);
+    const lbl = makeFloatingLabel('🛡️ SAFE FOYER', 'rgba(8,28,22,0.92)', '#4cf5a6', '#4cf5a6');
+    lbl.scale.set(1.95, 0.48, 1);
+    lbl.position.set(0, 2.95, 0.15);
+    doorGrp.add(leftLeaf, rightLeaf, lintel, lbl);
+
+    this.root.add(safeStrip, thresh, doorGrp);
+    this.entryDoor = { x: 0, z: northZ, leftLeaf, rightLeaf, openRatio: 0, doorGap };
   }
 
   buildExitLift(x, z) {
@@ -565,7 +617,7 @@ class FloorBuilder {
     const door = new THREE.Mesh(makeBeveledBoxGeo(1.12, 1.98, 0.07, 0.02), metalMaterial(col + 0x101010, 0.32, 0.78));
     door.position.x = 0.56;
     doorPivot.add(door);
-    const lbl = makeFloatingLabel('LOCKER', 'rgba(8,16,28,0.94)', '#4cf5a6', '#4cf5a6');
+    const lbl = makeFloatingLabel('🚪 HIDE', 'rgba(8,16,28,0.94)', '#4cf5a6', '#4cf5a6');
     lbl.scale.set(1.75, 0.44, 1);
     lbl.position.set(0, 2.48, 0);
     g.add(body, doorPivot, lbl, makeContactShadow(0.65, 0.52, 0.46));
@@ -621,7 +673,8 @@ class FloorBuilder {
 
   addFuseBox(rx, rz) {
     this.assertPropAllowed('fuseBox');
-    const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.62);
+    const avoid = [...this.hideSpots, ...this.vents, ...this.fuseBoxes];
+    const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.62, avoid, 2.2);
     const g = new THREE.Group();
     g.position.set(pt.x, 0, pt.z);
     const box = new THREE.Mesh(makeBeveledBoxGeo(0.76, 1.15, 0.42, 0.04), metalMaterial(0x273142, 0.34, 0.78));
@@ -635,11 +688,14 @@ class FloorBuilder {
     this.fuseBoxes.push({ x: pt.x, z: pt.z, mesh: g, sign, label: lbl, used: false, cooldown: 0 });
   }
 
+  // Enforces strict >= 3.0u separation from ALL lockers/hideSpots and other vents!
   addVentPair(ax, az, bx, bz) {
     const isWarp = this.biome === 'alien';
     this.assertPropAllowed(isWarp ? 'warpRing' : 'vent');
-    const pA = this.walkableGrid.nearestWalkable(ax, az, 0.65);
-    const pB = this.walkableGrid.nearestWalkable(bx, bz, 0.65, [pA], 3.5);
+    const avoidA = [...this.hideSpots, ...this.vents, ...this.fuseBoxes, this.spawn];
+    const pA = this.walkableGrid.nearestWalkable(ax, az, 0.65, avoidA, 3.0);
+    const avoidB = [...this.hideSpots, ...this.vents, ...this.fuseBoxes, this.spawn, pA];
+    const pB = this.walkableGrid.nearestWalkable(bx, bz, 0.65, avoidB, 3.0);
     const makeNode = (pt, id, partnerId) => {
       const g = new THREE.Group();
       g.position.set(pt.x, 0, pt.z);
@@ -664,9 +720,9 @@ class FloorBuilder {
     this.vents.push(makeNode(pA, idA, idB), makeNode(pB, idB, idA));
   }
 
-  addSabotageTerminal(rx, rz, miniGameType = 'wire', passcode = '4829', isRelay = false) {
+  addSabotageTerminal(rx, rz, miniGameType = 'wire', passcode = '4829', isRelay = false, isOverwatchKillSwitch = false) {
     this.assertPropAllowed('terminal');
-    const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.70, [this.spawn], 3.5);
+    const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.70, [this.spawn, ...this.terminals, ...this.hideSpots], 3.2);
     const g = new THREE.Group();
     g.position.set(pt.x, 0, pt.z);
     const base = new THREE.Mesh(makeBeveledBoxGeo(1.05, 1.05, 0.72, 0.05), metalMaterial(this.biome === 'alien' ? 0x1e1538 : 0x1e293b, 0.30, 0.80));
@@ -675,16 +731,16 @@ class FloorBuilder {
     const screen = new THREE.Mesh(makeBeveledBoxGeo(0.84, 0.52, 0.08, 0.02), scrMat);
     screen.position.set(0, 1.25, -0.06);
     screen.rotation.x = -0.18;
-    const halo = makeEmissiveHaloSprite(isRelay ? 0xc04dff : 0x38e8ff, 1.85, 0.48);
+    const halo = makeEmissiveHaloSprite(isRelay ? 0xc04dff : (isOverwatchKillSwitch ? 0xff3b5c : 0x38e8ff), 1.85, 0.48);
     halo.position.set(0, 1.22, 0);
-    const tag = isRelay ? '⚡ POWER RELAY' : (miniGameType === 'keypad' ? '🔐 KEYPAD' : (miniGameType === 'conduit' ? '🛸 CONDUIT' : '⚡ JUNCTION'));
-    const lbl = makeFloatingLabel(tag, 'rgba(6,18,32,0.95)', '#38e8ff', '#38e8ff');
+    const tag = isRelay ? '⚡ POWER RELAY' : (isOverwatchKillSwitch ? '🎯 OVERWATCH CTRL' : (miniGameType === 'keypad' ? '🔐 KEYPAD' : (miniGameType === 'conduit' ? '🛸 CONDUIT' : '⚡ JUNCTION')));
+    const lbl = makeFloatingLabel(tag, 'rgba(6,18,32,0.95)', isOverwatchKillSwitch ? '#ff7a88' : '#38e8ff', isOverwatchKillSwitch ? '#ff3b5c' : '#38e8ff');
     lbl.position.set(0, 2.12, 0);
     g.add(base, screen, halo, lbl, makeContactShadow(0.62, 0.48, 0.45));
     this.root.add(g);
     this.terminals.push({
       x: pt.x, z: pt.z, hacked: false, progress: 0,
-      miniGame: miniGameType, passcode, isRelay,
+      miniGame: miniGameType, passcode, isRelay, isOverwatchKillSwitch,
       screens: [screen], halo, label: lbl, ring: null
     });
   }
@@ -743,7 +799,10 @@ class FloorBuilder {
     this.assertEnemyAllowed(archetype);
     const isBoss = archetype === 'bossWarden';
     const radius = isBoss ? 0.64 : 0.48;
-    const waypoints = this.walkableGrid.validateWaypoints(rawWaypoints, radius);
+    // Strictly clamp all enemy waypoints north of the Safe Entry Waiting Room!
+    const safeLimitZ = this.safeZone.minZ - 1.6;
+    const clampedRaw = rawWaypoints.map(p => ({ x: p.x, z: Math.min(p.z, safeLimitZ) }));
+    const waypoints = this.walkableGrid.validateWaypoints(clampedRaw, radius);
     const start = waypoints[0];
 
     const rig = makeEnemyRig(archetype, this.biome, this.contract.bossStyle);
@@ -752,18 +811,17 @@ class FloorBuilder {
 
     const isDrone = archetype === 'detectorDrone';
     const isSniper = archetype === 'laserSniper';
-    const baseRange = (opts.visionRange || (isSniper ? 11.5 : (isDrone ? 4.4 : 6.4))) * this.diff.visionRangeMul;
-    const halfAngle = opts.halfAngle || (isSniper ? 0.14 : (isDrone ? Math.PI : 0.50));
+    const baseRange = (opts.visionRange || (isSniper ? 14.5 : (isDrone ? 4.8 : 6.8))) * this.diff.visionRangeMul;
+    const halfAngle = opts.halfAngle || (isSniper ? 0.12 : (isDrone ? Math.PI : 0.50));
     const coneColor = this.biome === 'alien' ? 0x38f2ff : 0xffe566;
 
     let visionGeo = null, visionMat = null, visionMesh = null, laserBeam = null;
     if (isSniper) {
-      laserBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 1, 8), glowingMaterial(0xff2e44, 0.88));
+      laserBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 1, 8), glowingMaterial(this.biome === 'alien' ? 0xd946ef : 0xff2e44, 0.92));
       laserBeam.rotation.x = Math.PI / 2;
-      laserBeam.position.set(0, 1.0, -0.5);
+      laserBeam.position.set(0, 1.05, -0.5);
       rig.root.add(laserBeam);
     } else if (!isDrone) {
-      // Soft-edged custom shader sight cone!
       visionGeo = new THREE.BufferGeometry();
       const verts = new Float32Array((CONE_SEGMENTS + 2) * 3);
       const indices = [];
@@ -780,6 +838,7 @@ class FloorBuilder {
       id: `enemy_${this.enemies.length}`,
       archetype,
       label: getBiomeEnemyLabel(archetype, this.biome),
+      isOverwatchSniper: Boolean(opts.isOverwatchSniper),
       x: start.x,
       z: start.z,
       y: 0,
@@ -789,12 +848,12 @@ class FloorBuilder {
       waypoints,
       wpIndex: waypoints.length > 1 ? 1 : 0,
       patrolPath: [],
-      speed: (opts.speed || (archetype === 'eliteTracker' ? 3.5 : (isBoss ? 3.2 : 2.35))) * this.diff.patrolSpeedMul,
-      sweepSpeed: (opts.sweepSpeed || 1.15) * this.diff.sweepSpeedMul,
-      sweepArc: opts.sweepArc || 0.72,
+      speed: (opts.speed || (archetype === 'eliteTracker' ? 3.5 : (isBoss ? 3.3 : 2.35))) * this.diff.patrolSpeedMul,
+      sweepSpeed: (opts.sweepSpeed || (opts.isOverwatchSniper ? 0.72 : 1.15)) * this.diff.sweepSpeedMul,
+      sweepArc: opts.sweepArc || (opts.isOverwatchSniper ? 1.15 : 0.72),
       visionRange: baseRange,
       halfAngle,
-      hearingRange: archetype === 'soundSensorGuard' ? 7.2 : 4.2,
+      hearingRange: archetype === 'soundSensorGuard' ? 7.4 : 4.4,
       hasFrontShield: archetype === 'shieldGuard' || (isBoss && !rig.isArchonDome),
       archonShieldActive: isBoss && rig.isArchonDome,
       alive: true,
@@ -815,7 +874,11 @@ class FloorBuilder {
       sonarTimer: Math.random() * 2.5,
       shootCD: 0.4,
       hitStaggerRem: 0,
-      // Guard wall-stuck detector fields!
+      deathAnim: null,
+      bossPhase: isBoss ? 'patrol' : null,
+      bossPhaseTimer: 0,
+      bossEscapeDest: null,
+      bossEngaged: false,
       stuckTimer: 0,
       stuckCheckX: start.x,
       stuckCheckZ: start.z,
@@ -868,6 +931,8 @@ class FloorBuilder {
       propTypes: Array.from(this.propTypes),
       enemyArchetypes: Array.from(this.enemyArchetypes),
       spawn: this.spawn,
+      safeZone: this.safeZone,
+      entryDoor: this.entryDoor,
       exit: this.exit,
       exitLift: this.exitLift
     };
@@ -875,104 +940,135 @@ class FloorBuilder {
 }
 
 // =========================================================================
-// 5 DISTINCT ARCHITECTURAL ROOM TEMPLATES + BIOME PROP DECORATION
+// 5 DISTINCT MULTI-ROOM COMPOUND TEMPLATES (28×34 · 4–5 Interconnected Zones)
 // =========================================================================
 
 function buildRoomTemplate(b, templateName) {
   const hw = b.width * 0.5, hd = b.depth * 0.5;
   const biome = b.biome;
 
-  // 1. Structural walls unique to each template!
+  // 1. Multi-Room Structural Partitions (North Chamber, West/East Wings, Outer Patrol Hall)
   if (templateName === 'atriumHub') {
-    // Open central atrium flanked by twin wing partitions
-    b.addWallMesh(-hw * 0.44, -2.0, 0.55, 2.5, 6.2, true);
-    b.addWallMesh(hw * 0.44, 2.0, 0.55, 2.5, 6.2, true);
-    if (biome === 'corporate') b.addGlassPartition(0, -1.0, 4.4, 0.16);
+    // Open Glass Atrium Hub + Twin West/East Security Wings + North Vault Lobby
+    b.addWallMesh(-hw * 0.44, -4.5, 0.55, 2.55, 9.0, true);
+    b.addWallMesh(hw * 0.44, 2.0, 0.55, 2.55, 9.0, true);
+    b.addWallMesh(-hw * 0.58, 6.2, hw * 0.46, 2.55, 0.55, true);
+    b.addWallMesh(hw * 0.58, -7.2, hw * 0.46, 2.55, 0.55, true);
+    if (biome === 'corporate') {
+      b.addGlassPartition(0, -1.5, 6.2, 0.16);
+      b.addGlassPartition(-hw * 0.22, -9.8, 4.4, 0.16);
+    }
   } else if (templateName === 'lCorridor') {
-    // Classic L-corridor dogleg forcing flanking & vent bypasses
-    b.addWallMesh(-hw * 0.22, 2.6, hw * 0.92, 2.5, 0.55, true);
-    b.addWallMesh(hw * 0.24, -3.4, hw * 0.88, 2.5, 0.55, true);
+    // Multi-Wing Dogleg Corridors with Flanking Side Chambers
+    b.addWallMesh(-hw * 0.24, 5.4, hw * 0.96, 2.55, 0.55, true);
+    b.addWallMesh(hw * 0.24, -1.2, hw * 0.96, 2.55, 0.55, true);
+    b.addWallMesh(-hw * 0.26, -8.4, hw * 0.88, 2.55, 0.55, true);
+    b.addWallMesh(hw * 0.46, 5.0, 0.55, 2.55, 5.2, true);
   } else if (templateName === 'splitLabs') {
-    // Split east/west chambers with central dividing spine & dual doorways
-    b.addWallMesh(0, -3.8, 0.55, 2.5, 4.8, true);
-    b.addWallMesh(0, 3.8, 0.55, 2.5, 4.8, true);
-    b.addWallMesh(-hw * 0.52, 0, hw * 0.52, 2.5, 0.55, true);
-    b.addWallMesh(hw * 0.52, 0, hw * 0.52, 2.5, 0.55, true);
+    // 4-Quadrant East/West Chambers divided by Central Spine + Cross-Wing Bulkheads
+    b.addWallMesh(0, -9.2, 0.55, 2.55, 6.4, true);
+    b.addWallMesh(0, 1.8, 0.55, 2.55, 7.6, true);
+    b.addWallMesh(-hw * 0.54, -3.2, hw * 0.58, 2.55, 0.55, true);
+    b.addWallMesh(hw * 0.54, -3.2, hw * 0.58, 2.55, 0.55, true);
+    b.addWallMesh(-hw * 0.54, 6.8, hw * 0.46, 2.55, 0.55, true);
+    b.addWallMesh(hw * 0.54, 6.8, hw * 0.46, 2.55, 0.55, true);
   } else if (templateName === 'mazeWing') {
-    // Interlocking stealth pillars & staggered baffles
-    b.addWallMesh(-4.0, -4.2, 3.2, 2.5, 0.55, true);
-    b.addWallMesh(4.0, -1.2, 3.2, 2.5, 0.55, true);
-    b.addWallMesh(-3.8, 2.4, 3.4, 2.5, 0.55, true);
-    b.addWallMesh(3.6, 5.0, 3.0, 2.5, 0.55, true);
+    // Interlocking Stealth Baffles & Flanking Corridors
+    b.addWallMesh(-6.2, -9.5, 5.2, 2.55, 0.55, true);
+    b.addWallMesh(6.2, -6.2, 5.2, 2.55, 0.55, true);
+    b.addWallMesh(-5.8, -0.8, 5.6, 2.55, 0.55, true);
+    b.addWallMesh(5.8, 3.6, 5.2, 2.55, 0.55, true);
+    b.addWallMesh(0, -4.4, 0.55, 2.55, 6.2, true);
+    b.addWallMesh(-5.8, 7.2, 4.6, 2.55, 0.55, true);
   } else {
-    // commandBridge (Boss Arena): Wide tactical pillars around a dramatic central arena
+    // commandBridge (Boss Arena): Screening Anteroom Wall + 4 Tactical Sanctum Pillars (Boss hidden from spawn!)
+    b.addWallMesh(-5.4, 6.8, 6.2, 2.55, 0.55, true);
+    b.addWallMesh(5.4, 6.8, 6.2, 2.55, 0.55, true);
+    b.addWallMesh(0, 2.2, 4.8, 2.55, 0.55, true); // Central sight-blocker between Safe Foyer and Boss Sanctum!
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        b.addWallMesh(sx * 4.8, sz * 4.0, 1.45, 2.55, 1.45, true);
+        b.addWallMesh(sx * 5.8, -5.8 + sz * 4.4, 1.65, 2.6, 1.65, true);
       }
     }
   }
 
-  // 2. Strict Biome-Whitelisted Props & Surfaces!
+  // 2. Strict Biome-Whitelisted Props & Surfaces across the expanded 28×34 compound!
   if (biome === 'corporate') {
-    b.addSurface(0, 3.5, 4.2, 5.2, 'carpet');
-    b.addSurface(0, -3.2, 4.2, 4.2, 'grate');
-    b.addOfficeDesk(-5.6, -5.2, 0);
-    b.addOfficeDesk(5.6, 4.8, Math.PI);
-    b.addServerRack(-hw + 1.4, -1.2);
-    b.addServerRack(hw - 1.4, -4.4);
-    b.addHideLocker(-hw + 1.0, 5.8, Math.PI / 2);
-    b.addHideLocker(hw - 1.0, -6.2, -Math.PI / 2);
-    b.addLaserGate(-2.4, -6.4, 2.4, -6.4, 3.8, 0.4);
+    b.addSurface(0, 6.4, 6.4, 5.2, 'carpet');
+    b.addSurface(0, -4.2, 6.2, 6.4, 'grate');
+    b.addOfficeDesk(-8.6, -10.4, 0);
+    b.addOfficeDesk(8.6, -8.8, Math.PI);
+    b.addOfficeDesk(-8.4, 2.6, 0);
+    b.addOfficeDesk(8.4, 5.6, Math.PI);
+    b.addServerRack(-hw + 1.5, -4.2);
+    b.addServerRack(hw - 1.5, -2.6);
+    b.addServerRack(-hw + 1.5, 8.6);
+    b.addHideLocker(-hw + 1.0, 9.8, Math.PI / 2);
+    b.addHideLocker(hw - 1.0, -11.4, -Math.PI / 2);
+    b.addHideLocker(-hw + 1.0, -11.2, Math.PI / 2);
+    b.addLaserGate(-2.8, -11.8, 2.8, -11.8, 3.8, 0.4);
+    b.addLaserGate(-9.2, -0.4, -4.2, -0.4, 4.2, 1.6);
   } else if (biome === 'jungle') {
-    b.addJungleStream(0, 0, 2.6, b.depth - 2.4);
-    b.addSurface(-4.5, 2.0, 3.8, 4.5, 'leaves');
-    b.addSurface(4.5, -2.5, 3.8, 4.5, 'leaves');
-    b.addBambooGrove(-hw + 1.8, -5.6);
-    b.addBambooGrove(hw - 1.8, 4.6);
-    b.addBambooGrove(-hw + 1.8, 3.2);
-    b.addStoneShrine(5.4, -5.2);
-    b.addFoliageBush(-4.8, 5.6, 1.25);
-    b.addFoliageBush(4.8, 1.4, 1.20);
-    b.addTrapVine(-3.2, -1.8);
-    b.addTrapVine(3.4, 3.8);
+    b.addJungleStream(0, -2.2, 3.0, b.depth - 9.0);
+    b.addSurface(-7.2, 3.8, 5.0, 6.2, 'leaves');
+    b.addSurface(7.2, -4.8, 5.0, 6.2, 'leaves');
+    b.addBambooGrove(-hw + 2.0, -11.2);
+    b.addBambooGrove(hw - 2.0, 7.6);
+    b.addBambooGrove(-hw + 2.0, 4.8);
+    b.addBambooGrove(hw - 2.0, -10.4);
+    b.addStoneShrine(8.2, -10.6);
+    b.addStoneShrine(-8.2, -4.6);
+    b.addFoliageBush(-8.4, 9.2, 1.35);
+    b.addFoliageBush(8.4, 2.4, 1.30);
+    b.addFoliageBush(-4.4, -10.8, 1.25);
+    b.addTrapVine(-4.2, -2.6);
+    b.addTrapVine(4.4, 5.2);
+    b.addTrapVine(4.2, -8.8);
   } else if (biome === 'academy') {
-    // Classroom & Science Lab Floor: Chalkboard + Podium + School Desks + Lab Benches + Lockers!
-    // STRICTLY ZERO dogs/hounds, ZERO bamboo, ZERO servers!
-    b.addSurface(0, 4.6, 5.4, 3.8, 'carpet');
-    b.addSurface(0, -4.2, 4.4, 3.4, 'grate');
+    // Classroom & Science Lab Floor: STRICTLY ZERO dogs/hounds, ZERO bamboo, ZERO corporate servers!
+    b.addSurface(0, 6.2, 7.2, 4.6, 'carpet');
+    b.addSurface(0, -6.2, 6.4, 4.8, 'grate');
     b.addChalkboard(0, -hd + 0.52);
-    b.addSchoolDesk(-4.6, 1.8);
-    b.addSchoolDesk(4.6, 1.8);
-    b.addSchoolDesk(-4.6, -2.4);
-    b.addLabBench(5.0, -3.6);
-    b.addHideLocker(-hw + 1.0, 5.6, Math.PI / 2);
-    b.addHideLocker(hw - 1.0, 4.2, -Math.PI / 2);
+    b.addSchoolDesk(-8.2, 4.2);
+    b.addSchoolDesk(-4.6, 4.2);
+    b.addSchoolDesk(8.2, 4.2);
+    b.addSchoolDesk(-8.2, -6.4);
+    b.addLabBench(7.6, -6.8);
+    b.addLabBench(7.6, -11.2);
+    b.addHideLocker(-hw + 1.0, 9.8, Math.PI / 2);
+    b.addHideLocker(hw - 1.0, 8.8, -Math.PI / 2);
+    b.addHideLocker(-hw + 1.0, -10.6, Math.PI / 2);
   } else if (biome === 'industrial') {
-    b.addSurface(0, 0, 5.2, 6.2, 'grate');
-    b.addFurnace(-hw + 1.8, -5.2);
-    b.addFurnace(hw - 1.8, 4.8);
-    b.addCargoCrate(-4.8, 4.6);
-    b.addCargoCrate(5.2, -4.4);
-    b.addConveyor(-4.2, -1.0, 2.0, 5.6, 0, 1);
-    b.addConveyor(4.2, 0.8, 2.0, 5.6, 0, -1);
-    b.addSteamVent(0, -4.6);
-    b.addSteamVent(0, 4.4);
-    b.addHideLocker(-hw + 1.0, 6.2, Math.PI / 2);
-    b.addLaserGate(-2.4, -6.6, 2.4, -6.6, 3.6, 1.0);
+    b.addSurface(0, -2.0, 7.2, 9.2, 'grate');
+    b.addFurnace(-hw + 2.0, -10.6);
+    b.addFurnace(hw - 2.0, 7.8);
+    b.addFurnace(hw - 2.0, -10.2);
+    b.addCargoCrate(-8.4, 7.2);
+    b.addCargoCrate(8.4, -5.8);
+    b.addCargoCrate(-8.2, -4.4);
+    b.addConveyor(-6.4, -2.0, 2.2, 8.2, 0, 1);
+    b.addConveyor(6.4, 0.8, 2.2, 8.2, 0, -1);
+    b.addSteamVent(0, -8.8);
+    b.addSteamVent(0, 5.4);
+    b.addHideLocker(-hw + 1.0, 10.2, Math.PI / 2);
+    b.addHideLocker(hw - 1.0, -12.0, -Math.PI / 2);
+    b.addLaserGate(-2.8, -12.2, 2.8, -12.2, 3.6, 1.0);
   } else if (biome === 'alien') {
-    b.addSurface(0, 3.2, 4.8, 4.4, 'gel');
-    b.addSurface(0, -2.8, 4.4, 4.4, 'grate');
-    b.addCryoPod(-hw + 1.6, -5.2);
-    b.addCryoPod(-hw + 1.6, 1.6);
-    b.addCryoPod(hw - 1.6, -4.8);
-    b.addAlienEnergyPylon(-4.2, -1.2);
-    b.addAlienEnergyPylon(4.2, 2.4);
-    b.addTractorGrid(0, -1.2, 2.35);
-    b.addLowGravZone(-4.6, 4.8, 4.2, 4.2);
-    b.addSteamVent(4.4, -3.2);
-    b.addBioSpore(-2.8, 4.0);
-    b.addBioSpore(3.0, -5.4);
+    b.addSurface(0, 5.4, 6.8, 5.4, 'gel');
+    b.addSurface(0, -5.2, 6.2, 6.2, 'grate');
+    b.addCryoPod(-hw + 1.8, -10.8);
+    b.addCryoPod(-hw + 1.8, 3.6);
+    b.addCryoPod(hw - 1.8, -10.2);
+    b.addCryoPod(hw - 1.8, 5.4);
+    b.addAlienEnergyPylon(-6.8, -2.2);
+    b.addAlienEnergyPylon(6.8, 3.2);
+    b.addAlienEnergyPylon(-6.4, -9.8);
+    b.addTractorGrid(0, -2.2, 2.65);
+    b.addLowGravZone(-7.8, 7.6, 5.4, 5.2);
+    b.addLowGravZone(7.8, -6.2, 5.2, 5.2);
+    b.addSteamVent(6.8, -4.6);
+    b.addBioSpore(-4.2, 5.6);
+    b.addBioSpore(4.2, -9.4);
   }
 }
 
@@ -982,59 +1078,62 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
   const rng = makeRng(seed + floorIndex * 101 + c.number * 997);
   const missionKind = c.missions[floorIndex] || 'sabotageWire';
   const templateName = c.templates?.[floorIndex] || 'atriumHub';
-  const w = floorIndex === 5 ? 19.5 : 18.0;
-  const d = floorIndex === 5 ? 21.5 : 20.0;
+  // Expanded multi-room footprints tuned for 3–4 minute stealth runs!
+  const w = floorIndex === 5 ? 26.0 : 28.0;
+  const d = 34.0;
 
   let obj, shortObj, brief, checklist;
-  if (missionKind === 'ghostHeist') {
-    const item = c.biome === 'alien' ? 'STAR CORE' : 'ARTIFACT';
-    obj = { type: 'ghostHeist', noKills: true, targetArtifacts: 1 };
-    shortObj = `GHOST HEIST · STEAL ${item}`;
-    brief = `Steal the ${item} without any kills and extract.`;
-    checklist = [`Steal ${item} (No Kills Allowed)`, 'Avoid all vision cones & extract'];
+  if (missionKind === 'sniperOverwatch') {
+    const item = c.biome === 'alien' ? 'STAR INTEL' : 'SECURITY INTEL';
+    obj = { type: 'sniperOverwatch', targetArtifacts: 1, targetHacks: 0 };
+    shortObj = 'DISABLE OVERWATCH · STEAL INTEL';
+    brief = 'Evade sweeping sniper sightlines, shut down Overwatch (or flank snipers), grab Intel, and extract.';
+    checklist = ['Disable Overwatch Console (or KO Snipers)', `Steal ${item}`, 'Board north EXIT LIFT'];
+  } else if (missionKind === 'ghostHeist') {
+    const item = c.biome === 'alien' ? 'STAR CORE' : 'VAULT ARTIFACT';
+    obj = { type: 'ghostHeist', noKills: true, targetHacks: 1, targetArtifacts: 1 };
+    shortObj = `GHOST HEIST · HACK + ${item}`;
+    brief = `Zero kills allowed: bypass the Vault Terminal, steal the ${item}, and extract undetected.`;
+    checklist = ['Bypass Vault Security Terminal', `Steal ${item} (No Kills)`, 'Extract via EXIT LIFT'];
   } else if (missionKind === 'hostageRescue') {
     const count = 2;
     const who = c.biome === 'alien' ? 'CREW' : 'CAPTIVES';
-    obj = { type: 'hostageRescue', targetRescues: count };
-    shortObj = `ESCORT ${count} ${who}`;
-    brief = `Free ${count} ${who.toLowerCase()} and lead them safely to the exit lift.`;
-    checklist = [`Free & escort ${count} ${who.toLowerCase()}`, 'Lead formation to EXIT LIFT'];
+    obj = { type: 'hostageRescue', targetHacks: 1, targetRescues: count };
+    shortObj = `UNLOCK CELLS · ESCORT ${count} ${who}`;
+    brief = `Hack the detention lock, free ${count} ${who.toLowerCase()}, and escort them safely to the lift.`;
+    checklist = ['Hack Detention Lock Console', `Free & escort ${count} ${who.toLowerCase()}`, 'Lead formation to EXIT LIFT'];
   } else if (missionKind === 'sabotageKeypad') {
-    obj = { type: 'sabotage', miniGame: 'keypad', targetHacks: 1 };
-    shortObj = 'FIND PIN · UNLOCK KEYPAD';
-    brief = 'Find the glowing 4-digit PIN note and unlock the keypad console.';
-    checklist = ['Locate 4-digit PIN note', 'Enter PIN at Keypad & extract'];
+    obj = { type: 'sabotage', miniGame: 'keypad', targetHacks: 1, targetArtifacts: 1 };
+    shortObj = 'FIND PIN · UNLOCK · STEAL DATA';
+    brief = 'Locate the 4-digit PIN note, unlock the keypad console, grab the encrypted data, and extract.';
+    checklist = ['Locate 4-digit PIN note', 'Enter PIN at Security Keypad', 'Grab Encrypted Data & extract'];
   } else if (missionKind === 'sabotageAlien') {
-    obj = { type: 'sabotage', miniGame: 'conduit', targetHacks: 1 };
-    shortObj = 'ALIGN ALIEN CONDUIT';
-    brief = 'Rotate the glowing glyph rings to overload the alien conduit.';
-    checklist = ['Align Alien Energy Conduit', 'Extract via north EXIT LIFT'];
+    obj = { type: 'sabotage', miniGame: 'conduit', targetHacks: 2, targetArtifacts: 1 };
+    shortObj = 'ALIGN 2 CONDUITS · STEAL SHARD';
+    brief = 'Overload both alien conduits across the wings, seize the Star Shard, and board the lift.';
+    checklist = ['Align 2 Alien Energy Conduits', 'Seize the Star Shard', 'Extract via north EXIT LIFT'];
   } else if (missionKind === 'assassination') {
-    obj = { type: 'assassination', targetVIPs: 1 };
-    shortObj = 'ELIMINATE VIP TARGET';
-    brief = 'Neutralize the marked VIP Target and escape through the lift.';
-    checklist = ['Eliminate VIP Target', 'Extract via north EXIT LIFT'];
+    obj = { type: 'assassination', targetHacks: 1, targetVIPs: 1 };
+    shortObj = 'HACK INTEL · ELIMINATE VIP';
+    brief = 'Breach the security terminal, neutralize the marked VIP Target, and escape through the lift.';
+    checklist = ['Breach Security Terminal', 'Eliminate VIP Target', 'Extract via north EXIT LIFT'];
   } else if (missionKind === 'speedExtraction') {
-    const limit = Math.max(40, 56 - c.number * 3);
-    obj = { type: 'speedExtraction', targetArtifacts: 1, timeLimit: limit };
-    shortObj = `GRAB CORE · ${limit}S TIMER`;
-    brief = `Grab the encrypted core and extract before the ${limit}s lockdown.`;
-    checklist = ['Grab encrypted Data Core', `Board EXIT LIFT within ${limit}s`];
+    const limit = Math.max(125, 165 - c.number * 8);
+    obj = { type: 'speedExtraction', targetHacks: 1, targetArtifacts: 1, timeLimit: limit };
+    shortObj = `BREACH + GRAB CORE · ${limit}S`;
+    brief = `Breach the security console, grab the encrypted core, and extract within ${limit}s.`;
+    checklist = ['Disable Lockdown Terminal', 'Grab encrypted Data Core', `Board EXIT LIFT within ${limit}s`];
   } else if (missionKind === 'boss') {
-    const relays = c.biome === 'alien' ? 2 : 0;
+    const relays = 2;
     obj = { type: 'boss', targetRelays: relays };
-    shortObj = relays > 0 ? 'BREAK 2 RELAYS · DEFEAT ARCHON' : `DEFEAT ${c.bossName.toUpperCase()}`;
-    brief = relays > 0
-      ? 'Disable both deck power relays to drop the Archon shield dome, then strike!'
-      : `Defeat ${c.bossName} to unlock the next contract!`;
-    checklist = relays > 0
-      ? ['Disable 2 Deck Power Relays', `Defeat ${c.bossName} & extract`]
-      : [`Defeat ${c.bossName}`, 'Board north EXIT LIFT'];
+    shortObj = `BREAK 2 RELAYS · DEFEAT ${c.bossName.toUpperCase()}`;
+    brief = `Disable both flank Power Relays, defeat ${c.bossName} in the North Sanctum, and extract!`;
+    checklist = ['Disable 2 Wing Power Relays', `Defeat ${c.bossName}`, 'Board north EXIT LIFT'];
   } else {
-    obj = { type: 'sabotage', miniGame: 'wire', targetHacks: 1 };
-    shortObj = 'CUT 3 FREQUENCY WIRES';
-    brief = 'Reach the junction box, snip the 3 wires in sequence, and extract.';
-    checklist = ['Complete Wire-Cutting sabotage', 'Board north EXIT LIFT'];
+    obj = { type: 'sabotage', miniGame: 'wire', targetHacks: 2, targetArtifacts: 1 };
+    shortObj = 'CUT 2 JUNCTIONS · STEAL INTEL';
+    brief = 'Sabotage both frequency junctions in the wings, steal the security intel, and board the lift.';
+    checklist = ['Cut 2 Frequency Junction Boxes', 'Steal Security Intel', 'Board north EXIT LIFT'];
   }
 
   const b = new FloorBuilder(floorIndex, w, d, obj, shortObj, brief, checklist, c, diff, templateName);
@@ -1043,43 +1142,67 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
   // CRITICAL: Build single-source-of-truth WalkableGrid BEFORE placing any interactive actors or guards!
   b.finalizeWalkableGrid();
 
-  // Place Utility Props (Fuse Box + Vent / Warp Pair) on validated walkable tiles
-  b.addFuseBox(-5.8, 1.4);
-  b.addVentPair(-6.2, 6.2, 6.2, -5.8);
+  // Place Utility Props (2 Fuse Boxes + 2 Vent/Warp Pairs strictly spaced >=3u from lockers!)
+  b.addFuseBox(-9.8, 4.4);
+  b.addFuseBox(9.8, -5.2);
+  b.addVentPair(-9.6, 8.2, 9.6, -10.8);
+  b.addVentPair(9.2, 8.4, -9.2, -9.4);
 
-  // Place Mission Objectives
+  // Place Chained Multi-Room Objectives
   const code4 = `${1 + Math.floor(rng() * 8)}${Math.floor(rng() * 10)}${Math.floor(rng() * 10)}${1 + Math.floor(rng() * 8)}`;
-  if (obj.type === 'ghostHeist' || obj.type === 'speedExtraction') {
-    b.addArtifact(0, -5.2);
+  if (obj.type === 'sniperOverwatch') {
+    b.addSabotageTerminal(-9.6, -2.4, 'wire', code4, false, true); // Overwatch Kill-Switch Console!
+    b.addArtifact(0, -12.4);
+  } else if (obj.type === 'ghostHeist' || obj.type === 'speedExtraction') {
+    b.addSabotageTerminal(-9.2, -3.2, c.biome === 'alien' ? 'conduit' : 'wire', code4, false);
+    b.addArtifact(0, -12.4);
   } else if (obj.type === 'hostageRescue') {
-    b.addHostage(-5.4, -3.4);
-    b.addHostage(5.4, -4.6);
+    b.addSabotageTerminal(-8.8, 2.2, c.biome === 'alien' ? 'conduit' : 'wire', code4, false);
+    b.addHostage(-9.4, -10.2);
+    b.addHostage(9.4, -10.4);
   } else if (obj.type === 'sabotage') {
-    if (obj.miniGame === 'keypad') b.addPasscodeNote(-5.6, 4.0, code4);
-    b.addSabotageTerminal(3.6, -5.2, obj.miniGame, code4, false);
-  } else if (obj.type === 'boss' && obj.targetRelays > 0) {
-    b.addSabotageTerminal(-5.8, -5.0, 'conduit', code4, true);
-    b.addSabotageTerminal(5.8, -5.0, 'conduit', code4, true);
+    if (obj.miniGame === 'keypad') {
+      b.addPasscodeNote(-9.6, 5.2, code4);
+      b.addSabotageTerminal(9.4, -6.2, 'keypad', code4, false);
+    } else {
+      b.addSabotageTerminal(-9.2, -4.6, obj.miniGame, code4, false);
+      b.addSabotageTerminal(9.2, -6.8, obj.miniGame, code4, false);
+    }
+    b.addArtifact(0, -12.6);
+  } else if (obj.type === 'assassination') {
+    b.addSabotageTerminal(-9.2, -3.4, 'wire', code4, false);
+  } else if (obj.type === 'boss') {
+    b.addSabotageTerminal(-9.4, -3.2, c.biome === 'alien' ? 'conduit' : 'wire', code4, true);
+    b.addSabotageTerminal(9.4, -3.2, c.biome === 'alien' ? 'conduit' : 'wire', code4, true);
   }
 
-  // Place Biome-Whitelisted Enemies on WalkableGrid-Validated Patrol Routes!
+  // Place Biome-Whitelisted Enemies on WalkableGrid-Validated Patrol Routes (Strictly North of Safe Foyer!)
   const allowed = b.registry.allowedEnemies;
   const patrolRoutes = [
-    [{ x: -5.2, z: -2.2 }, { x: 5.2, z: -2.2 }],
-    [{ x: 4.8, z: 3.4 }, { x: -4.8, z: 3.4 }],
-    [{ x: -5.6, z: -6.2 }, { x: -5.6, z: 1.6 }],
-    [{ x: 5.6, z: -6.2 }, { x: 5.6, z: 1.8 }],
-    [{ x: -2.8, z: -6.8 }, { x: 2.8, z: -6.8 }],
-    [{ x: -3.2, z: 0.4 }, { x: 3.2, z: 0.4 }]
+    [{ x: -9.2, z: 6.2 }, { x: 9.2, z: 6.2 }],
+    [{ x: -9.4, z: -1.4 }, { x: 9.4, z: -1.4 }],
+    [{ x: -10.2, z: -11.4 }, { x: -10.2, z: 4.8 }],
+    [{ x: 10.2, z: -11.4 }, { x: 10.2, z: 4.8 }],
+    [{ x: -5.4, z: -12.2 }, { x: 5.4, z: -12.2 }],
+    [{ x: -4.2, z: -6.4 }, { x: 4.2, z: -6.4 }],
+    [{ x: -8.6, z: 2.2 }, { x: -2.2, z: -4.6 }],
+    [{ x: 8.6, z: 2.2 }, { x: 2.2, z: -4.6 }]
   ];
 
   if (obj.type === 'boss') {
-    b.addEnemy('bossWarden', [{ x: 0, z: -4.8 }, { x: -3.8, z: -3.2 }, { x: 3.8, z: -3.2 }]);
-    b.addEnemy('patrolGuard', patrolRoutes[1]);
-    if (allowed.includes('detectorDrone')) b.addEnemy('detectorDrone', patrolRoutes[0]);
-    else b.addEnemy('soundSensorGuard', patrolRoutes[0]);
+    // Boss positioned deep in the Northern Sanctum (hidden from Safe Foyer until Boss Reveal pan!)
+    b.addEnemy('bossWarden', [
+      { x: 0, z: -11.2 },
+      { x: -7.4, z: -9.8 },
+      { x: 7.4, z: -9.8 },
+      { x: 0, z: -6.8 }
+    ]);
+    b.addEnemy('patrolGuard', patrolRoutes[0]);
+    b.addEnemy('shieldGuard', patrolRoutes[1]);
+    if (allowed.includes('detectorDrone')) b.addEnemy('detectorDrone', patrolRoutes[5]);
+    else b.addEnemy('soundSensorGuard', patrolRoutes[5]);
   } else {
-    const baseCount = Math.min(6, 3 + Math.floor(diff.extraGuards * 0.75));
+    const baseCount = Math.min(8, 5 + Math.floor(diff.extraGuards * 0.75));
     const pool = ['patrolGuard', 'shieldGuard', 'laserSniper', 'soundSensorGuard'];
     if (allowed.includes('detectorDrone')) pool.push('detectorDrone');
     if (allowed.includes('eliteTracker')) pool.push('eliteTracker');
@@ -1088,8 +1211,13 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
       const arch = i === 0 ? 'patrolGuard' : pool[(i + floorIndex) % pool.length];
       b.addEnemy(arch, patrolRoutes[i % patrolRoutes.length]);
     }
+    if (obj.type === 'sniperOverwatch') {
+      // Dedicated Elevated Overwatch Snipers sweeping the central courtyard!
+      b.addEnemy('laserSniper', [{ x: -7.6, z: -12.6 }], { yaw: Math.PI - 0.25, visionRange: 16.5, sweepArc: 1.05, isOverwatchSniper: true });
+      b.addEnemy('laserSniper', [{ x: 7.6, z: -12.6 }], { yaw: Math.PI + 0.25, visionRange: 16.5, sweepArc: 1.05, isOverwatchSniper: true });
+    }
     if (obj.type === 'assassination') {
-      b.addEnemy('vipTarget', [{ x: 0, z: -5.6 }, { x: 3.2, z: -5.6 }, { x: -3.2, z: -5.6 }]);
+      b.addEnemy('vipTarget', [{ x: 0, z: -12.0 }, { x: 5.2, z: -12.0 }, { x: -5.2, z: -12.0 }]);
     }
   }
 
