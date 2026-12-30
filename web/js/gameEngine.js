@@ -12,7 +12,8 @@ import {
   iceCrystalMaterial,
   liftHeaderMaterial,
   cashBillStackMaterial,
-  clayMaterial
+  clayMaterial,
+  fuseWarningSignMaterial
 } from './textures.js';
 
 const PLAYER_RADIUS = 0.50;
@@ -23,29 +24,33 @@ export class GameEngine {
     this.cb = callbacks;
 
     this.isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || window.innerWidth <= 900;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !this.isMobile, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.4 : 2));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.18;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x060b16);
-    this.scene.fog = new THREE.Fog(0x060b16, 24, 58);
+    this.scene.background = new THREE.Color(0x0e192b);
+    this.scene.fog = new THREE.Fog(0x0e192b, 26, 62);
 
     this.cameraCtrl = new CameraController(window.innerWidth / Math.max(1, window.innerHeight));
     this.cameraCtrl.onOffsetChange = (isOffset) => this.cb.onRecenterVisible?.(isOffset);
     this.composer = new EffectComposer(this.renderer, this.scene, this.cameraCtrl.camera);
+    // On mobile, render directly to the hardware-MSAA Retina canvas for razor-sharp labels & 60 FPS!
+    this.composer.enabled = !this.isMobile;
     this.missionCtrl = new MissionController(this);
 
-    // Architectural Lighting (crisp directional key + hemisphere fill + localized pools + UnrealBloomPass!)
-    this.ambientLight = new THREE.AmbientLight(0x5c7ca8, 0.80);
+    // Architectural Lighting (crisp directional key + hemisphere fill + localized pools)
+    this.ambientLight = new THREE.AmbientLight(0x5c7ca8, 1.05);
     this.scene.add(this.ambientLight);
-    this.hemiLight = new THREE.HemisphereLight(0x88b4ed, 0x131d30, 0.68);
+    this.hemiLight = new THREE.HemisphereLight(0x88b4ed, 0x131d30, 0.95);
     this.scene.add(this.hemiLight);
+    this.baseLight = { amb: 1.05, hemi: 0.95, sun: 1.95 };
 
-    this.sunLight = new THREE.DirectionalLight(0xcfe4ff, 1.48);
+    this.sunLight = new THREE.DirectionalLight(0xcfe4ff, 1.95);
     this.sunLight.position.set(12, 24, 14);
     this.sunLight.castShadow = true;
     const sRes = this.isMobile ? 512 : 1024;
@@ -84,7 +89,7 @@ export class GameEngine {
     this.player = { x: 0, z: 0, yaw: 0, walkPhase: 0, crouch: false, lowGrav: false, swingAnim: 0 };
     this.input = { dx: 0, dy: 0, held: false, crouchKey: false, wasHeld: false };
 
-    // Hold-to-Aim 0.3x Slow-Mo Manual Skill State
+    // Elemental Skill State
     this.skillAim = { active: false, cancelled: false, dirX: 0, dirZ: -1, yaw: 0, liftedEnemy: null, visualGroup: null };
     this.skillCDRem = 0;
     this.skillCDTotal = 5.2;
@@ -96,7 +101,8 @@ export class GameEngine {
     this.shards = [];
     this.cashOrbs = [];
     this.bullets = [];
-    this.pendingFollowups = []; // For Dual Daggers rapid double-tap second hit!
+    this.bossHazards = []; // Armed boss bombs, toxic gas clouds & molten pools!
+    this.pendingFollowups = []; // Delayed followups (Dual Daggers / Magnetic slam)
     this.footprints = [];
     this.footprintTimer = 0;
     this.lastTime = 0;
@@ -276,6 +282,7 @@ export class GameEngine {
     this.shards = [];
     this.cashOrbs = [];
     this.bullets = [];
+    this.bossHazards = [];
     this.pendingFollowups = [];
     this.footprints = [];
     this.cancelSkillAim();
@@ -298,15 +305,20 @@ export class GameEngine {
     this.floorContainer.add(this.ninja.root);
 
     const c = this.floor.contract;
+    const baseAmb = c.biome === 'academy' ? 1.25 : (c.biome === 'jungle' ? 1.15 : 1.05);
+    const baseHemi = 0.95;
+    const baseSun = c.biome === 'alien' ? 1.75 : 1.95;
+    this.baseLight = { amb: baseAmb, hemi: baseHemi, sun: baseSun };
+
     this.scene.background.setHex(c.bgHex);
     this.scene.fog.color.setHex(c.bgHex);
     this.ambientLight.color.setHex(c.ambientHex);
-    this.ambientLight.intensity = c.biome === 'academy' ? 1.25 : (c.biome === 'jungle' ? 1.15 : 1.05);
+    this.ambientLight.intensity = baseAmb;
     this.hemiLight.color.setHex(c.sunHex);
     this.hemiLight.groundColor.setHex(c.floorTints[1] || 0x263448);
-    this.hemiLight.intensity = 0.95;
+    this.hemiLight.intensity = baseHemi;
     this.sunLight.color.setHex(c.sunHex);
-    this.sunLight.intensity = c.biome === 'alien' ? 1.75 : 1.95;
+    this.sunLight.intensity = baseSun;
     this.fillLight.color.setHex(this.loadout.element.hex);
     this.alarmLight.intensity = 0;
 
@@ -1190,9 +1202,26 @@ export class GameEngine {
     this.missionCtrl.update(dt, this.input.held);
     this.checkContextualMeleeEngage();
     this.checkAutoElementSkill();
+    // Dynamic Fuse Box Blackout Darkness (visibly dims room lights + cuts overhead pools!)
+    const isBlackout = this.blackoutRem > 0.05;
+    const lerpRate = Math.min(1, dt * 6.5);
+    const targetAmb = isBlackout ? 0.16 : this.baseLight.amb;
+    const targetHemi = isBlackout ? 0.10 : this.baseLight.hemi;
+    const targetSun = isBlackout ? 0.18 : this.baseLight.sun;
+    this.ambientLight.intensity += (targetAmb - this.ambientLight.intensity) * lerpRate;
+    this.hemiLight.intensity += (targetHemi - this.hemiLight.intensity) * lerpRate;
+    this.sunLight.intensity += (targetSun - this.sunLight.intensity) * lerpRate;
+    if (this.floor.pointLights) {
+      const targetPt = isBlackout ? 0.0 : 3.6;
+      for (const pt of this.floor.pointLights) {
+        pt.intensity += (targetPt - pt.intensity) * lerpRate;
+      }
+    }
+
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
     this.updateBullets(dt);
+    this.updateBossHazards(dt);
     this.updateCashOrbs(dt);
     this.updateVFX(dt);
     this.updateRipples(dt);
@@ -1450,17 +1479,27 @@ export class GameEngine {
   triggerFuseBlackout(f) {
     if (f.cooldown > 0) return;
     f.cooldown = 16.0;
-    const dur = 6.5 + (this.hasPerk('blackoutAmp') ? 4.0 : 0);
+    f.used = true;
+    if (f.sign) f.sign.material = fuseWarningSignMaterial(true);
+    const dur = 7.0 + (this.hasPerk('blackoutAmp') ? 4.0 : 0);
     this.blackoutRem = Math.max(this.blackoutRem, dur);
     soundEngine.play('fuseBox', 1.0);
-    this.spawnRipple(f.x, f.z, 5.5, 0xffe033, 0.85);
-    this.cb.onBanner?.(`⚡ BLACKOUT (${Math.round(dur)}s)`, 1600);
+    this.spawnBurst(f.x, 1.05, f.z, 0xffe033, 1.8, 0.42);
+    this.spawnRipple(f.x, f.z, 6.2, 0xffe033, 0.90);
+    this.cb.onBanner?.(`⚡ POWER CUT · BLACKOUT (${Math.round(dur)}s)`, 1800);
+    this.pushHUD(true);
   }
 
   updateTerminalsAndFuseBoxes(dt) {
     for (const f of this.floor.fuseBoxes) {
-      if (f.cooldown > 0) f.cooldown -= dt;
-      if (f.cooldown <= 0 && Math.hypot(this.player.x - f.x, this.player.z - f.z) <= 1.55) {
+      if (f.cooldown > 0) {
+        f.cooldown = Math.max(0, f.cooldown - dt);
+        if (f.cooldown <= 0 && f.used) {
+          f.used = false;
+          if (f.sign) f.sign.material = fuseWarningSignMaterial(false);
+        }
+      }
+      if (f.cooldown <= 0 && this.lockerState.mode === 'none' && Math.hypot(this.player.x - f.x, this.player.z - f.z) <= 2.15) {
         this.triggerFuseBlackout(f);
       }
     }
@@ -1593,6 +1632,32 @@ export class GameEngine {
         e.yaw = e.baseYaw + Math.sin(this.floorTime * e.sweepSpeed) * e.sweepArc;
       }
 
+      // Active Boss Combat AI: turns to track & retaliate against the player with biome special attacks!
+      if (e.archetype === 'bossWarden') {
+        const pdx = this.player.x - e.x, pdz = this.player.z - e.z;
+        const pDist = Math.hypot(pdx, pdz);
+        const canSeePlayer = this.lockerState.mode === 'none' && !this.isStealthed && pDist <= 11.5 && this.hasLOS(e.x, e.z, this.player.x, this.player.z);
+        if (canSeePlayer) {
+          e.bossEngaged = true;
+          e.highAlertTimer = Math.max(e.highAlertTimer, 8.0);
+        }
+        if (e.bossEngaged && this.lockerState.mode === 'none' && !this.isStealthed) {
+          const targetYaw = Math.atan2(-pdx, -pdz);
+          e.yaw = this.lerpAngle(e.yaw, targetYaw, Math.min(1, dt * 6.5));
+          setAlertBadgeState(e.rig.alertBadge, 'alert');
+          e.bossAttackCD = (e.bossAttackCD ?? 1.4) - dt;
+          if (e.bossAttackCD <= 0 && pDist <= 12.5 && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
+            e.bossAttackCD = 2.35;
+            e.bossAttackStep = (e.bossAttackStep || 0) + 1;
+            if (e.bossAttackStep % 2 === 1) {
+              this.fireBossSpreadVolley(e, 3);
+            } else {
+              this.spawnBossHazard(e, this.player.x, this.player.z);
+            }
+          }
+        }
+      }
+
       // Drone / Orbital Eye Periodic Sonar Ping (Animated Shader Ripple ONLY on ping!)
       if (e.archetype === 'detectorDrone') {
         e.sonarTimer -= dt;
@@ -1620,12 +1685,13 @@ export class GameEngine {
           e.shootCD -= dt;
           if (e.shootCD <= 0) {
             e.shootCD = e.archetype === 'bossWarden' ? 0.85 : 1.15;
-            this.fireGuardBullet(e);
+            if (e.archetype === 'bossWarden') this.fireBossSpreadVolley(e, 3);
+            else this.fireGuardBullet(e);
           }
         }
       } else {
         e.suspicion = Math.max(0, e.suspicion - dt * 0.45);
-        if (e.suspicion <= 0.05) setAlertBadgeState(e.rig.alertBadge, e.highAlertTimer > 0.05 ? 'suspicious' : 'none');
+        if (e.suspicion <= 0.05 && !e.bossEngaged) setAlertBadgeState(e.rig.alertBadge, e.highAlertTimer > 0.05 ? 'suspicious' : 'none');
       }
 
       // Corpse Discovery (Skipped for Fire-cremated ash & Ice-shattered enemies!)
@@ -1702,6 +1768,92 @@ export class GameEngine {
     this.bullets.push({ x: e.x, z: e.z, vx: (dx / d) * 14.5, vz: (dz / d) * 14.5, source: e.label, mesh, age: 0 });
   }
 
+  fireBossSpreadVolley(e, count = 3) {
+    soundEngine.play('gunshot', 1.0);
+    const dx = this.player.x - e.x, dz = this.player.z - e.z, d = Math.hypot(dx, dz) || 1;
+    const baseAng = Math.atan2(dz, dx);
+    const col = this.floor.biome === 'alien' ? 0xc04dff : (this.floor.biome === 'jungle' ? 0x4cf59e : (this.floor.biome === 'industrial' ? 0xff6b26 : 0xff3b5c));
+    const half = (count - 1) * 0.5;
+    for (let i = 0; i < count; i++) {
+      const ang = baseAng + (i - half) * 0.24;
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), glowingMaterial(col));
+      mesh.position.set(e.x, 1.15, e.z);
+      this.vfxContainer.add(mesh);
+      this.bullets.push({ x: e.x, z: e.z, vx: Math.cos(ang) * 12.2, vz: Math.sin(ang) * 12.2, source: e.label, mesh, age: 0 });
+    }
+    this.spawnBurst(e.x, 1.15, e.z, col, 1.1, 0.28);
+  }
+
+  spawnBossHazard(e, tx, tz) {
+    const safe = this.floor.walkableGrid.nearestWalkable(tx, tz, 0.6);
+    const biome = this.floor.biome;
+    if (biome === 'jungle') {
+      // Toxic Venom Gas Cloud!
+      const g = new THREE.Group();
+      g.position.set(safe.x, 0.08, safe.z);
+      const pool = new THREE.Mesh(new THREE.CircleGeometry(2.15, 22), glowingMaterial(0x4cf59e, 0.34));
+      pool.rotation.x = -Math.PI / 2;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(1.92, 2.18, 24), glowingMaterial(0x84ff66, 0.85));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02;
+      g.add(pool, ring);
+      this.vfxContainer.add(g);
+      this.bossHazards.push({ kind: 'gas', x: safe.x, z: safe.z, r: 2.15, rem: 5.5, tick: 0.2, mesh: g, source: e.label });
+      this.cb.onBanner?.('☣️ TOXIC VENOM CLOUD!', 1300);
+    } else {
+      // Armed Shock / Molten / Plasma Bomb with ticking countdown ring!
+      const col = biome === 'alien' ? 0xc04dff : (biome === 'industrial' ? 0xff6b26 : 0xff3b5c);
+      const g = new THREE.Group();
+      g.position.set(safe.x, 0.06, safe.z);
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 1), glowingMaterial(col));
+      orb.position.y = 0.35;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(2.15, 2.40, 24), glowingMaterial(col, 0.78));
+      ring.rotation.x = -Math.PI / 2;
+      const fill = new THREE.Mesh(new THREE.CircleGeometry(2.30, 22), glowingMaterial(col, 0.16));
+      fill.rotation.x = -Math.PI / 2;
+      g.add(orb, ring, fill);
+      this.vfxContainer.add(g);
+      soundEngine.play('alarm', 0.55);
+      this.bossHazards.push({ kind: 'bomb', x: safe.x, z: safe.z, r: 2.40, rem: 1.35, maxRem: 1.35, color: col, orb, mesh: g, source: e.label });
+      this.cb.onBanner?.(biome === 'industrial' ? '💣 MOLTEN BOMB ARMED!' : '💣 SHOCK BOMB ARMED!', 1200);
+    }
+  }
+
+  updateBossHazards(dt) {
+    for (const h of this.bossHazards) {
+      h.rem -= dt;
+      if (h.kind === 'bomb') {
+        const pulse = 1 + Math.sin(this.floorTime * 22) * 0.25;
+        if (h.orb) h.orb.scale.setScalar(pulse);
+        if (h.rem <= 0) {
+          h.done = true;
+          this.vfxContainer.remove(h.mesh);
+          soundEngine.play('fireLash', 1.0);
+          this.cameraCtrl.triggerShake(0.35);
+          this.spawnBurst(h.x, 0.8, h.z, h.color, 2.8, 0.48);
+          this.spawnRipple(h.x, h.z, h.r + 0.8, h.color, 0.88);
+          this.spawnScorchDecal(h.x, h.z, 1.45, 0x1a1414);
+          if (this.lockerState.mode === 'none' && Math.hypot(this.player.x - h.x, this.player.z - h.z) <= h.r) {
+            this.applyPlayerDamage(24, h.source);
+          }
+        }
+      } else if (h.kind === 'gas') {
+        h.tick -= dt;
+        h.mesh.rotation.y += dt * 1.4;
+        if (h.tick <= 0) {
+          h.tick = 0.85;
+          if (this.lockerState.mode === 'none' && Math.hypot(this.player.x - h.x, this.player.z - h.z) <= h.r) {
+            this.applyPlayerDamage(12, `${h.source} Venom`);
+          }
+        }
+        if (h.rem <= 0) {
+          h.done = true;
+          this.vfxContainer.remove(h.mesh);
+        }
+      }
+    }
+    this.bossHazards = this.bossHazards.filter(h => !h.done);
+  }
+
   updateBullets(dt) {
     for (const b of this.bullets) {
       b.age += dt;
@@ -1767,14 +1919,37 @@ export class GameEngine {
     } else {
       soundEngine.play('strike', 0.9);
       this.spawnBurst(e.x, 1.0, e.z, 0xffd647, 1.4, 0.35);
-      // Boss teleports/escapes to another waypoint when hit!
-      if (e.archetype === 'bossWarden' && e.waypoints.length > 1) {
-        e.wpIndex = (e.wpIndex + 1) % e.waypoints.length;
-        const dest = e.waypoints[e.wpIndex];
-        e.x = dest.x; e.z = dest.z;
-        e.rig.root.position.set(e.x, 0, e.z);
-        this.spawnBurst(e.x, 1.1, e.z, 0xc04dff, 2.0, 0.42);
-        this.cb.onBanner?.(`⚡ ${this.floorState.bossName.toUpperCase()} SHIFTED! (${e.health}/${e.maxHealth} HP)`, 1700);
+      // Any surviving enemy immediately turns toward the attacker & goes high alert!
+      e.yaw = Math.atan2(-(this.player.x - e.x), -(this.player.z - e.z));
+      e.suspicion = 1.0;
+      e.highAlertTimer = 10.0;
+      e.investigateTarget = { x: this.player.x, z: this.player.z };
+      setAlertBadgeState(e.rig.alertBadge, 'alert');
+
+      // Boss immediately retaliates with biome hazard + counter-volley, then shifts to the farthest waypoint facing player!
+      if (e.archetype === 'bossWarden') {
+        e.bossEngaged = true;
+        e.bossAttackCD = 1.9;
+        this.triggerRedAlert(this.floorState.bossName, this.player.x, this.player.z);
+        this.spawnBossHazard(e, e.x, e.z);
+        this.fireBossSpreadVolley(e, 3);
+        if (e.waypoints.length > 1) {
+          let bestIdx = (e.wpIndex + 1) % e.waypoints.length;
+          let bestDist = -1;
+          for (let i = 0; i < e.waypoints.length; i++) {
+            const wp = e.waypoints[i];
+            const d = Math.hypot(wp.x - this.player.x, wp.z - this.player.z);
+            if (d > bestDist) { bestDist = d; bestIdx = i; }
+          }
+          e.wpIndex = bestIdx;
+          const dest = e.waypoints[bestIdx];
+          e.x = dest.x; e.z = dest.z;
+          e.yaw = Math.atan2(-(this.player.x - e.x), -(this.player.z - e.z));
+          e.rig.root.position.set(e.x, 0, e.z);
+          e.rig.root.rotation.y = e.yaw;
+          this.spawnBurst(e.x, 1.1, e.z, 0xc04dff, 2.2, 0.45);
+          this.cb.onBanner?.(`⚡ ${this.floorState.bossName.toUpperCase()} COUNTER-ATTACKED & SHIFTED! (${e.health}/${e.maxHealth} HP)`, 1800);
+        }
       }
     }
   }

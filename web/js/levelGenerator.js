@@ -565,9 +565,9 @@ class FloorBuilder {
     const door = new THREE.Mesh(makeBeveledBoxGeo(1.12, 1.98, 0.07, 0.02), metalMaterial(col + 0x101010, 0.32, 0.78));
     door.position.x = 0.56;
     doorPivot.add(door);
-    const lbl = makeFloatingLabel('LOCKER', 'rgba(10,18,30,0.84)', '#4cf5a6', '#4cf5a6');
-    lbl.scale.set(1.25, 0.32, 1);
-    lbl.position.set(0, 2.42, 0);
+    const lbl = makeFloatingLabel('LOCKER', 'rgba(8,16,28,0.94)', '#4cf5a6', '#4cf5a6');
+    lbl.scale.set(1.75, 0.44, 1);
+    lbl.position.set(0, 2.48, 0);
     g.add(body, doorPivot, lbl, makeContactShadow(0.65, 0.52, 0.46));
     this.root.add(g);
     this.walls.push({ minX: cx - 0.60, maxX: cx + 0.60, minZ: cz - 0.46, maxZ: cz + 0.46, blocksVision: true, isSolidWall: true, active: true });
@@ -626,13 +626,13 @@ class FloorBuilder {
     g.position.set(pt.x, 0, pt.z);
     const box = new THREE.Mesh(makeBeveledBoxGeo(0.76, 1.15, 0.42, 0.04), metalMaterial(0x273142, 0.34, 0.78));
     box.position.y = 0.78;
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), fuseWarningSignMaterial());
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), fuseWarningSignMaterial(false));
     sign.position.set(0, 0.82, 0.22);
-    const lbl = makeFloatingLabel('⚡ FUSE BOX', 'rgba(32,26,8,0.88)', '#ffe033', '#ffe033');
-    lbl.scale.set(1.38, 0.34, 1); lbl.position.set(0, 1.75, 0);
+    const lbl = makeFloatingLabel('⚡ FUSE BOX', 'rgba(24,18,4,0.95)', '#ffe033', '#ffe033');
+    lbl.scale.set(2.05, 0.52, 1); lbl.position.set(0, 1.88, 0);
     g.add(box, sign, lbl);
     this.root.add(g);
-    this.fuseBoxes.push({ x: pt.x, z: pt.z, mesh: g, used: false, cooldown: 0 });
+    this.fuseBoxes.push({ x: pt.x, z: pt.z, mesh: g, sign, label: lbl, used: false, cooldown: 0 });
   }
 
   addVentPair(ax, az, bx, bz) {
@@ -654,8 +654,8 @@ class FloorBuilder {
         frame.position.y = 0.05;
         g.add(frame);
       }
-      const lbl = makeFloatingLabel(isWarp ? '🌀 WARP' : '💨 VENT', 'rgba(12,20,34,0.86)', '#38e8ff', '#38e8ff');
-      lbl.scale.set(1.18, 0.30, 1); lbl.position.set(0, 1.65, 0);
+      const lbl = makeFloatingLabel(isWarp ? '🌀 WARP' : '💨 VENT', 'rgba(8,16,30,0.95)', '#38e8ff', '#38e8ff');
+      lbl.scale.set(1.92, 0.48, 1); lbl.position.set(0, 1.72, 0);
       g.add(lbl);
       this.root.add(g);
       return { id, partnerId, x: pt.x, z: pt.z, mesh: g, isWarp };
@@ -678,8 +678,8 @@ class FloorBuilder {
     const halo = makeEmissiveHaloSprite(isRelay ? 0xc04dff : 0x38e8ff, 1.85, 0.48);
     halo.position.set(0, 1.22, 0);
     const tag = isRelay ? '⚡ POWER RELAY' : (miniGameType === 'keypad' ? '🔐 KEYPAD' : (miniGameType === 'conduit' ? '🛸 CONDUIT' : '⚡ JUNCTION'));
-    const lbl = makeFloatingLabel(tag, 'rgba(8,22,36,0.90)', '#38e8ff', '#38e8ff');
-    lbl.position.set(0, 2.08, 0);
+    const lbl = makeFloatingLabel(tag, 'rgba(6,18,32,0.95)', '#38e8ff', '#38e8ff');
+    lbl.position.set(0, 2.12, 0);
     g.add(base, screen, halo, lbl, makeContactShadow(0.62, 0.48, 0.45));
     this.root.add(g);
     this.terminals.push({
@@ -694,13 +694,14 @@ class FloorBuilder {
     const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.60, [this.spawn], 3.0);
     const g = new THREE.Group();
     g.position.set(pt.x, 0, pt.z);
-    const stand = new THREE.Mesh(makeBeveledBoxGeo(0.62, 0.88, 0.46, 0.04), metalMaterial(0x1f2937, 0.35, 0.72));
-    stand.position.y = 0.44;
-    const note = new THREE.Mesh(new THREE.PlaneGeometry(0.50, 0.38), makePasscodeNoteMaterial(code4));
-    note.rotation.x = -Math.PI / 3;
-    note.position.set(0, 0.96, 0.04);
-    const lbl = makeFloatingLabel(`🔑 PIN NOTE`, 'rgba(32,26,8,0.90)', '#ffd647', '#ffd647');
-    lbl.position.set(0, 1.95, 0);
+    const stand = new THREE.Mesh(makeBeveledBoxGeo(0.70, 0.92, 0.52, 0.04), metalMaterial(0x1f2937, 0.35, 0.72));
+    stand.position.y = 0.46;
+    const note = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.50), makePasscodeNoteMaterial(code4));
+    note.rotation.x = -Math.PI / 3.4;
+    note.position.set(0, 1.05, 0.08);
+    const lbl = makeFloatingLabel(`🔑 CODE: ${code4}`, 'rgba(24,18,4,0.96)', '#ffe566', '#ffd647');
+    lbl.scale.set(2.45, 0.62, 1);
+    lbl.position.set(0, 2.05, 0);
     g.add(stand, note, lbl);
     this.root.add(g);
     this.passcodeNotes.push({ x: pt.x, z: pt.z, code4, discovered: false, label: lbl });

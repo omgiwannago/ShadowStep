@@ -338,22 +338,25 @@ export function computerScreenMaterial(hacked = false) {
 // Glowing in-world Passcode Sticky Note / Whiteboard Texture for Environmental Password Hunt!
 export function makePasscodeNoteMaterial(code4) {
   const c = document.createElement('canvas');
-  c.width = 256; c.height = 128;
+  c.width = 512; c.height = 256;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#0e1726';
-  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillStyle = '#091120';
+  ctx.fillRect(0, 0, 512, 256);
   ctx.strokeStyle = '#ffd647';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(6, 6, 244, 116);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = 'bold 20px system-ui, sans-serif';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(10, 10, 492, 236);
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '900 38px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('SECURITY PIN', 128, 38);
-  ctx.fillStyle = '#ffe066';
-  ctx.font = '900 54px monospace';
-  ctx.fillText(String(code4), 128, 98);
+  ctx.fillText('SECURITY PIN', 256, 72);
+  ctx.fillStyle = '#ffe566';
+  ctx.font = '900 116px monospace';
+  ctx.fillText(String(code4), 256, 198);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
   return new THREE.MeshBasicMaterial({ map: tex });
 }
 
@@ -370,40 +373,40 @@ export function keyboardMaterial() {
 }
 
 export function fuseWarningSignMaterial(cut = false) {
-  const key = cut ? 'fuse_off_v8' : 'fuse_on_v8';
-  const map = makeCanvasTexture(key, 128, 128, (ctx, w, h) => {
-    ctx.fillStyle = cut ? '#1f2630' : '#f59e0b';
+  const key = cut ? 'fuse_off_v13' : 'fuse_on_v13';
+  const map = makeCanvasTexture(key, 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = cut ? '#1a202c' : '#f59e0b';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(8, 8, w - 16, h - 16);
-    ctx.fillStyle = cut ? '#64748b' : '#0f172a';
-    ctx.font = '900 62px system-ui, sans-serif';
+    ctx.strokeStyle = cut ? '#475569' : '#0f172a';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(12, 12, w - 24, h - 24);
+    ctx.fillStyle = cut ? '#94a3b8' : '#0f172a';
+    ctx.font = '900 96px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(cut ? 'OFF' : '⚡', w / 2, h / 2 + 4);
+    ctx.fillText(cut ? 'OFF' : '⚡', w / 2, h / 2 + 6);
   });
   return new THREE.MeshStandardMaterial({
     map,
     emissive: cut ? 0x000000 : 0xf59e0b,
-    emissiveIntensity: cut ? 0 : 0.35,
+    emissiveIntensity: cut ? 0 : 0.42,
     roughness: 0.42
   });
 }
 
 export function liftHeaderMaterial(open = false) {
-  const key = open ? 'lift_open_v8' : 'lift_lock_v8';
-  const map = makeCanvasTexture(key, 256, 64, (ctx, w, h) => {
+  const key = open ? 'lift_open_v13' : 'lift_lock_v13';
+  const map = makeCanvasTexture(key, 512, 128, (ctx, w, h) => {
     ctx.fillStyle = open ? '#072b1e' : '#2b0d14';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = open ? '#4cf5a6' : '#ff4d5e';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.lineWidth = 10;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
     ctx.fillStyle = open ? '#4cf5a6' : '#ff7a88';
-    ctx.font = '900 28px system-ui, sans-serif';
+    ctx.font = '900 54px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(open ? '▲ EXTRACT OPEN' : '🔒 EXIT LOCKED', w / 2, h / 2 + 2);
+    ctx.fillText(open ? '▲ EXTRACT OPEN' : '🔒 EXIT LOCKED', w / 2, h / 2 + 4);
   });
   return new THREE.MeshBasicMaterial({ map });
 }
@@ -426,33 +429,36 @@ export function cashBillStackMaterial() {
   return new THREE.MeshStandardMaterial({ map, emissive: 0x16a34a, emissiveIntensity: 0.25, roughness: 0.45 });
 }
 
-export function makeFloatingLabel(text, bg = 'rgba(8,14,26,0.92)', fg = '#ffffff', border = '#38e8ff') {
+export function makeFloatingLabel(text, bg = 'rgba(6,12,24,0.95)', fg = '#ffffff', border = '#38e8ff') {
   const c = document.createElement('canvas');
-  c.width = 360; c.height = 92;
+  c.width = 640; c.height = 160;
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, c.width, c.height);
 
-  const pad = 10;
-  const rx = 24;
+  const pad = 14;
+  const rx = 38;
   ctx.beginPath();
   ctx.roundRect(pad, pad, c.width - pad * 2, c.height - pad * 2, rx);
   ctx.fillStyle = bg;
   ctx.fill();
-  ctx.lineWidth = 5;
+  ctx.lineWidth = 9;
   ctx.strokeStyle = border;
   ctx.stroke();
 
   ctx.fillStyle = fg;
-  ctx.font = '900 32px system-ui, -apple-system, sans-serif';
+  ctx.font = '900 60px system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, c.width / 2, c.height / 2 + 2);
+  ctx.fillText(text, c.width / 2, c.height / 2 + 4);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sp = new THREE.Sprite(mat);
-  sp.scale.set(2.15, 0.56, 1);
+  sp.scale.set(2.45, 0.62, 1);
   sp.renderOrder = 20;
   return sp;
 }
