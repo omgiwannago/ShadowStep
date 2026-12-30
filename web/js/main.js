@@ -633,9 +633,6 @@ const btnSkill = document.getElementById('btn-skill');
 const skillIcon = document.getElementById('skill-icon');
 const skillLabel = document.getElementById('skill-label');
 const skillSub = document.getElementById('skill-sub');
-const btnAttack = document.getElementById('btn-attack');
-const attackIcon = document.getElementById('attack-icon');
-const attackLabel = document.getElementById('attack-label');
 
 function renderHUD(h) {
   hudFloor.textContent = h.floorHeader;
@@ -720,12 +717,6 @@ function renderHUD(h) {
   } else {
     hudHack.classList.add('hidden');
   }
-
-  // Weapon Strike Button
-  btnAttack.disabled = h.isGhostHeist || h.weaponCDRem > 0.05;
-  btnAttack.style.borderColor = h.isGhostHeist ? 'rgba(255,255,255,0.18)' : h.element.color;
-  attackIcon.textContent = h.isGhostHeist ? '👻' : h.weapon.icon;
-  attackLabel.textContent = h.isGhostHeist ? 'NO KILL' : (h.weapon.rangedSnap ? 'THROW' : (h.weapon.breaksShield ? 'SWEEP' : 'STRIKE'));
 
   // Hold-to-Aim Elemental Skill Button
   const ready = h.skillRem <= 0.05 && !h.isGhostHeist;
@@ -967,7 +958,6 @@ document.getElementById('btn-abort').addEventListener('click', () => { modalPaus
 hudGoalBtn.addEventListener('click', (e) => { e.stopPropagation(); soundEngine.unlock(); soundEngine.play('uiTap', 0.7); setMissionDrawerOpen(!missionDrawerOpen); });
 document.getElementById('btn-mission-close').addEventListener('click', (e) => { e.stopPropagation(); soundEngine.play('uiTap', 0.6); setMissionDrawerOpen(false); });
 document.getElementById('btn-recenter').addEventListener('click', () => { soundEngine.play('uiTap', 0.7); engine.cameraCtrl.recenter(); });
-btnAttack.addEventListener('click', (e) => { e.stopPropagation(); soundEngine.unlock(); engine.triggerWeaponAttack(); });
 
 document.getElementById('btn-sum-retry').addEventListener('click', startPlay);
 document.getElementById('btn-sum-loadout').addEventListener('click', () => { modalSummary.classList.add('hidden'); engine.setPlayState('IDLE'); setScreen('loadout'); });

@@ -44,18 +44,27 @@ const COMPOSITE_FRAG = `
   uniform sampler2D tBloomB;
   uniform float uStrength;
   varying vec2 vUv;
+  vec3 acesFilm(vec3 x) {
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+  }
   void main() {
     vec3 base = texture2D(tScene, vUv).rgb;
-    vec3 bloom = texture2D(tBloomA, vUv).rgb * 0.62 + texture2D(tBloomB, vUv).rgb * 0.58;
+    vec3 bloom = texture2D(tBloomA, vUv).rgb * 0.58 + texture2D(tBloomB, vUv).rgb * 0.52;
     vec3 col = base + bloom * uStrength;
-    // Soft Reinhard shoulder to keep neon glows vibrant without clipping
-    col = col / (vec3(1.0) + max(vec3(0.0), col - vec3(0.88)) * 0.45);
+    // ACES Filmic tone map + Linear-to-sRGB gamma conversion (fixes pitch-black render target!)
+    col = acesFilm(col * 1.18);
+    col = pow(max(col, vec3(0.0)), vec3(1.0 / 2.2));
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
 export class UnrealBloomPass {
-  constructor(strength = 0.52, threshold = 0.64, smooth = 0.22) {
+  constructor(strength = 0.42, threshold = 0.72, smooth = 0.24) {
     this.strength = strength;
     this.threshold = threshold;
     this.smooth = smooth;

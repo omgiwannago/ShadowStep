@@ -525,3 +525,142 @@ export function makeContactShadow(radiusX = 0.55, radiusZ = 0.55, opacity = 0.55
   return mesh;
 }
 
+// Sweeping curved mantis scythe / shoulder scimitar / cosmic glaive blade
+export function makeCurvedScytheGeo(length = 0.72, curve = 0.24, width = 0.12) {
+  const key = `scythe_${length.toFixed(2)}_${curve.toFixed(2)}_${width.toFixed(2)}`;
+  return cached(key, () => {
+    const s = new THREE.Shape();
+    s.moveTo(0, 0);
+    s.quadraticCurveTo(curve * 0.7, length * 0.42, curve * 0.18, length);
+    s.quadraticCurveTo(curve * 1.15 + width, length * 0.46, width * 0.85, 0);
+    s.closePath();
+    const g = new THREE.ExtrudeGeometry(s, {
+      depth: 0.022,
+      bevelEnabled: true,
+      bevelThickness: 0.010,
+      bevelSize: 0.008,
+      bevelSegments: 2
+    });
+    g.center();
+    g.computeVertexNormals();
+    return g;
+  });
+}
+
+// Sweeping Wyvern / Dragon Clawed Membrane Wing (completely distinct from feathered & crystal wings!)
+export function makeDragonWing(membraneMat, boneMat, glowMat, side = 1, span = 1.25) {
+  const group = new THREE.Group();
+  const s = new THREE.Shape();
+  s.moveTo(0, 0.08);
+  s.quadraticCurveTo(span * 0.38, span * 0.46, span * 0.72, span * 0.38);
+  s.lineTo(span, span * 0.14);
+  s.quadraticCurveTo(span * 0.82, -span * 0.08, span * 0.68, -span * 0.26);
+  s.quadraticCurveTo(span * 0.50, -span * 0.08, span * 0.36, -span * 0.28);
+  s.quadraticCurveTo(span * 0.18, -span * 0.10, 0, -0.18);
+  s.closePath();
+  const memGeo = cached(`dwing_${span.toFixed(2)}`, () => {
+    const g = new THREE.ExtrudeGeometry(s, { depth: 0.018, bevelEnabled: true, bevelThickness: 0.007, bevelSize: 0.007, bevelSegments: 1 });
+    g.computeVertexNormals();
+    return g;
+  });
+  const membrane = new THREE.Mesh(memGeo, membraneMat);
+  membrane.scale.x = side;
+  membrane.castShadow = true;
+  group.add(membrane);
+
+  // Leading bone spar + glowing wing-tip claw
+  const sparCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.06, 0.02),
+    new THREE.Vector3(side * span * 0.40, span * 0.44, -0.02),
+    new THREE.Vector3(side * span * 0.76, span * 0.36, -0.04),
+    new THREE.Vector3(side * span * 0.98, span * 0.15, -0.02)
+  ]);
+  const spar = new THREE.Mesh(new THREE.TubeGeometry(sparCurve, 14, 0.032, 8, false), boneMat);
+  const claw = new THREE.Mesh(makeCrystalShardGeo(0.045, 0.22), glowMat);
+  claw.position.set(side * span * 0.72, span * 0.42, -0.02);
+  claw.rotation.z = -side * 0.35;
+  group.add(spar, claw);
+  return group;
+}
+
+// Roaring multi-tongue 3D Flame Crest / Mane
+export function makeFlameCrown(glowMat, secondaryMat, scale = 1.0) {
+  const g = new THREE.Group();
+  const tongues = [
+    { x: 0, y: 0, z: 0, r: 0.11, h: 0.42, rx: -0.15, rz: 0, mat: glowMat },
+    { x: -0.10, y: -0.03, z: 0.03, r: 0.08, h: 0.32, rx: -0.10, rz: 0.34, mat: secondaryMat },
+    { x: 0.10, y: -0.03, z: 0.03, r: 0.08, h: 0.32, rx: -0.10, rz: -0.34, mat: secondaryMat },
+    { x: 0, y: -0.04, z: 0.09, r: 0.09, h: 0.34, rx: -0.35, rz: 0, mat: glowMat }
+  ];
+  for (const t of tongues) {
+    const m = new THREE.Mesh(makeCrystalShardGeo(t.r * scale, t.h * scale), t.mat);
+    m.position.set(t.x * scale, t.y * scale, t.z * scale);
+    m.rotation.set(t.rx, 0, t.rz);
+    g.add(m);
+  }
+  return g;
+}
+
+// Sweeping Jagged Royal / Void Cloak (Extruded curved multi-point mantle)
+export function makeTatteredCape(mainMat, trimMat, width = 0.78, length = 1.02) {
+  const g = new THREE.Group();
+  const hw = width * 0.5;
+  const s = new THREE.Shape();
+  s.moveTo(-hw * 0.55, 0);
+  s.lineTo(hw * 0.55, 0);
+  s.lineTo(hw, -length * 0.85);
+  s.lineTo(hw * 0.58, -length * 0.68);
+  s.lineTo(hw * 0.25, -length);
+  s.lineTo(0, -length * 0.76);
+  s.lineTo(-hw * 0.25, -length);
+  s.lineTo(-hw * 0.58, -length * 0.68);
+  s.lineTo(-hw, -length * 0.85);
+  s.closePath();
+  const capeGeo = cached(`cape_${width.toFixed(2)}_${length.toFixed(2)}`, () => {
+    const eg = new THREE.ExtrudeGeometry(s, { depth: 0.022, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 1 });
+    eg.computeVertexNormals();
+    return eg;
+  });
+  const cape = new THREE.Mesh(capeGeo, mainMat);
+  cape.rotation.x = 0.28;
+  cape.castShadow = true;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(hw * 0.52, 0.036, 8, 18, Math.PI), trimMat);
+  collar.rotation.set(Math.PI / 2 - 0.15, 0, Math.PI);
+  g.add(cape, collar);
+  return g;
+}
+
+// Bold Swept Curved Horn / Antler / Tesla-Arc Pair
+export function makeCurvedHornPair(hornMat, tipMat, spread = 0.28, height = 0.44, sweepBack = 0.16) {
+  const g = new THREE.Group();
+  for (const s of [-1, 1]) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * spread * 0.38, 0.06, -0.02),
+      new THREE.Vector3(s * spread * 0.92, height * 0.52, sweepBack * 0.35),
+      new THREE.Vector3(s * spread * 0.72, height, sweepBack)
+    ]);
+    const horn = new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.034, 8, false), hornMat);
+    const tip = new THREE.Mesh(makeCrystalShardGeo(0.036, 0.16), tipMat);
+    tip.position.set(s * spread * 0.72, height, sweepBack);
+    tip.rotation.set(-0.25, 0, -s * 0.18);
+    g.add(horn, tip);
+  }
+  return g;
+}
+
+// Celestial Star-Burst Halo Crown (Aurora-Seraph & The Archon Commander)
+export function makeStarHaloCrown(glowMat, accentMat, radius = 0.42, spikes = 8) {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.026, 8, 28), glowMat);
+  g.add(ring);
+  for (let i = 0; i < spikes; i++) {
+    const a = (i / spikes) * Math.PI * 2;
+    const sp = new THREE.Mesh(makeCrystalShardGeo(0.032, i % 2 === 0 ? 0.22 : 0.14), i % 2 === 0 ? glowMat : accentMat);
+    sp.position.set(Math.cos(a) * radius, Math.sin(a) * radius, 0);
+    sp.rotation.z = a - Math.PI / 2;
+    g.add(sp);
+  }
+  return g;
+}
+
+

@@ -298,10 +298,12 @@ export class GameEngine {
     this.scene.background.setHex(c.bgHex);
     this.scene.fog.color.setHex(c.bgHex);
     this.ambientLight.color.setHex(c.ambientHex);
-    this.ambientLight.intensity = c.biome === 'alien' ? 0.88 : 0.80;
-    this.hemiLight.intensity = 0.68;
+    this.ambientLight.intensity = c.biome === 'academy' ? 1.25 : (c.biome === 'jungle' ? 1.15 : 1.05);
+    this.hemiLight.color.setHex(c.sunHex);
+    this.hemiLight.groundColor.setHex(c.floorTints[1] || 0x263448);
+    this.hemiLight.intensity = 0.95;
     this.sunLight.color.setHex(c.sunHex);
-    this.sunLight.intensity = c.biome === 'alien' ? 1.38 : 1.48;
+    this.sunLight.intensity = c.biome === 'alien' ? 1.75 : 1.95;
     this.fillLight.color.setHex(this.loadout.element.hex);
     this.alarmLight.intensity = 0;
 
@@ -534,25 +536,32 @@ export class GameEngine {
     }
   }
 
-  // Contextual blind-spot engagement ONLY when close inside weapon reach (NO teleport/pull!)
+  // Smooth Auto-Strike: automatically triggers equipped weapon's distinct attack when inside reach (NO separate Strike button!)
   checkContextualMeleeEngage() {
     if (this.missionCtrl.isGhostHeist || this.weaponCD > 0.01 || this.lockerState.mode !== 'none' || this.skillAim.active) return;
     const w = this.loadout.weapon;
-    // Kunai is a ranged snap weapon — keep manual or close-range only so it never feels like auto-pull!
-    const engageRange = w.rangedSnap ? 2.1 : Math.min(2.05, w.attackRange * 0.85);
+    const reachMul = this.hasPerk('extendedReach') ? 1.20 : 1.0;
+    const engageRange = (w.rangedSnap ? Math.min(4.8, w.attackRange * 0.85) : Math.min(2.65, w.attackRange * 0.96)) * reachMul;
+    let bestTarget = null;
+    let bestDist = engageRange;
     for (const e of this.floor.enemies) {
       if (!e.alive || e.lifted) continue;
       const dx = this.player.x - e.x, dz = this.player.z - e.z;
       const d = Math.hypot(dx, dz);
-      if (d > engageRange) continue;
+      if (d > bestDist) continue;
       if (!this.hasLOS(this.player.x, this.player.z, e.x, e.z)) continue;
-      // Only engage automatically from blind spot or against stunned/frozen targets (never pulls player!)
+      // Shield guards & Archon dome require flanking, stun/freeze, or Staff shield-break
       const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
-      const inFront = ((dx / Math.max(0.01, d)) * fx + (dz / Math.max(0.01, d)) * fz) > 0.32;
-      if (!inFront || e.stunRemaining > 0.05 || e.frozenRem > 0.05 || w.breaksShield) {
-        this.triggerWeaponAttack({ x: -dx / Math.max(0.01, d), z: -dz / Math.max(0.01, d) });
-        return;
-      }
+      const inFront = ((dx / Math.max(0.01, d)) * fx + (dz / Math.max(0.01, d)) * fz) > 0.25;
+      const frontBlocked = (e.shieldFront || e.archonShieldActive) && inFront && e.stunRemaining <= 0.05 && e.frozenRem <= 0.05 && !w.breaksShield;
+      if (frontBlocked) continue;
+      bestDist = d;
+      bestTarget = e;
+    }
+    if (bestTarget) {
+      const tx = bestTarget.x - this.player.x, tz = bestTarget.z - this.player.z;
+      const td = Math.hypot(tx, tz) || 1;
+      this.triggerWeaponAttack({ x: tx / td, z: tz / td });
     }
   }
 
