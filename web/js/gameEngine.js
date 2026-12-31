@@ -344,6 +344,7 @@ export class GameEngine {
     this.floor = generateFloor(index, this.run.seed + index * 37, this.contract);
     this.floorContainer.add(this.floor.root);
     this.visionWalls = this.floor.walls.filter(w => w.blocksVision);
+    if (this.floor.entryDoor?.wallCol) this.visionWalls.push(this.floor.entryDoor.wallCol);
     this.missionCtrl.configureForFloor(this.floor);
 
     this.ninja = makeNinjaRig(this.loadout);
@@ -443,7 +444,7 @@ export class GameEngine {
     }
 
     this.floor.enemies.forEach((e, idx) => { e._slotIdx = idx; this.updateClippedVisionVisual(e, e.visionRange, true); });
-    this.vfxPool.prewarm(this.renderer, this.scene, this.cameraCtrl.camera);
+    this.vfxPool.prewarm(this.renderer, this.scene, this.cameraCtrl.camera, this.player.x, this.player.z, this.floor.enemies);
 
     if (isReplay) {
       this.restorePlayingCleanly();
@@ -755,18 +756,9 @@ export class GameEngine {
   applyEnemyLiftVisual(target) {
     if (!target || target.lifted) return;
     target.lifted = true;
-    const debris = new THREE.Group();
-    debris.position.y = 0.85;
-    const rockMat = clayMaterial(0x2e2640, 0.6, 0.35);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.035, 8, 22), glowingMaterial(0xc04dff, 0.9));
-    ring.rotation.x = Math.PI / 2;
-    debris.add(ring);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 0), rockMat);
-      rock.position.set(Math.cos(a) * 0.95, Math.sin(i * 1.3) * 0.35, Math.sin(a) * 0.95);
-      debris.add(rock);
-    }
+    const debris = this.vfxPool.liftDebris;
+    debris.position.set(0, 0.85, 0);
+    debris.visible = true;
     target.rig.root.add(debris);
     target.liftDebris = debris;
     soundEngine.play('magLift', 0.95);
@@ -908,7 +900,8 @@ export class GameEngine {
     e.lifted = false;
     e.rig.root.position.y = e.y || 0;
     if (e.liftDebris) {
-      e.rig.root.remove(e.liftDebris);
+      e.liftDebris.visible = false;
+      this.vfxPool.parent.add(e.liftDebris);
       e.liftDebris = null;
     }
   }
@@ -1093,27 +1086,14 @@ export class GameEngine {
   // =========================================================================
 
   spawnProjectile(p) {
-    const g = new THREE.Group();
+    const slot = this.vfxPool.acquireProjectile(p.kind);
+    const g = slot.mesh;
     g.position.set(p.x, p.y, p.z);
-    if (p.kind === 'fireball') {
-      const core = new THREE.Mesh(this.vfxPool.fireCoreGeo, this.vfxPool.fireCoreMat);
-      const shell = new THREE.Mesh(this.vfxPool.fireShellGeo, this.vfxPool.fireShellMat);
-      const halo = makeEmissiveHaloSprite(0xff6b26, 1.65, 0.85);
-      g.add(core, shell, halo);
-    } else if (p.kind === 'frostShard') {
-      const shard = new THREE.Mesh(this.vfxPool.frostShardGeo, this.vfxPool.frostMat);
-      shard.rotation.x = -Math.PI / 2;
-      const halo = makeEmissiveHaloSprite(0x4de8ff, 1.15, 0.68);
-      g.add(shard, halo);
-      g.rotation.y = Math.atan2(-p.vx, -p.vz);
-    } else {
-      const blade = new THREE.Mesh(this.vfxPool.kunaiGeo, glowingMaterial(p.color || 0x38f2ff, 0.95));
-      blade.rotation.x = -Math.PI / 2;
-      g.add(blade);
+    g.rotation.set(0, 0, 0);
+    if (p.kind === 'frostShard' || p.kind === 'kunai') {
       g.rotation.y = Math.atan2(-p.vx, -p.vz);
     }
-    this.vfxContainer.add(g);
-    this.projectiles.push({ ...p, mesh: g, age: 0 });
+    this.projectiles.push({ ...p, poolSlot: slot, mesh: g, age: 0 });
   }
 
   updateProjectiles(dt) {
@@ -1150,7 +1130,7 @@ export class GameEngine {
       const hitWall = this.floor.walkableGrid.overlapsAnyWall(p.x, p.z, 0.22);
       if (hitEnemy || hitWall || p.traveled >= p.maxDist) {
         p.done = true;
-        this.vfxContainer.remove(p.mesh);
+        this.vfxPool.releaseProjectile(p.poolSlot);
 
         if (p.kind === 'fireball') {
           this.detonateFireball(p.x, p.z);
@@ -1201,60 +1181,24 @@ export class GameEngine {
   }
 
   spawnForkedLightning(ax, ay, az, bx, by, bz, colorHex = 0xffe033) {
-    const segs = 7;
-    const pts = [];
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
-      const jitter = (i === 0 || i === segs) ? 0 : 0.44;
-      pts.push(new THREE.Vector3(
-        ax + (bx - ax) * t + (Math.random() - 0.5) * jitter,
-        ay + (by - ay) * t + (Math.random() - 0.5) * jitter * 0.6,
-        az + (bz - az) * t + (Math.random() - 0.5) * jitter
-      ));
-    }
-    const geo = new THREE.BufferGeometry().setFromPoints(pts);
-    const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 1.0 });
-    const line = new THREE.Line(geo, mat);
-    this.vfxContainer.add(line);
-    this.vfx.push({ mesh: line, mat, age: 0, dur: 0.28, startOp: 1.0, scaleTo: 1.0 });
-
-    const mid = pts[Math.floor(segs / 2)];
-    const forkPts = [
-      mid.clone(),
-      mid.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.1, 0.2, (Math.random() - 0.5) * 1.1)),
-      mid.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, -0.2, (Math.random() - 0.5) * 1.6))
-    ];
-    const fMat = new THREE.LineBasicMaterial({ color: 0x99f6ff, transparent: true, opacity: 0.9 });
-    const fLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(forkPts), fMat);
-    this.vfxContainer.add(fLine);
-    this.vfx.push({ mesh: fLine, mat: fMat, age: 0, dur: 0.24, startOp: 0.9, scaleTo: 1.0 });
+    this.vfxPool.spawnForkedLightning(ax, ay, az, bx, by, bz, colorHex);
   }
 
   freezeEnemyInIceBlock(e, dur = 6.5) {
     e.frozenRem = dur;
     e.stunRemaining = Math.max(e.stunRemaining, dur);
     setAlertBadgeState(e.rig.alertBadge, 'stunned');
-    if (e.iceBlockMesh) e.rig.root.remove(e.iceBlockMesh);
-    const block = new THREE.Mesh(this.vfxPool.iceBlockGeo, this.vfxPool.frostMat);
-    block.position.y = 0.89;
-    e.rig.root.add(block);
-    e.iceBlockMesh = block;
+    if (e.iceBlockSlot) this.vfxPool.releaseIceBlock(e.iceBlockSlot);
+    e.iceBlockSlot = this.vfxPool.acquireIceBlock(e.rig.root);
     this.spawnBurst(e.x, 1.0, e.z, 0x7dd3fc, 1.35, 0.35);
   }
 
   shatterFrozenEnemy(e) {
     soundEngine.play('iceShatter', 1.0);
     this.cameraCtrl.triggerShake(0.32);
-    if (e.iceBlockMesh) { e.rig.root.remove(e.iceBlockMesh); e.iceBlockMesh = null; }
+    if (e.iceBlockSlot) { this.vfxPool.releaseIceBlock(e.iceBlockSlot); e.iceBlockSlot = null; }
     e.frozenRem = 0;
-    for (let i = 0; i < 10; i++) {
-      const m = new THREE.Mesh(this.vfxPool.iceFragGeo, this.vfxPool.iceFragMat);
-      m.scale.setScalar(0.7 + Math.random() * 0.65);
-      m.position.set(e.x, 0.9 + Math.random() * 0.5, e.z);
-      const a = Math.random() * Math.PI * 2, spd = 2.4 + Math.random() * 3.8;
-      this.vfxContainer.add(m);
-      this.shards.push({ mesh: m, vx: Math.cos(a) * spd, vy: 2.5 + Math.random() * 3.2, vz: Math.sin(a) * spd, rot: (Math.random() - 0.5) * 12, age: 0, dur: 0.72 });
-    }
+    this.vfxPool.spawnIceShatter(e.x, e.z, 8);
     this.spawnRipple(e.x, e.z, 4.0, 0x7dd3fc, 0.88);
     for (const o of this.floor.enemies) {
       if (o !== e && o.alive && Math.hypot(o.x - e.x, o.z - e.z) <= 3.8) {
@@ -1545,6 +1489,7 @@ export class GameEngine {
     const target = wantOpen ? 1 : 0;
     ed.openRatio = prev + (target - prev) * Math.min(1, dt * 8.5);
     if (prev < 0.25 && ed.openRatio >= 0.25) soundEngine.play('elevatorDoor', 0.48);
+    if (ed.wallCol) ed.wallCol.active = (ed.openRatio < 0.35);
     const slide = ed.doorGap * 0.46 * ed.openRatio;
     ed.leftLeaf.position.x = -ed.doorGap * 0.25 - slide;
     ed.rightLeaf.position.x = ed.doorGap * 0.25 + slide;
@@ -1588,7 +1533,7 @@ export class GameEngine {
     }
 
     if (this.lockerState.mode === 'inside') {
-      if (this.input.held && Math.hypot(this.input.dx, this.input.dy) > 0.25) {
+      if (this.input.held && Math.hypot(this.input.dx, this.input.dy) > 0.38) {
         const s = this.lockerState.spot;
         this.lockerState = { mode: 'none', spot: null, timer: 0, startX: 0, startZ: 0 };
         this.lockerExitCD = 1.15;
@@ -1947,7 +1892,7 @@ export class GameEngine {
   }
 
   // =========================================================================
-  // ENEMY AI + SMOOTH 0.52s KO FALL ANIMATIONS + MULTI-PHASE BOSS STATE MACHINE!
+  // ENEMY AI + DRAMATIC 0.82s 3-STAGE KO FALL ANIMATION + MULTI-PHASE BOSS AI!
   // =========================================================================
 
   updateEnemyDeathAnim(e, dt) {
@@ -1956,45 +1901,74 @@ export class GameEngine {
     da.t = Math.min(da.dur, da.t + dt);
     const p = da.t / da.dur;
 
+    // Smoothly slide corpse anchor inward from walls so fallen limbs NEVER clip through walls!
+    const posEase = 1 - Math.pow(1 - Math.min(1, p / 0.74), 2);
+    e.x = da.startX + (da.safeX - da.startX) * posEase;
+    e.z = da.startZ + (da.safeZ - da.startZ) * posEase;
+    e.rig.root.position.set(e.x, 0, e.z);
+    if (da.fallYaw !== undefined) {
+      e.yaw = this.lerpAngle(da.startYaw, da.fallYaw, Math.min(1, p / 0.48));
+      e.rig.root.rotation.y = e.yaw;
+    }
+
     if (da.style === 'magnetic') {
       const ease = 1 - Math.pow(1 - p, 3);
-      e.rig.bodyPivot.scale.set(1 + 0.28 * ease, Math.max(0.24, 1 - 0.76 * ease), 1 + 0.28 * ease);
+      e.rig.bodyPivot.scale.set(1 + 0.30 * ease, Math.max(0.24, 1 - 0.76 * ease), 1 + 0.30 * ease);
       e.rig.bodyPivot.position.y = 0.14 * ease;
       if (p >= 0.7 && !da.dustSpawned) {
         da.dustSpawned = true;
-        this.spawnBurst(e.x, 0.2, e.z, 0xc04dff, 0.9, 0.30);
+        this.spawnBurst(e.x, 0.2, e.z, 0xc04dff, 0.95, 0.30);
       }
       if (p >= 1) da.done = true;
       return;
     }
 
-    // 2-stage smooth fall: (0..0.28) hit recoil + knee drop -> (0.28..1.0) ease-out tumble into varied slump pose!
-    if (p < 0.28) {
-      const u = p / 0.28;
-      e.rig.bodyPivot.position.y = -0.18 * u;
-      e.rig.bodyPivot.rotation.x = da.recoilDir * 0.36 * u;
-      e.rig.leftLeg.rotation.x = 0.55 * u;
-      e.rig.rightLeg.rotation.x = -0.42 * u;
-      e.rig.leftArm.rotation.z = -0.35 * u;
-      e.rig.rightArm.rotation.z = 0.35 * u;
+    // Fall direction: fallSign = +1 tips backward (+Z local, i.e. behind facing), -1 tips forward (-Z local)
+    const fallSign = da.fallSign || 1;
+    const targetRotX = fallSign * (Math.PI / 2.08);
+    const targetRotZ = da.pose === 2 ? 0.38 : (da.pose === 1 ? -0.28 : 0.16);
+
+    // Stage 1 (0.00..0.24): Hit stagger recoil + knees buckle + arms thrown wide!
+    if (p < 0.24) {
+      const u = p / 0.24;
+      const easeOut = 1 - (1 - u) * (1 - u);
+      e.rig.bodyPivot.position.y = -0.14 * easeOut;
+      e.rig.bodyPivot.rotation.x = -fallSign * 0.32 * easeOut;
+      e.rig.bodyPivot.rotation.z = targetRotZ * 0.22 * easeOut;
+      if (e.rig.leftLeg) e.rig.leftLeg.rotation.x = 0.62 * easeOut;
+      if (e.rig.rightLeg) e.rig.rightLeg.rotation.x = -0.48 * easeOut;
+      if (e.rig.leftArm) { e.rig.leftArm.rotation.z = -0.78 * easeOut; e.rig.leftArm.rotation.x = -0.55 * easeOut; }
+      if (e.rig.rightArm) { e.rig.rightArm.rotation.z = 0.78 * easeOut; e.rig.rightArm.rotation.x = -0.55 * easeOut; }
+    } else if (p < 0.76) {
+      // Stage 2 (0.24..0.76): Gravity-accelerated tip-over onto the floor!
+      const u = (p - 0.24) / 0.52;
+      const grav = u * u * (3 - 2 * u); // smooth accelerating fall
+      const startRotX = -fallSign * 0.32;
+      e.rig.bodyPivot.position.y = -0.14 + (0.22 - (-0.14)) * grav;
+      e.rig.bodyPivot.rotation.x = startRotX + (targetRotX - startRotX) * grav;
+      e.rig.bodyPivot.rotation.z = targetRotZ * (0.22 + 0.78 * grav);
+      if (e.rig.leftArm) { e.rig.leftArm.rotation.z = -0.78 - 0.25 * grav; e.rig.leftArm.rotation.x = -0.55 * (1 - grav); }
+      if (e.rig.rightArm) { e.rig.rightArm.rotation.z = 0.78 + 0.22 * grav; e.rig.rightArm.rotation.x = -0.55 * (1 - grav); }
+      if (e.rig.leftLeg) e.rig.leftLeg.rotation.x = 0.62 * (1 - grav) + 0.28 * grav;
+      if (e.rig.rightLeg) e.rig.rightLeg.rotation.x = -0.48 * (1 - grav) - 0.16 * grav;
     } else {
-      const u = (p - 0.28) / 0.72;
-      const ease = 1 - Math.pow(1 - u, 3);
-      const targetRotX = da.pose === 0 ? Math.PI / 2.08 : (da.pose === 1 ? -Math.PI / 2.12 : Math.PI / 2.25);
-      const targetRotZ = da.pose === 2 ? 0.52 : (da.pose === 1 ? -0.36 : 0.22);
-      e.rig.bodyPivot.position.y = -0.18 + (0.22 - (-0.18)) * ease;
-      e.rig.bodyPivot.rotation.x = da.recoilDir * 0.36 * (1 - ease) + targetRotX * ease;
-      e.rig.bodyPivot.rotation.z = targetRotZ * ease;
-      e.rig.leftArm.rotation.z = -0.35 - 0.42 * ease;
-      e.rig.rightArm.rotation.z = 0.35 + 0.35 * ease;
-      e.rig.leftLeg.rotation.x = 0.55 * (1 - ease) + 0.32 * ease;
-      e.rig.rightLeg.rotation.x = -0.42 * (1 - ease) - 0.18 * ease;
-      if (p >= 0.74 && !da.dustSpawned) {
+      // Stage 3 (0.76..1.00): Floor impact dust puff + crisp micro-bounce settle!
+      const u = (p - 0.76) / 0.24;
+      const bounce = Math.sin(u * Math.PI) * 0.09 * (1 - u * 0.5);
+      e.rig.bodyPivot.position.y = 0.22 + bounce;
+      e.rig.bodyPivot.rotation.x = targetRotX - fallSign * bounce * 0.9;
+      e.rig.bodyPivot.rotation.z = targetRotZ;
+      if (!da.dustSpawned) {
         da.dustSpawned = true;
-        this.spawnBurst(e.x, 0.18, e.z, da.style === 'fire' ? 0xff6b26 : 0x94a3b8, 0.72, 0.28);
+        this.spawnBurst(e.x, 0.20, e.z, da.style === 'fire' ? 0xff6b26 : 0x94a3b8, 0.85, 0.30);
       }
     }
-    if (p >= 1) da.done = true;
+    if (p >= 1) {
+      e.rig.bodyPivot.position.y = 0.22;
+      e.rig.bodyPivot.rotation.x = targetRotX;
+      e.rig.bodyPivot.rotation.z = targetRotZ;
+      da.done = true;
+    }
   }
 
   updateBossStateMachine(e, dt) {
@@ -2110,8 +2084,9 @@ export class GameEngine {
 
     for (const e of this.floor.enemies) {
       if (!e.alive) {
-        if (e.deathAnim && !e.deathAnim.done) this.updateEnemyDeathAnim(e, dt);
-        if (e.ashRem > 0) {
+        if (e.deathAnim && !e.deathAnim.done) {
+          this.updateEnemyDeathAnim(e, dt);
+        } else if (e.ashRem > 0) {
           e.ashRem = Math.max(0, e.ashRem - dt);
           const s = Math.max(0.01, e.ashRem / 2.0);
           e.rig.root.scale.set(1, s, 1);
@@ -2147,7 +2122,7 @@ export class GameEngine {
       // Frozen / Stunned
       if (e.frozenRem > 0) {
         e.frozenRem = Math.max(0, e.frozenRem - dt);
-        if (e.frozenRem <= 0.01 && e.iceBlockMesh) { e.rig.root.remove(e.iceBlockMesh); e.iceBlockMesh = null; }
+        if (e.frozenRem <= 0.01 && e.iceBlockSlot) { this.vfxPool.releaseIceBlock(e.iceBlockSlot); e.iceBlockSlot = null; }
       }
       if (e.stunRemaining > 0) {
         e.stunRemaining = Math.max(0, e.stunRemaining - dt);
@@ -2522,21 +2497,61 @@ export class GameEngine {
       this.cb.onBanner?.('🎯 OVERWATCH SNIPER NEUTRALIZED!', 1600);
     }
 
-    // Smooth 0.52s KO Fall Animation (Zero instant flat pop!)
+    // Smooth 0.82s 3-Stage KO Fall Animation with Wall-Safe Fall Direction (NEVER clips walls!)
     if (style === 'shatter') {
       e.shattered = true;
       e.rig.root.visible = false;
     } else {
       if (style === 'fire') {
-        e.ashRem = 2.0; // Cremates to ash/embers in 2s!
+        e.ashRem = 2.0; // Cremates AFTER the 0.82s fall finishes!
         soundEngine.play('ashHiss', 0.85);
       }
+      // Compute wall-safe resting anchor & clearest fallYaw so head/torso (~1.45u) stay completely clear of walls!
+      const grid = this.floor.walkableGrid;
+      let safe = grid.pushOutCircle(e.x, e.z, 0.72, false);
+      const candAngles = [
+        e.yaw,
+        e.yaw + Math.PI,
+        e.yaw + Math.PI * 0.5,
+        e.yaw - Math.PI * 0.5,
+        e.yaw + Math.PI * 0.25,
+        e.yaw - Math.PI * 0.25,
+        e.yaw + Math.PI * 0.75,
+        e.yaw - Math.PI * 0.75
+      ];
+      let bestYaw = e.yaw;
+      let bestClear = -1;
+      for (const ang of candAngles) {
+        const hx = Math.sin(ang), hz = Math.cos(ang); // world direction of head when rotation.x = +PI/2
+        let clearScore = 0;
+        for (const d of [0.42, 0.88, 1.38]) {
+          if (!grid.overlapsAnyWall(safe.x + hx * d, safe.z + hz * d, 0.34)) clearScore += 1;
+          else break;
+        }
+        if (clearScore > bestClear) {
+          bestClear = clearScore;
+          bestYaw = ang;
+          if (clearScore === 3) break;
+        }
+      }
+      // If still tight near a corner, nudge anchor up to 0.55u away from walls using larger clearance radius
+      if (bestClear < 3) {
+        const roomier = grid.pushOutCircle(safe.x, safe.z, 1.05, false);
+        if (!grid.overlapsAnyWall(roomier.x, roomier.z, 0.45)) safe = roomier;
+      }
+
       e.deathAnim = {
         t: 0,
-        dur: style === 'magnetic' ? 0.36 : 0.52,
+        dur: style === 'magnetic' ? 0.42 : 0.82,
         style,
         pose: Math.floor(Math.random() * 3),
-        recoilDir: Math.random() < 0.5 ? -1 : 1,
+        fallSign: 1,
+        startX: e.x,
+        startZ: e.z,
+        safeX: safe.x,
+        safeZ: safe.z,
+        startYaw: e.yaw,
+        fallYaw: bestYaw,
         dustSpawned: false,
         done: false
       };
@@ -2578,33 +2593,50 @@ export class GameEngine {
   raycastSolidWalls(ox, oz, dx, dz, maxDist) {
     let best = maxDist;
     const walls = this.visionWalls || this.floor.walls;
+    const pad = 0.04;
     for (let i = 0; i < walls.length; i++) {
       const w = walls[i];
       if (w.active === false || !w.blocksVision) continue;
+      const minX = w.minX - pad, maxX = w.maxX + pad;
+      const minZ = w.minZ - pad, maxZ = w.maxZ + pad;
       let tmin = 0, tmax = best;
-      if (Math.abs(dx) < 1e-6) { if (ox < w.minX || ox > w.maxX) continue; }
+      if (Math.abs(dx) < 1e-6) { if (ox < minX || ox > maxX) continue; }
       else {
-        let t1 = (w.minX - ox) / dx, t2 = (w.maxX - ox) / dx;
+        let t1 = (minX - ox) / dx, t2 = (maxX - ox) / dx;
         if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
         if (t1 > tmin) tmin = t1;
         if (t2 < tmax) tmax = t2;
         if (tmin > tmax) continue;
       }
-      if (Math.abs(dz) < 1e-6) { if (oz < w.minZ || oz > w.maxZ) continue; }
+      if (Math.abs(dz) < 1e-6) { if (oz < minZ || oz > maxZ) continue; }
       else {
-        let t1 = (w.minZ - oz) / dz, t2 = (w.maxZ - oz) / dz;
+        let t1 = (minZ - oz) / dz, t2 = (maxZ - oz) / dz;
         if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
         if (t1 > tmin) tmin = t1;
         if (t2 < tmax) tmax = t2;
         if (tmin > tmax) continue;
       }
-      if (tmin > 0 && tmin < best) best = tmin;
+      if (tmax > 0 && tmin < best) {
+        best = tmin <= 1e-4 ? 0 : tmin;
+        if (best <= 0) return 0;
+      }
     }
     return best;
   }
 
   updateClippedVisionVisual(e, effRange, force = false) {
-    // Skip expensive raycasts & GPU vertex buffer uploads when enemy pose hasn't meaningfully changed!
+    // Sniper laser beams MUST update every frame with ZERO stagger so sweeping beams NEVER poke through walls!
+    if (e.laserBeam) {
+      const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
+      const hit = this.raycastSolidWalls(e.x, e.z, fx, fz, effRange);
+      const visLen = Math.max(0.15, hit - 0.06);
+      e.laserBeam.scale.set(1, visLen, 1);
+      e.laserBeam.position.set(0, 1.0, -visLen / 2);
+      e._coneX = e.x; e._coneZ = e.z; e._coneYaw = e.yaw; e._coneRange = effRange;
+      return;
+    }
+
+    // Skip expensive cone raycasts & GPU vertex buffer uploads when enemy pose hasn't meaningfully changed!
     if (!force && e._coneX !== undefined) {
       const moved = Math.abs(e.x - e._coneX) + Math.abs(e.z - e._coneZ);
       const turned = Math.abs(e.yaw - e._coneYaw);
@@ -2618,13 +2650,6 @@ export class GameEngine {
     e._coneYaw = e.yaw;
     e._coneRange = effRange;
 
-    if (e.laserBeam) {
-      const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
-      const hit = this.raycastSolidWalls(e.x, e.z, fx, fz, effRange);
-      e.laserBeam.scale.set(1, Math.max(0.2, hit), 1);
-      e.laserBeam.position.set(0, 1.0, -hit / 2);
-      return;
-    }
     if (!e.visionGeo) return;
     if (e.visionMat?.uniforms?.uRange) e.visionMat.uniforms.uRange.value = effRange;
     const pos = e.visionGeo.attributes.position, arr = pos.array;
@@ -2646,7 +2671,8 @@ export class GameEngine {
     if (d > range || d < 0.01) return false;
     const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
     if ((dx / d) * fx + (dz / d) * fz < Math.cos(e.halfAngle)) return false;
-    return d <= this.raycastSolidWalls(e.x, e.z, dx / d, dz / d, range) + 0.05;
+    const hit = this.raycastSolidWalls(e.x, e.z, dx / d, dz / d, range);
+    return d <= hit - 0.04;
   }
 
   checkPlayerInVision(e, range) {
@@ -2707,7 +2733,7 @@ export class GameEngine {
   hasLOS(ax, az, bx, bz) {
     const dx = bx - ax, dz = bz - az, dist = Math.hypot(dx, dz);
     if (dist < 0.01) return true;
-    return this.raycastSolidWalls(ax, az, dx / dist, dz / dist, dist) >= dist - 0.05;
+    return this.raycastSolidWalls(ax, az, dx / dist, dz / dist, dist) >= dist - 0.04;
   }
 
   distPointSeg(px, pz, ax, az, bx, bz) {

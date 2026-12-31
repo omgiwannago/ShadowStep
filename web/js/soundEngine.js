@@ -25,7 +25,6 @@ class SoundEngine {
       const data = this.noiseBuffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     return this.ctx;
   }
 
@@ -48,9 +47,8 @@ class SoundEngine {
 
   play(type, vol = 1.0) {
     if (!this.enabled) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime + 0.004;
     const v = Math.min(1.3, Math.max(0.05, vol));
 

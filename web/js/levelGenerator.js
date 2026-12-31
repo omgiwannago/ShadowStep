@@ -225,7 +225,12 @@ class FloorBuilder {
     doorGrp.add(leftLeaf, rightLeaf, lintel, lbl);
 
     this.root.add(safeStrip, thresh, doorGrp);
-    this.entryDoor = { x: 0, z: northZ, leftLeaf, rightLeaf, openRatio: 0, doorGap };
+    const doorVisionCol = {
+      minX: -doorGap / 2, maxX: doorGap / 2,
+      minZ: northZ - 0.16, maxZ: northZ + 0.16,
+      blocksVision: true, isSolidWall: false, active: true
+    };
+    this.entryDoor = { x: 0, z: northZ, leftLeaf, rightLeaf, openRatio: 0, doorGap, wallCol: doorVisionCol };
   }
 
   buildExitLift(x, z) {
@@ -298,7 +303,7 @@ class FloorBuilder {
     led.position.y = h + 0.02;
     g.add(pane, base, led);
     this.root.add(g);
-    this.walls.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, blocksVision: false, isSolidWall: false, active: true });
+    this.walls.push({ minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, blocksVision: true, isSolidWall: true, active: true });
   }
 
   addOfficeDesk(cx, cz, rotY = 0) {
@@ -653,18 +658,70 @@ class FloorBuilder {
 
   addLaserGate(ax, az, bx, bz, period = 3.8, offset = 0) {
     this.assertPropAllowed('laserGate');
-    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+    const rawDx = bx - ax, rawDz = bz - az, rawLen = Math.hypot(rawDx, rawDz);
+    if (rawLen < 1.0) return;
+
+    // Clip segment [0, 1] against EVERY wall/solid obstacle (padded by 0.18u so posts & beams never touch walls)
+    const pad = 0.18;
+    const blocked = [];
+    for (const w of this.walls) {
+      if (w.active === false) continue;
+      let tmin = 0, tmax = 1;
+      const minX = w.minX - pad, maxX = w.maxX + pad;
+      const minZ = w.minZ - pad, maxZ = w.maxZ + pad;
+      if (Math.abs(rawDx) < 1e-6) {
+        if (ax < minX || ax > maxX) continue;
+      } else {
+        let t1 = (minX - ax) / rawDx, t2 = (maxX - ax) / rawDx;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tmin) tmin = t1;
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) continue;
+      }
+      if (Math.abs(rawDz) < 1e-6) {
+        if (az < minZ || az > maxZ) continue;
+      } else {
+        let t1 = (minZ - az) / rawDz, t2 = (maxZ - az) / rawDz;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tmin) tmin = t1;
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) continue;
+      }
+      if (tmax > 0 && tmin < 1) {
+        blocked.push([Math.max(0, tmin), Math.min(1, tmax)]);
+      }
+    }
+
+    // Merge blocked intervals & keep the longest unobstructed clear span
+    blocked.sort((u, v) => u[0] - v[0]);
+    const merged = [];
+    for (const iv of blocked) {
+      if (!merged.length || iv[0] > merged[merged.length - 1][1]) merged.push([iv[0], iv[1]]);
+      else merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], iv[1]);
+    }
+    let bestA = 0, bestB = 0, cursor = 0;
+    for (const [b0, b1] of merged) {
+      if (b0 - cursor > bestB - bestA) { bestA = cursor; bestB = b0; }
+      cursor = Math.max(cursor, b1);
+    }
+    if (1 - cursor > bestB - bestA) { bestA = cursor; bestB = 1; }
+
+    const cax = ax + rawDx * bestA, caz = az + rawDz * bestA;
+    const cbx = ax + rawDx * bestB, cbz = az + rawDz * bestB;
+    const dx = cbx - cax, dz = cbz - caz, len = Math.hypot(dx, dz);
+    if (len < 1.35) return; // Too short after clipping — never spawn a beam inside a wall!
+
     const beamMat = glowingMaterial(0xff2644, 0.92);
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, len, 8), beamMat);
-    beam.position.set((ax + bx) / 2, 0.95, (az + bz) / 2);
+    beam.position.set((cax + cbx) / 2, 0.95, (caz + cbz) / 2);
     beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, 0, dz).normalize());
     this.root.add(beam);
-    for (const [px, pz] of [[ax, az], [bx, bz]]) {
+    for (const [px, pz] of [[cax, caz], [cbx, cbz]]) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 1.45, 8), metalMaterial(0x1f2937, 0.3, 0.8));
       post.position.set(px, 0.72, pz);
       this.root.add(post);
     }
-    this.lasers.push({ ax, az, bx, bz, beam, period, offset, active: true });
+    this.lasers.push({ ax: cax, az: caz, bx: cbx, bz: cbz, beam, period, offset, active: true });
   }
 
   // =========================================================================
@@ -1012,8 +1069,15 @@ function buildRoomTemplate(b, templateName) {
     b.addHideLocker(-hw + 1.0, 9.8, Math.PI / 2);
     b.addHideLocker(hw - 1.0, -11.4, -Math.PI / 2);
     b.addHideLocker(-hw + 1.0, -11.2, Math.PI / 2);
-    b.addLaserGate(-2.8, -11.8, 2.8, -11.8, 3.8, 0.4);
-    b.addLaserGate(-9.2, -0.4, -4.2, -0.4, 4.2, 1.6);
+    // Clean corridor-aligned laser gates (auto-clipped against walls as second guarantee)
+    b.addLaserGate(-2.8, -13.4, 2.8, -13.4, 3.8, 0.4);
+    if (templateName === 'atriumHub') {
+      b.addLaserGate(-12.6, -0.4, -6.7, -0.4, 4.2, 1.6);
+    } else if (templateName === 'splitLabs') {
+      b.addLaserGate(-3.1, -3.2, -0.55, -3.2, 4.0, 1.4);
+    } else {
+      b.addLaserGate(-11.4, 1.8, -6.2, 1.8, 4.2, 1.6);
+    }
   } else if (biome === 'jungle') {
     b.addJungleStream(0, -2.2, 3.0, b.depth - 9.0);
     b.addSurface(-7.2, 3.8, 5.0, 6.2, 'leaves');
@@ -1058,7 +1122,7 @@ function buildRoomTemplate(b, templateName) {
     b.addSteamVent(0, 5.4);
     b.addHideLocker(-hw + 1.0, 10.2, Math.PI / 2);
     b.addHideLocker(hw - 1.0, -12.0, -Math.PI / 2);
-    b.addLaserGate(-2.8, -12.2, 2.8, -12.2, 3.6, 1.0);
+    b.addLaserGate(-2.8, -13.4, 2.8, -13.4, 3.6, 1.0);
   } else if (biome === 'alien') {
     b.addSurface(0, 5.4, 6.8, 5.4, 'gel');
     b.addSurface(0, -5.2, 6.2, 6.2, 'grate');

@@ -123,6 +123,34 @@ for (const contract of CONTRACTS) {
       check(!floor.walkableGrid.overlapsAnyWall(t.x, t.z, 0.42), `${label}: terminal overlaps wall`);
     }
 
+    // Check ZERO static laser gates pass through any solid wall!
+    for (const lg of (floor.lasers || [])) {
+      const ldx = lg.bx - lg.ax, ldz = lg.bz - lg.az;
+      for (const w of floor.walls) {
+        if (w.active === false) continue;
+        let tmin = 0, tmax = 1;
+        if (Math.abs(ldx) < 1e-6) {
+          if (lg.ax < w.minX || lg.ax > w.maxX) continue;
+        } else {
+          let t1 = (w.minX - lg.ax) / ldx, t2 = (w.maxX - lg.ax) / ldx;
+          if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+          if (t1 > tmin) tmin = t1;
+          if (t2 < tmax) tmax = t2;
+          if (tmin > tmax) continue;
+        }
+        if (Math.abs(ldz) < 1e-6) {
+          if (lg.az < w.minZ || lg.az > w.maxZ) continue;
+        } else {
+          let t1 = (w.minZ - lg.az) / ldz, t2 = (w.maxZ - lg.az) / ldz;
+          if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+          if (t1 > tmin) tmin = t1;
+          if (t2 < tmax) tmax = t2;
+          if (tmin > tmax) continue;
+        }
+        check(false, `${label}: static laser gate (${lg.ax.toFixed(1)},${lg.az.toFixed(1)})->(${lg.bx.toFixed(1)},${lg.bz.toFixed(1)}) intersects wall!`);
+      }
+    }
+
     // Check ZERO forbidden biome props appear
     for (const prop of floor.propTypes) {
       check(!reg.forbiddenProps.includes(prop), `${label}: forbidden biome prop "${prop}" spawned!`);
@@ -148,5 +176,5 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  `PASS: Audited 25 floors (Contracts 1–5 × Floors 1–5), ${totalGuards} guards (${groundedRigCount} grounded rigs), ${totalWaypoints} waypoints, ${sniperMissionContracts}/5 contracts with Sniper Overwatch, min Locker↔Vent distance = ${minLockerVentDist.toFixed(2)}u — 0 wall overlaps, 0 safe-zone breaches, 0 biome violations!`
+  `PASS: Audited 25 floors (Contracts 1–5 × Floors 1–5), ${totalGuards} guards (${groundedRigCount} grounded rigs), ${totalWaypoints} waypoints, ${sniperMissionContracts}/5 contracts with Sniper Overwatch, min Locker↔Vent distance = ${minLockerVentDist.toFixed(2)}u — 0 wall overlaps, 0 laser-wall leaks, 0 safe-zone breaches, 0 biome violations!`
 );

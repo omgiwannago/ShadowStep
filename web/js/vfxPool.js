@@ -1,10 +1,10 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { makeAnimatedRippleMesh } from './postFX.js';
-import { cashBillStackMaterial, iceCrystalMaterial, glowingMaterial } from './textures.js';
+import { cashBillStackMaterial, iceCrystalMaterial, glowingMaterial, clayMaterial } from './textures.js';
 import { makeCrystalShardGeo } from './sculptedMeshes.js';
 
-// Zero-Allocation Pre-Allocated & Pre-Warmed Combat VFX, Slash, Cash, Bullet & Ripple Pool (v16).
-// Eliminates ALL mid-combat freezes, TypeErrors, runtime Geometry/Material allocations & first-hit shader compiles!
+// Zero-Allocation Pre-Allocated & Pre-Warmed Combat VFX Pool (v17).
+// Eliminates ALL mid-combat freezes, runtime Geometry/Material allocations & first-hit shader compiles!
 
 export class VFXPool {
   constructor(parentGroup) {
@@ -18,7 +18,7 @@ export class VFXPool {
     this.slashGeo = new THREE.TorusGeometry(0.92, 0.075, 6, 16, Math.PI * 1.15);
     this.cashGeo = new THREE.BoxGeometry(0.44, 0.14, 0.24);
     this.fireCoreGeo = new THREE.IcosahedronGeometry(0.26, 0);
-    this.fireShellGeo = new THREE.IcosahedronGeometry(0.36, 0);
+    this.fireShellGeo = new THREE.IcosahedronGeometry(0.40, 0);
     this.frostShardGeo = makeCrystalShardGeo(0.11, 0.52);
     this.kunaiGeo = makeCrystalShardGeo(0.08, 0.48);
     this.iceBlockGeo = new THREE.CylinderGeometry(0.62, 0.72, 1.78, 6);
@@ -26,10 +26,11 @@ export class VFXPool {
 
     // Shared immutable combat materials
     this.cashMat = cashBillStackMaterial();
-    this.fireCoreMat = glowingMaterial(0xffb732, 0.98);
-    this.fireShellMat = glowingMaterial(0xff4d1f, 0.50);
+    this.fireCoreMat = glowingMaterial(0xffc947, 0.98);
+    this.fireShellMat = glowingMaterial(0xff521f, 0.42);
     this.frostMat = iceCrystalMaterial(0x7dd3fc);
     this.iceFragMat = iceCrystalMaterial(0x99f6ff);
+    this.kunaiMat = glowingMaterial(0x38f2ff, 0.95);
 
     // 1. Pre-allocated Spark / Poof / Explosion Pool (64 meshes)
     this.sparks = [];
@@ -37,6 +38,7 @@ export class VFXPool {
       const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthWrite: false });
       const mesh = new THREE.Mesh(this.sparkGeo, mat);
       mesh.visible = false;
+      mesh.frustumCulled = false;
       this.parent.add(mesh);
       this.sparks.push({ active: false, mesh, vx: 0, vy: 0, vz: 0, age: 0, dur: 0.4, baseScale: 1, gravity: 4.5 });
     }
@@ -47,15 +49,17 @@ export class VFXPool {
       const mat = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
       const mesh = new THREE.Mesh(this.bulletGeo, mat);
       mesh.visible = false;
+      mesh.frustumCulled = false;
       this.parent.add(mesh);
       this.bullets.push({ active: false, mesh, x: 0, y: 1.05, z: 0, vx: 0, vz: 0, age: 0, maxAge: 2.6, dmg: 18, source: '' });
     }
 
-    // 3. Pre-allocated Animated Shader Ripple Pool (12 meshes — properly unwrapped { mesh, mat }!)
+    // 3. Pre-allocated Animated Shader Ripple Pool (12 meshes)
     this.ripples = [];
     for (let i = 0; i < 12; i++) {
       const { mesh, mat } = makeAnimatedRippleMesh(0x38e8ff, 1.0, 0.7);
       mesh.visible = false;
+      mesh.frustumCulled = false;
       this.parent.add(mesh);
       this.ripples.push({ active: false, mesh, mat, age: 0, dur: 0.65, maxR: 3.0 });
     }
@@ -67,34 +71,118 @@ export class VFXPool {
       const mesh = new THREE.Mesh(this.decalGeo, mat);
       mesh.rotation.x = -Math.PI / 2;
       mesh.visible = false;
+      mesh.frustumCulled = false;
       this.parent.add(mesh);
       this.decals.push({ active: false, mesh, age: 0, dur: 9.0 });
     }
     this.decalCursor = 0;
 
-    // 5. Pre-allocated Weapon Slash Arc Pool (8 meshes — ZERO TorusGeometry allocs on attack!)
+    // 5. Pre-allocated Weapon Slash Arc Pool (8 meshes)
     this.slashes = [];
     for (let i = 0; i < 8; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.92, depthWrite: false });
       const mesh = new THREE.Mesh(this.slashGeo, mat);
       mesh.visible = false;
+      mesh.frustumCulled = false;
       this.parent.add(mesh);
       this.slashes.push({ active: false, mesh, age: 0, dur: 0.22, startScale: 1, endScale: 2, spinY: 6.5 });
     }
 
-    // 6. Pre-allocated Cash Bill Stack Pool (36 meshes sharing ONE cached cashMat — ZERO allocs on KO!)
+    // 6. Pre-allocated Cash Bill Stack Pool (36 meshes sharing ONE cached cashMat)
     this.cashOrbs = [];
     for (let i = 0; i < 36; i++) {
       const mesh = new THREE.Mesh(this.cashGeo, this.cashMat);
       mesh.visible = false;
+      mesh.frustumCulled = false;
       this.parent.add(mesh);
       this.cashOrbs.push({ active: false, mesh, x: 0, z: 0, value: 25 });
     }
     this.cashCursor = 0;
+
+    // 7. Pre-allocated Forked Lightning Line Pool (12 mutable 8-vertex Line meshes — ZERO allocs!)
+    this.bolts = [];
+    for (let i = 0; i < 12; i++) {
+      const arr = new Float32Array(8 * 3);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+      const mat = new THREE.LineBasicMaterial({ color: 0xffe033, transparent: true, opacity: 1.0 });
+      const line = new THREE.Line(geo, mat);
+      line.visible = false;
+      line.frustumCulled = false;
+      this.parent.add(line);
+      this.bolts.push({ active: false, line, geo, mat, age: 0, dur: 0.28, startOp: 1.0 });
+    }
+
+    // 8. Pre-allocated Shatter Ice Fragment Pool (16 meshes — ZERO allocs on Ice Shatter!)
+    this.iceShards = [];
+    for (let i = 0; i < 16; i++) {
+      const mesh = new THREE.Mesh(this.iceFragGeo, this.iceFragMat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.parent.add(mesh);
+      this.iceShards.push({ active: false, mesh, vx: 0, vy: 0, vz: 0, rot: 0, age: 0, dur: 0.72 });
+    }
+
+    // 9. Pre-allocated Player Projectile Pool (fireball / frostShard / kunai — ZERO allocs on shoot!)
+    this.projSlots = { fireball: [], frostShard: [], kunai: [] };
+    for (let i = 0; i < 6; i++) {
+      const g = new THREE.Group();
+      const core = new THREE.Mesh(this.fireCoreGeo, this.fireCoreMat);
+      const shell = new THREE.Mesh(this.fireShellGeo, this.fireShellMat);
+      g.add(core, shell);
+      g.visible = false;
+      this.parent.add(g);
+      this.projSlots.fireball.push({ inUse: false, mesh: g });
+    }
+    for (let i = 0; i < 8; i++) {
+      const g = new THREE.Group();
+      const shard = new THREE.Mesh(this.frostShardGeo, this.frostMat);
+      shard.rotation.x = -Math.PI / 2;
+      g.add(shard);
+      g.visible = false;
+      this.parent.add(g);
+      this.projSlots.frostShard.push({ inUse: false, mesh: g });
+    }
+    for (let i = 0; i < 6; i++) {
+      const g = new THREE.Group();
+      const blade = new THREE.Mesh(this.kunaiGeo, this.kunaiMat);
+      blade.rotation.x = -Math.PI / 2;
+      g.add(blade);
+      g.visible = false;
+      this.parent.add(g);
+      this.projSlots.kunai.push({ inUse: false, mesh: g });
+    }
+
+    // 10. Pre-allocated Reusable Magnetic Levitation Debris Vortex (ZERO allocs on Magnetic Lift!)
+    this.liftDebris = new THREE.Group();
+    this.liftDebris.position.y = 0.85;
+    const rockMat = clayMaterial(0x2e2640, 0.6, 0.35);
+    const liftRing = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.035, 6, 18), glowingMaterial(0xc04dff, 0.9));
+    liftRing.rotation.x = Math.PI / 2;
+    this.liftDebris.add(liftRing);
+    const rockGeo = new THREE.DodecahedronGeometry(0.12, 0);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const rock = new THREE.Mesh(rockGeo, rockMat);
+      rock.position.set(Math.cos(a) * 0.95, Math.sin(i * 1.3) * 0.35, Math.sin(a) * 0.95);
+      this.liftDebris.add(rock);
+    }
+    this.liftDebris.visible = false;
+    this.parent.add(this.liftDebris);
+
+    // 11. Pre-allocated Reusable Ice Prison Block (ZERO allocs on Freeze!)
+    this.iceBlocks = [];
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.Mesh(this.iceBlockGeo, this.frostMat);
+      m.position.y = 0.89;
+      m.visible = false;
+      this.parent.add(m);
+      this.iceBlocks.push({ inUse: false, mesh: m });
+    }
   }
 
-  // Compile all combat shader programs ONCE at floor load so first attack has 0ms shader stall!
-  prewarm(renderer, scene, camera) {
+  // Compile EVERY combat shader program ONCE at floor load so first attack has 0ms shader stall!
+  prewarm(renderer, scene, camera, focusX = 0, focusZ = 0, sampleEnemies = []) {
     if (this.prewarmed || !renderer || !scene || !camera) return;
     this.prewarmed = true;
     const samples = [
@@ -103,16 +191,34 @@ export class VFXPool {
       this.ripples[0]?.mesh,
       this.decals[0]?.mesh,
       this.slashes[0]?.mesh,
-      this.cashOrbs[0]?.mesh
+      this.cashOrbs[0]?.mesh,
+      this.bolts[0]?.line,
+      this.iceShards[0]?.mesh,
+      this.projSlots.fireball[0]?.mesh,
+      this.projSlots.frostShard[0]?.mesh,
+      this.projSlots.kunai[0]?.mesh,
+      this.liftDebris,
+      this.iceBlocks[0]?.mesh
     ].filter(Boolean);
+
+    const toggledBadges = [];
+    for (const e of sampleEnemies) {
+      if (e?.rig?.alertBadge && !e.rig.alertBadge.visible) {
+        e.rig.alertBadge.visible = true;
+        toggledBadges.push(e.rig.alertBadge);
+        break;
+      }
+    }
+
     for (const m of samples) {
-      m.position.set(0, -100, 0);
+      m.position.set(focusX, 0.5, focusZ);
       m.visible = true;
     }
     try {
       renderer.compile(scene, camera);
     } catch {}
     for (const m of samples) m.visible = false;
+    for (const b of toggledBadges) b.visible = false;
   }
 
   resetAll() {
@@ -122,6 +228,112 @@ export class VFXPool {
     for (const d of this.decals) { d.active = false; d.mesh.visible = false; }
     for (const sl of this.slashes) { sl.active = false; sl.mesh.visible = false; }
     for (const c of this.cashOrbs) { c.active = false; c.mesh.visible = false; }
+    for (const lt of this.bolts) { lt.active = false; lt.line.visible = false; }
+    for (const sh of this.iceShards) { sh.active = false; sh.mesh.visible = false; }
+    for (const kind of ['fireball', 'frostShard', 'kunai']) {
+      for (const p of this.projSlots[kind]) { p.inUse = false; p.mesh.visible = false; }
+    }
+    if (this.liftDebris.parent !== this.parent) this.parent.add(this.liftDebris);
+    this.liftDebris.visible = false;
+    for (const ib of this.iceBlocks) {
+      if (ib.mesh.parent !== this.parent) this.parent.add(ib.mesh);
+      ib.inUse = false;
+      ib.mesh.visible = false;
+    }
+  }
+
+  acquireProjectile(kind) {
+    const list = this.projSlots[kind] || this.projSlots.kunai;
+    let slot = list.find(s => !s.inUse);
+    if (!slot) slot = list[0];
+    slot.inUse = true;
+    slot.mesh.visible = true;
+    return slot;
+  }
+
+  releaseProjectile(slot) {
+    if (!slot) return;
+    slot.inUse = false;
+    slot.mesh.visible = false;
+  }
+
+  acquireIceBlock(targetRoot) {
+    let slot = this.iceBlocks.find(b => !b.inUse);
+    if (!slot) slot = this.iceBlocks[0];
+    slot.inUse = true;
+    slot.mesh.position.set(0, 0.89, 0);
+    slot.mesh.visible = true;
+    targetRoot.add(slot.mesh);
+    return slot;
+  }
+
+  releaseIceBlock(slot) {
+    if (!slot) return;
+    slot.inUse = false;
+    slot.mesh.visible = false;
+    this.parent.add(slot.mesh);
+  }
+
+  spawnForkedLightning(ax, ay, az, bx, by, bz, colorHex = 0xffe033) {
+    const main = this.bolts.find(b => !b.active) || this.bolts[0];
+    const arr = main.geo.attributes.position.array;
+    const segs = 7;
+    let midX = (ax + bx) * 0.5, midY = (ay + by) * 0.5, midZ = (az + bz) * 0.5;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const jitter = (i === 0 || i === segs) ? 0 : 0.44;
+      const px = ax + (bx - ax) * t + (Math.random() - 0.5) * jitter;
+      const py = ay + (by - ay) * t + (Math.random() - 0.5) * jitter * 0.6;
+      const pz = az + (bz - az) * t + (Math.random() - 0.5) * jitter;
+      arr[i * 3] = px; arr[i * 3 + 1] = py; arr[i * 3 + 2] = pz;
+      if (i === 3) { midX = px; midY = py; midZ = pz; }
+    }
+    main.geo.attributes.position.needsUpdate = true;
+    main.geo.setDrawRange(0, segs + 1);
+    main.mat.color.setHex(colorHex);
+    main.mat.opacity = 1.0;
+    main.active = true;
+    main.age = 0;
+    main.dur = 0.28;
+    main.startOp = 1.0;
+    main.line.visible = true;
+
+    const fork = this.bolts.find(b => !b.active);
+    if (fork) {
+      const fa = fork.geo.attributes.position.array;
+      fa[0] = midX; fa[1] = midY; fa[2] = midZ;
+      fa[3] = midX + (Math.random() - 0.5) * 1.1; fa[4] = midY + 0.2; fa[5] = midZ + (Math.random() - 0.5) * 1.1;
+      fa[6] = midX + (Math.random() - 0.5) * 1.6; fa[7] = midY - 0.2; fa[8] = midZ + (Math.random() - 0.5) * 1.6;
+      fork.geo.attributes.position.needsUpdate = true;
+      fork.geo.setDrawRange(0, 3);
+      fork.mat.color.setHex(0x99f6ff);
+      fork.mat.opacity = 0.9;
+      fork.active = true;
+      fork.age = 0;
+      fork.dur = 0.24;
+      fork.startOp = 0.9;
+      fork.line.visible = true;
+    }
+  }
+
+  spawnIceShatter(x, z, count = 8) {
+    let spawned = 0;
+    for (let i = 0; i < this.iceShards.length && spawned < count; i++) {
+      const sh = this.iceShards[i];
+      if (sh.active) continue;
+      sh.active = true;
+      sh.age = 0;
+      sh.dur = 0.72;
+      sh.mesh.scale.setScalar(0.7 + Math.random() * 0.65);
+      sh.mesh.position.set(x, 0.9 + Math.random() * 0.5, z);
+      const a = Math.random() * Math.PI * 2, spd = 2.4 + Math.random() * 3.8;
+      sh.vx = Math.cos(a) * spd;
+      sh.vy = 2.5 + Math.random() * 3.2;
+      sh.vz = Math.sin(a) * spd;
+      sh.rot = (Math.random() - 0.5) * 12;
+      sh.mesh.visible = true;
+      spawned += 1;
+    }
   }
 
   spawnBurst(x, y, z, colorHex, scale = 1.0, dur = 0.36, count = 5) {
@@ -332,6 +544,37 @@ export class VFXPool {
       if (d.age > d.dur * 0.72) {
         d.mesh.material.opacity = 0.68 * (1 - (d.age - d.dur * 0.72) / (d.dur * 0.28));
       }
+    }
+
+    // 7. Update pooled forked lightning bolts
+    for (let i = 0; i < this.bolts.length; i++) {
+      const lt = this.bolts[i];
+      if (!lt.active) continue;
+      lt.age += dt;
+      if (lt.age >= lt.dur) {
+        lt.active = false;
+        lt.line.visible = false;
+        continue;
+      }
+      lt.mat.opacity = lt.startOp * (1 - lt.age / lt.dur);
+    }
+
+    // 8. Update pooled shatter ice fragments
+    for (let i = 0; i < this.iceShards.length; i++) {
+      const sh = this.iceShards[i];
+      if (!sh.active) continue;
+      sh.age += dt;
+      if (sh.age >= sh.dur) {
+        sh.active = false;
+        sh.mesh.visible = false;
+        continue;
+      }
+      sh.vy -= 14 * dt;
+      sh.mesh.position.x += sh.vx * dt;
+      sh.mesh.position.y = Math.max(0.06, sh.mesh.position.y + sh.vy * dt);
+      sh.mesh.position.z += sh.vz * dt;
+      sh.mesh.rotation.x += sh.rot * dt;
+      sh.mesh.rotation.y += sh.rot * dt;
     }
   }
 }

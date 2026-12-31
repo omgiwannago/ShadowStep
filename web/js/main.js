@@ -1092,28 +1092,29 @@ btnSkill.addEventListener('mousedown', (e) => {
   startSkillPress(e.clientX, e.clientY);
 });
 
-// MARK: - Unrestricted 3D Camera + Floating Joystick Touch Controls
+// MARK: - Unrestricted 3D Camera + Fixed Bottom-Center Joystick Pad
 
 const gameCanvas = document.getElementById('game-canvas');
 const joyBase = document.getElementById('joy-base');
 const joyKnob = document.getElementById('joy-knob');
-const JOY_MAX_R = 54;
+const JOY_MAX_R = 46;
+const JOY_HIT_R = 74;
 
 let joyTouchId = null, joyOrigin = { x: 0, y: 0 };
 let camTouches = new Map(), twoFingerPrev = null, oneFingerPanId = null, oneFingerLast = { x: 0, y: 0 };
 
+function getFixedJoystickCenter() {
+  const rect = joyBase.getBoundingClientRect();
+  return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+}
+
 function resetJoystickVisual() {
   joyBase.classList.remove('active');
-  joyBase.style.left = '50%'; joyBase.style.top = '';
-  joyBase.style.bottom = 'calc(var(--safe-bottom) + 46px)';
-  joyBase.style.transform = 'translateX(-50%)';
   joyKnob.style.transform = 'translate(-50%, -50%)';
 }
 
-function updateJoystickVisual(cx, cy, dx, dy) {
+function updateJoystickKnob(dx, dy) {
   joyBase.classList.add('active');
-  joyBase.style.left = `${cx}px`; joyBase.style.top = `${cy}px`; joyBase.style.bottom = 'auto';
-  joyBase.style.transform = 'translate(-50%, -50%)';
   joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
 }
 
@@ -1129,14 +1130,18 @@ gameCanvas.addEventListener('touchstart', (e) => {
   if (engine.state === 'BOSS_REVEAL') { e.preventDefault(); engine.skipBossReveal(); return; }
   if (engine.state !== 'PLAYING') return;
   e.preventDefault(); soundEngine.unlock();
-  const h = window.innerHeight;
+  const padCenter = getFixedJoystickCenter();
   for (const t of Array.from(e.changedTouches)) {
-    const inBottomHalf = t.clientY > h * 0.52;
-    if (joyTouchId === null && camTouches.size === 0 && oneFingerPanId === null && inBottomHalf) {
+    const distFromPad = Math.hypot(t.clientX - padCenter.x, t.clientY - padCenter.y);
+    const inFixedPad = distFromPad <= JOY_HIT_R;
+    if (joyTouchId === null && camTouches.size === 0 && oneFingerPanId === null && inFixedPad) {
       joyTouchId = t.identifier;
-      joyOrigin = { x: t.clientX, y: t.clientY };
-      updateJoystickVisual(t.clientX, t.clientY, 0, 0);
-      engine.setJoystick(0, 0, true);
+      joyOrigin = padCenter;
+      let dx = t.clientX - joyOrigin.x, dy = t.clientY - joyOrigin.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > JOY_MAX_R) { dx = (dx / dist) * JOY_MAX_R; dy = (dy / dist) * JOY_MAX_R; }
+      updateJoystickKnob(dx, dy);
+      engine.setJoystick(dx / JOY_MAX_R, -dy / JOY_MAX_R, true);
     } else {
       camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
       if (camTouches.size === 1) { oneFingerPanId = t.identifier; oneFingerLast = { x: t.clientX, y: t.clientY }; engine.cameraCtrl.isPanning = true; }
@@ -1153,7 +1158,7 @@ gameCanvas.addEventListener('touchmove', (e) => {
       let dx = t.clientX - joyOrigin.x, dy = t.clientY - joyOrigin.y;
       const dist = Math.hypot(dx, dy);
       if (dist > JOY_MAX_R) { dx = (dx / dist) * JOY_MAX_R; dy = (dy / dist) * JOY_MAX_R; }
-      updateJoystickVisual(joyOrigin.x, joyOrigin.y, dx, dy);
+      updateJoystickKnob(dx, dy);
       engine.setJoystick(dx / JOY_MAX_R, -dy / JOY_MAX_R, true);
     } else if (camTouches.has(t.identifier)) {
       camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
