@@ -420,6 +420,7 @@ export function liftHeaderMaterial(open = false) {
 }
 
 export function cashBillStackMaterial() {
+  if (matCache.has('cash_bill_mat')) return matCache.get('cash_bill_mat');
   const map = makeCanvasTexture('cash_v8', 128, 64, (ctx, w, h) => {
     ctx.fillStyle = '#22c55e';
     ctx.fillRect(0, 0, w, h);
@@ -434,7 +435,9 @@ export function cashBillStackMaterial() {
     ctx.textBaseline = 'middle';
     ctx.fillText('$', w / 2, h / 2 + 2);
   });
-  return new THREE.MeshStandardMaterial({ map, emissive: 0x16a34a, emissiveIntensity: 0.25, roughness: 0.45 });
+  const mat = new THREE.MeshBasicMaterial({ map });
+  matCache.set('cash_bill_mat', mat);
+  return mat;
 }
 
 export function makeFloatingLabel(text, bg = 'rgba(6,12,24,0.95)', fg = '#ffffff', border = '#38e8ff') {

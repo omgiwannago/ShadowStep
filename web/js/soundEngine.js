@@ -85,6 +85,7 @@ class SoundEngine {
         break;
 
       // --- COMBAT & TAKEDOWNS ---
+      case 'strike':
       case 'bladeSwipe':
         this.noiseBurst(now, 0.17, 3600, 640, 0.62 * v, 1.1);
         this.tone(now, 960, 260, 0.12, 'sawtooth', 0.28 * v);
@@ -161,6 +162,7 @@ class SoundEngine {
         this.tone(now, 660, 960, 0.15, 'triangle', 0.40 * v);
         break;
 
+      case 'alarm':
       case 'alertAlarm':
         this.tone(now, 680, 1080, 0.20, 'sawtooth', 0.44 * v);
         this.tone(now + 0.21, 1080, 660, 0.22, 'sawtooth', 0.44 * v);
@@ -191,6 +193,7 @@ class SoundEngine {
         this.tone(now, 1880, 320, 0.16, 'sawtooth', 0.38 * v);
         break;
 
+      case 'hurt':
       case 'playerHit':
         this.tone(now, 185, 50, 0.16, 'triangle', 0.52 * v);
         this.noiseBurst(now, 0.10, 900, 220, 0.40 * v, 1.0);
@@ -217,6 +220,7 @@ class SoundEngine {
         this.vibrate(25);
         break;
 
+      case 'fuseBox':
       case 'fuseCut':
         this.tone(now, 460, 68, 0.40, 'sawtooth', 0.42 * v);
         this.noiseBurst(now, 0.16, 3400, 800, 0.40 * v);
@@ -237,6 +241,7 @@ class SoundEngine {
         this.tone(now, 260, 480, 0.07, 'triangle', 0.24 * v);
         break;
 
+      case 'coin':
       case 'coinPickup':
         this.tone(now, 1175, 1175, 0.065, 'sine', 0.28 * v);
         this.tone(now + 0.05, 1568, 1568, 0.12, 'sine', 0.28 * v);

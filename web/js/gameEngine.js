@@ -443,6 +443,7 @@ export class GameEngine {
     }
 
     this.floor.enemies.forEach((e, idx) => { e._slotIdx = idx; this.updateClippedVisionVisual(e, e.visionRange, true); });
+    this.vfxPool.prewarm(this.renderer, this.scene, this.cameraCtrl.camera);
 
     if (isReplay) {
       this.restorePlayingCleanly();
@@ -1095,19 +1096,18 @@ export class GameEngine {
     const g = new THREE.Group();
     g.position.set(p.x, p.y, p.z);
     if (p.kind === 'fireball') {
-      const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.26, 1), glowingMaterial(0xffb732, 0.98));
-      const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(0.36, 1), glowingMaterial(0xff4d1f, 0.52));
+      const core = new THREE.Mesh(this.vfxPool.fireCoreGeo, this.vfxPool.fireCoreMat);
+      const shell = new THREE.Mesh(this.vfxPool.fireShellGeo, this.vfxPool.fireShellMat);
       const halo = makeEmissiveHaloSprite(0xff6b26, 1.65, 0.85);
       g.add(core, shell, halo);
     } else if (p.kind === 'frostShard') {
-      const shard = new THREE.Mesh(makeCrystalShardGeo(0.11, 0.52), iceCrystalMaterial(0x7dd3fc));
+      const shard = new THREE.Mesh(this.vfxPool.frostShardGeo, this.vfxPool.frostMat);
       shard.rotation.x = -Math.PI / 2;
       const halo = makeEmissiveHaloSprite(0x4de8ff, 1.15, 0.68);
       g.add(shard, halo);
       g.rotation.y = Math.atan2(-p.vx, -p.vz);
     } else {
-      // Thrown Kunai / Kusarigama snap blade
-      const blade = new THREE.Mesh(makeCrystalShardGeo(0.08, 0.48), glowingMaterial(p.color || 0x38f2ff, 0.95));
+      const blade = new THREE.Mesh(this.vfxPool.kunaiGeo, glowingMaterial(p.color || 0x38f2ff, 0.95));
       blade.rotation.x = -Math.PI / 2;
       g.add(blade);
       g.rotation.y = Math.atan2(-p.vx, -p.vz);
@@ -1126,10 +1126,9 @@ export class GameEngine {
       p.mesh.position.set(p.x, p.y, p.z);
       if (p.kind === 'fireball') {
         p.mesh.rotation.x += dt * 9; p.mesh.rotation.y += dt * 7;
-        if (Math.random() < 0.45) this.spawnBurst(p.x, p.y, p.z, 0xff7b26, 0.38, 0.22);
+        if (Math.random() < 0.35) this.spawnBurst(p.x, p.y, p.z, 0xff7b26, 0.38, 0.22);
       }
 
-      // Check Contract 5 Cryo Steam Freeze for Frost Shards!
       if (p.kind === 'frostShard') {
         for (const sv of this.floor.steamVents) {
           if (Math.hypot(p.x - sv.x, p.z - sv.z) <= 1.15 && sv.frozenRem <= 0.1) {
@@ -1143,7 +1142,6 @@ export class GameEngine {
         }
       }
 
-      // Check enemy hit
       let hitEnemy = null;
       for (const e of this.floor.enemies) {
         if (!e.alive) continue;
@@ -1184,7 +1182,7 @@ export class GameEngine {
   detonateFireball(x, z) {
     soundEngine.play('fireLash', 1.0);
     this.cameraCtrl.triggerShake(0.32);
-    this.spawnBurst(x, 0.9, z, 0xff5a26, 2.8, 0.45);
+    this.spawnBurst(x, 0.9, z, 0xff5a26, 2.4, 0.45);
     this.spawnRipple(x, z, 3.2, 0xff9238, 0.85);
     this.spawnScorchDecal(x, z, 1.65, 0x240b06);
     for (const e of this.floor.enemies) {
@@ -1237,7 +1235,7 @@ export class GameEngine {
     e.stunRemaining = Math.max(e.stunRemaining, dur);
     setAlertBadgeState(e.rig.alertBadge, 'stunned');
     if (e.iceBlockMesh) e.rig.root.remove(e.iceBlockMesh);
-    const block = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.72, 1.78, 6), iceCrystalMaterial(0x7dd3fc));
+    const block = new THREE.Mesh(this.vfxPool.iceBlockGeo, this.vfxPool.frostMat);
     block.position.y = 0.89;
     e.rig.root.add(block);
     e.iceBlockMesh = block;
@@ -1249,9 +1247,9 @@ export class GameEngine {
     this.cameraCtrl.triggerShake(0.32);
     if (e.iceBlockMesh) { e.rig.root.remove(e.iceBlockMesh); e.iceBlockMesh = null; }
     e.frozenRem = 0;
-    const shardMat = iceCrystalMaterial(0x99f6ff);
-    for (let i = 0; i < 12; i++) {
-      const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.11 + Math.random() * 0.10, 0), shardMat);
+    for (let i = 0; i < 10; i++) {
+      const m = new THREE.Mesh(this.vfxPool.iceFragGeo, this.vfxPool.iceFragMat);
+      m.scale.setScalar(0.7 + Math.random() * 0.65);
       m.position.set(e.x, 0.9 + Math.random() * 0.5, e.z);
       const a = Math.random() * Math.PI * 2, spd = 2.4 + Math.random() * 3.8;
       this.vfxContainer.add(m);
@@ -1519,8 +1517,13 @@ export class GameEngine {
     this.updateEnemies(dt);
     this.updateProjectiles(dt);
     this.updateBossHazards(dt);
-    this.updateCashOrbs(dt);
-    this.vfxPool.update(dt, this.floor, this.player, this.lockerState.mode, (dmg, src) => this.applyPlayerDamage(dmg, src));
+    const magnetR = this.hasPerk('coinMagnet') ? 4.8 : 2.1;
+    this.vfxPool.update(
+      dt, this.floor, this.player, this.lockerState.mode,
+      (dmg, src) => this.applyPlayerDamage(dmg, src),
+      magnetR,
+      (val) => { this.run.cash += val; soundEngine.play('coin', 0.65); }
+    );
     this.updateVFX(dt);
     this.updateShards(dt);
     this.checkExitLift(dt);
@@ -2659,52 +2662,16 @@ export class GameEngine {
   }
 
   spawnCashOrbs(cx, cz, total, count) {
-    const each = Math.max(20, Math.round(total / Math.max(1, count)));
-    const mat = cashBillStackMaterial();
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
-      const safe = this.floor.walkableGrid.nearestWalkable(cx + Math.cos(a) * 0.9, cz + Math.sin(a) * 0.9, 0.35);
-      const mesh = new THREE.Mesh(makeBeveledBoxGeo(0.46, 0.15, 0.25, 0.03), mat);
-      mesh.position.set(safe.x, 0.24, safe.z);
-      this.vfxContainer.add(mesh);
-      this.cashOrbs.push({ mesh, x: safe.x, z: safe.z, value: each, collected: false });
-    }
+    this.vfxPool.spawnCashOrbs(cx, cz, total, count, this.floor?.walkableGrid);
   }
 
-  updateCashOrbs(dt) {
-    const magnetR = this.hasPerk('coinMagnet') ? 4.8 : 2.1;
-    for (const o of this.cashOrbs) {
-      if (o.collected) continue;
-      o.mesh.rotation.y += dt * 3.0;
-      const dx = this.player.x - o.x, dz = this.player.z - o.z, d = Math.hypot(dx, dz);
-      if (d <= magnetR) {
-        o.x += (dx / Math.max(0.05, d)) * 10 * dt;
-        o.z += (dz / Math.max(0.05, d)) * 10 * dt;
-        o.mesh.position.set(o.x, 0.28, o.z);
-      }
-      if (d <= 0.85) {
-        o.collected = true;
-        this.vfxContainer.remove(o.mesh);
-        this.run.cash += o.value;
-        soundEngine.play('coin', 0.65);
-      }
-    }
-    this.cashOrbs = this.cashOrbs.filter(o => !o.collected);
-  }
-
-  // Zero-Allocation Pooled Bursts & Animated Shader Ripples!
+  // Zero-Allocation Pooled Bursts, Slash Arcs & Animated Shader Ripples!
   spawnBurst(x, y, z, color, radius = 1.0, dur = 0.36) {
     this.vfxPool.spawnBurst(x, y, z, color, radius, dur, radius > 1.8 ? 8 : 5);
   }
 
   spawnSlashArc(x, z, yaw, color, scale = 1.4) {
-    const mat = glowingMaterial(color, 0.92);
-    const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.07, 8, 20, Math.PI * 1.15), mat);
-    mesh.position.set(x, 0.92, z);
-    mesh.rotation.set(Math.PI / 2.2, yaw, 0.2);
-    mesh.scale.setScalar(scale * 0.55);
-    this.vfxContainer.add(mesh);
-    this.vfx.push({ mesh, mat, age: 0, dur: 0.22, startOp: 0.92, scaleTo: scale * 1.35, spinY: 6.5 });
+    this.vfxPool.spawnSlashArc(x, z, yaw, color, scale);
   }
 
   spawnRipple(x, z, maxR, color, opacity = 0.72) {

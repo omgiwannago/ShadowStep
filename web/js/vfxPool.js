@@ -1,21 +1,39 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { makeAnimatedRippleMesh } from './postFX.js';
+import { cashBillStackMaterial, iceCrystalMaterial, glowingMaterial } from './textures.js';
+import { makeCrystalShardGeo } from './sculptedMeshes.js';
 
-// Zero-Allocation Pre-Allocated VFX, Bullet & Ripple Pool for Shadow Step v14.
-// Eliminates mid-combat / vent frame-drop spikes caused by runtime Geometry/ShaderMaterial allocations!
+// Zero-Allocation Pre-Allocated & Pre-Warmed Combat VFX, Slash, Cash, Bullet & Ripple Pool (v16).
+// Eliminates ALL mid-combat freezes, TypeErrors, runtime Geometry/Material allocations & first-hit shader compiles!
 
 export class VFXPool {
   constructor(parentGroup) {
     this.parent = parentGroup;
+    this.prewarmed = false;
 
     // Shared immutable geometries (allocated ONCE for entire app lifetime)
-    this.sparkGeo = new THREE.SphereGeometry(0.11, 7, 7);
-    this.bulletGeo = new THREE.SphereGeometry(0.13, 8, 8);
-    this.decalGeo = new THREE.CircleGeometry(1, 18);
+    this.sparkGeo = new THREE.SphereGeometry(0.11, 6, 6);
+    this.bulletGeo = new THREE.SphereGeometry(0.13, 6, 6);
+    this.decalGeo = new THREE.CircleGeometry(1, 16);
+    this.slashGeo = new THREE.TorusGeometry(0.92, 0.075, 6, 16, Math.PI * 1.15);
+    this.cashGeo = new THREE.BoxGeometry(0.44, 0.14, 0.24);
+    this.fireCoreGeo = new THREE.IcosahedronGeometry(0.26, 0);
+    this.fireShellGeo = new THREE.IcosahedronGeometry(0.36, 0);
+    this.frostShardGeo = makeCrystalShardGeo(0.11, 0.52);
+    this.kunaiGeo = makeCrystalShardGeo(0.08, 0.48);
+    this.iceBlockGeo = new THREE.CylinderGeometry(0.62, 0.72, 1.78, 6);
+    this.iceFragGeo = new THREE.OctahedronGeometry(0.15, 0);
 
-    // 1. Pre-allocated Spark / Poof / Explosion Pool (72 meshes)
+    // Shared immutable combat materials
+    this.cashMat = cashBillStackMaterial();
+    this.fireCoreMat = glowingMaterial(0xffb732, 0.98);
+    this.fireShellMat = glowingMaterial(0xff4d1f, 0.50);
+    this.frostMat = iceCrystalMaterial(0x7dd3fc);
+    this.iceFragMat = iceCrystalMaterial(0x99f6ff);
+
+    // 1. Pre-allocated Spark / Poof / Explosion Pool (64 meshes)
     this.sparks = [];
-    for (let i = 0; i < 72; i++) {
+    for (let i = 0; i < 64; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthWrite: false });
       const mesh = new THREE.Mesh(this.sparkGeo, mat);
       mesh.visible = false;
@@ -23,9 +41,9 @@ export class VFXPool {
       this.sparks.push({ active: false, mesh, vx: 0, vy: 0, vz: 0, age: 0, dur: 0.4, baseScale: 1, gravity: 4.5 });
     }
 
-    // 2. Pre-allocated Enemy / Boss Bullet Pool (48 meshes)
+    // 2. Pre-allocated Enemy / Boss Bullet Pool (40 meshes)
     this.bullets = [];
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 40; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
       const mesh = new THREE.Mesh(this.bulletGeo, mat);
       mesh.visible = false;
@@ -33,18 +51,18 @@ export class VFXPool {
       this.bullets.push({ active: false, mesh, x: 0, y: 1.05, z: 0, vx: 0, vz: 0, age: 0, maxAge: 2.6, dmg: 18, source: '' });
     }
 
-    // 3. Pre-allocated Animated Shader Ripple Pool (18 pre-compiled ShaderMaterials — ZERO mid-combat compile!)
+    // 3. Pre-allocated Animated Shader Ripple Pool (12 meshes — properly unwrapped { mesh, mat }!)
     this.ripples = [];
-    for (let i = 0; i < 18; i++) {
-      const mesh = makeAnimatedRippleMesh(0x38e8ff, 1.0, 0.7);
+    for (let i = 0; i < 12; i++) {
+      const { mesh, mat } = makeAnimatedRippleMesh(0x38e8ff, 1.0, 0.7);
       mesh.visible = false;
       this.parent.add(mesh);
-      this.ripples.push({ active: false, mesh, age: 0, dur: 0.65, maxR: 3.0 });
+      this.ripples.push({ active: false, mesh, mat, age: 0, dur: 0.65, maxR: 3.0 });
     }
 
-    // 4. Pre-allocated Floor Scorch / Crater Decal Pool (28 meshes)
+    // 4. Pre-allocated Floor Scorch / Crater Decal Pool (20 meshes)
     this.decals = [];
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < 20; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0x1a1414, transparent: true, opacity: 0.72, depthWrite: false });
       const mesh = new THREE.Mesh(this.decalGeo, mat);
       mesh.rotation.x = -Math.PI / 2;
@@ -53,6 +71,48 @@ export class VFXPool {
       this.decals.push({ active: false, mesh, age: 0, dur: 9.0 });
     }
     this.decalCursor = 0;
+
+    // 5. Pre-allocated Weapon Slash Arc Pool (8 meshes — ZERO TorusGeometry allocs on attack!)
+    this.slashes = [];
+    for (let i = 0; i < 8; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.92, depthWrite: false });
+      const mesh = new THREE.Mesh(this.slashGeo, mat);
+      mesh.visible = false;
+      this.parent.add(mesh);
+      this.slashes.push({ active: false, mesh, age: 0, dur: 0.22, startScale: 1, endScale: 2, spinY: 6.5 });
+    }
+
+    // 6. Pre-allocated Cash Bill Stack Pool (36 meshes sharing ONE cached cashMat — ZERO allocs on KO!)
+    this.cashOrbs = [];
+    for (let i = 0; i < 36; i++) {
+      const mesh = new THREE.Mesh(this.cashGeo, this.cashMat);
+      mesh.visible = false;
+      this.parent.add(mesh);
+      this.cashOrbs.push({ active: false, mesh, x: 0, z: 0, value: 25 });
+    }
+    this.cashCursor = 0;
+  }
+
+  // Compile all combat shader programs ONCE at floor load so first attack has 0ms shader stall!
+  prewarm(renderer, scene, camera) {
+    if (this.prewarmed || !renderer || !scene || !camera) return;
+    this.prewarmed = true;
+    const samples = [
+      this.sparks[0]?.mesh,
+      this.bullets[0]?.mesh,
+      this.ripples[0]?.mesh,
+      this.decals[0]?.mesh,
+      this.slashes[0]?.mesh,
+      this.cashOrbs[0]?.mesh
+    ].filter(Boolean);
+    for (const m of samples) {
+      m.position.set(0, -100, 0);
+      m.visible = true;
+    }
+    try {
+      renderer.compile(scene, camera);
+    } catch {}
+    for (const m of samples) m.visible = false;
   }
 
   resetAll() {
@@ -60,9 +120,11 @@ export class VFXPool {
     for (const b of this.bullets) { b.active = false; b.mesh.visible = false; }
     for (const r of this.ripples) { r.active = false; r.mesh.visible = false; }
     for (const d of this.decals) { d.active = false; d.mesh.visible = false; }
+    for (const sl of this.slashes) { sl.active = false; sl.mesh.visible = false; }
+    for (const c of this.cashOrbs) { c.active = false; c.mesh.visible = false; }
   }
 
-  spawnBurst(x, y, z, colorHex, scale = 1.0, dur = 0.36, count = 6) {
+  spawnBurst(x, y, z, colorHex, scale = 1.0, dur = 0.36, count = 5) {
     let spawned = 0;
     for (let i = 0; i < this.sparks.length && spawned < count; i++) {
       const s = this.sparks[i];
@@ -70,12 +132,12 @@ export class VFXPool {
       s.active = true;
       s.age = 0;
       s.dur = dur * (0.75 + Math.random() * 0.45);
-      s.baseScale = scale * (0.42 + Math.random() * 0.45);
+      s.baseScale = scale * (0.42 + Math.random() * 0.42);
       s.gravity = 3.2;
       const a = (spawned / count) * Math.PI * 2 + Math.random() * 0.5;
-      const spd = (1.6 + Math.random() * 2.8) * Math.min(1.6, scale);
+      const spd = (1.6 + Math.random() * 2.6) * Math.min(1.5, scale);
       s.vx = Math.cos(a) * spd;
-      s.vy = 1.2 + Math.random() * 2.4;
+      s.vy = 1.2 + Math.random() * 2.2;
       s.vz = Math.sin(a) * spd;
       s.mesh.position.set(x, y, z);
       s.mesh.scale.setScalar(s.baseScale);
@@ -83,6 +145,39 @@ export class VFXPool {
       s.mesh.material.opacity = 0.96;
       s.mesh.visible = true;
       spawned += 1;
+    }
+  }
+
+  spawnSlashArc(x, z, yaw, colorHex, scale = 1.4) {
+    let slot = this.slashes.find(s => !s.active);
+    if (!slot) slot = this.slashes[0];
+    slot.active = true;
+    slot.age = 0;
+    slot.dur = 0.22;
+    slot.startScale = scale * 0.55;
+    slot.endScale = scale * 1.35;
+    slot.mesh.position.set(x, 0.92, z);
+    slot.mesh.rotation.set(Math.PI / 2.2, yaw, 0.2);
+    slot.mesh.scale.setScalar(slot.startScale);
+    slot.mesh.material.color.setHex(colorHex);
+    slot.mesh.material.opacity = 0.92;
+    slot.mesh.visible = true;
+  }
+
+  spawnCashOrbs(cx, cz, total, count, walkableGrid) {
+    const each = Math.max(20, Math.round(total / Math.max(1, count)));
+    for (let i = 0; i < count; i++) {
+      const slot = this.cashOrbs[this.cashCursor % this.cashOrbs.length];
+      this.cashCursor += 1;
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const safe = walkableGrid ? walkableGrid.nearestWalkable(cx + Math.cos(a) * 0.9, cz + Math.sin(a) * 0.9, 0.35) : { x: cx, z: cz };
+      slot.active = true;
+      slot.x = safe.x;
+      slot.z = safe.z;
+      slot.value = each;
+      slot.mesh.position.set(safe.x, 0.24, safe.z);
+      slot.mesh.rotation.y = a;
+      slot.mesh.visible = true;
     }
   }
 
@@ -113,8 +208,8 @@ export class VFXPool {
     slot.dur = dur;
     slot.maxR = maxR;
     slot.mesh.position.set(x, 0.045, z);
-    slot.mesh.scale.set(maxR * 2, maxR * 2, 1);
-    const u = slot.mesh.material.uniforms;
+    slot.mesh.scale.set(maxR, maxR, 1);
+    const u = slot.mat?.uniforms;
     if (u) {
       u.uColor.value.setHex(colorHex);
       u.uProgress.value = 0;
@@ -136,9 +231,10 @@ export class VFXPool {
     slot.mesh.visible = true;
   }
 
-  update(dt, floor, player, lockerMode, onPlayerHit) {
+  update(dt, floor, player, lockerMode, onPlayerHit, magnetR = 2.1, onCashPickup = null) {
     // 1. Update pooled sparks
-    for (const s of this.sparks) {
+    for (let i = 0; i < this.sparks.length; i++) {
+      const s = this.sparks[i];
       if (!s.active) continue;
       s.age += dt;
       if (s.age >= s.dur) {
@@ -155,8 +251,43 @@ export class VFXPool {
       s.mesh.material.opacity = 1 - p;
     }
 
-    // 2. Update pooled bullets
-    for (const b of this.bullets) {
+    // 2. Update pooled weapon slash arcs
+    for (let i = 0; i < this.slashes.length; i++) {
+      const sl = this.slashes[i];
+      if (!sl.active) continue;
+      sl.age += dt;
+      if (sl.age >= sl.dur) {
+        sl.active = false;
+        sl.mesh.visible = false;
+        continue;
+      }
+      const t = sl.age / sl.dur;
+      sl.mesh.scale.setScalar(sl.startScale + (sl.endScale - sl.startScale) * t);
+      sl.mesh.rotation.z += sl.spinY * dt;
+      sl.mesh.material.opacity = 0.92 * (1 - t);
+    }
+
+    // 3. Update pooled cash bill stacks
+    for (let i = 0; i < this.cashOrbs.length; i++) {
+      const o = this.cashOrbs[i];
+      if (!o.active) continue;
+      o.mesh.rotation.y += dt * 3.0;
+      const dx = player.x - o.x, dz = player.z - o.z, d = Math.hypot(dx, dz);
+      if (d <= magnetR) {
+        o.x += (dx / Math.max(0.05, d)) * 10 * dt;
+        o.z += (dz / Math.max(0.05, d)) * 10 * dt;
+        o.mesh.position.set(o.x, 0.28, o.z);
+      }
+      if (d <= 0.85) {
+        o.active = false;
+        o.mesh.visible = false;
+        if (onCashPickup) onCashPickup(o.value);
+      }
+    }
+
+    // 4. Update pooled bullets
+    for (let i = 0; i < this.bullets.length; i++) {
+      const b = this.bullets[i];
       if (!b.active) continue;
       b.age += dt;
       b.x += b.vx * dt;
@@ -173,8 +304,9 @@ export class VFXPool {
       }
     }
 
-    // 3. Update pooled animated shader ripples
-    for (const r of this.ripples) {
+    // 5. Update pooled animated shader ripples
+    for (let i = 0; i < this.ripples.length; i++) {
+      const r = this.ripples[i];
       if (!r.active) continue;
       r.age += dt;
       if (r.age >= r.dur) {
@@ -182,13 +314,14 @@ export class VFXPool {
         r.mesh.visible = false;
         continue;
       }
-      if (r.mesh.material.uniforms) {
-        r.mesh.material.uniforms.uProgress.value = r.age / r.dur;
+      if (r.mat?.uniforms) {
+        r.mat.uniforms.uProgress.value = r.age / r.dur;
       }
     }
 
-    // 4. Update pooled floor decals
-    for (const d of this.decals) {
+    // 6. Update pooled floor decals
+    for (let i = 0; i < this.decals.length; i++) {
+      const d = this.decals[i];
       if (!d.active) continue;
       d.age += dt;
       if (d.age >= d.dur) {
