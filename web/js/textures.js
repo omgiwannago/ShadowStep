@@ -50,26 +50,32 @@ function fabricMicroBump() {
   return tex;
 }
 
+const matCache = new Map();
+
 export function clayMaterial(color, roughness = 0.68, metalness = 0.08, emissiveHex = 0x000000, emissiveIntensity = 0) {
-  return new THREE.MeshStandardMaterial({
+  const key = `clay_${color}_${roughness.toFixed(2)}_${metalness.toFixed(2)}_${emissiveHex}_${emissiveIntensity.toFixed(2)}`;
+  if (matCache.has(key)) return matCache.get(key);
+  const mat = new THREE.MeshStandardMaterial({
     color,
     roughness,
     metalness,
     emissive: emissiveHex,
-    emissiveIntensity,
-    bumpMap: fabricMicroBump(),
-    bumpScale: 0.015
+    emissiveIntensity
   });
+  matCache.set(key, mat);
+  return mat;
 }
 
 export function metalMaterial(color, roughness = 0.28, metalness = 0.80) {
-  return new THREE.MeshStandardMaterial({
+  const key = `metal_${color}_${roughness.toFixed(2)}_${metalness.toFixed(2)}`;
+  if (matCache.has(key)) return matCache.get(key);
+  const mat = new THREE.MeshStandardMaterial({
     color,
     roughness,
-    metalness,
-    bumpMap: fabricMicroBump(),
-    bumpScale: 0.008
+    metalness
   });
+  matCache.set(key, mat);
+  return mat;
 }
 
 export function glowingMaterial(color, opacity = 1.0) {
@@ -82,17 +88,19 @@ export function glowingMaterial(color, opacity = 1.0) {
 }
 
 export function iceCrystalMaterial(color = 0x7dd3fc) {
-  return new THREE.MeshPhysicalMaterial({
+  const key = `ice_${color}`;
+  if (matCache.has(key)) return matCache.get(key);
+  const mat = new THREE.MeshStandardMaterial({
     color,
     emissive: 0x0ea5e9,
     emissiveIntensity: 0.48,
-    roughness: 0.10,
-    metalness: 0.18,
+    roughness: 0.14,
+    metalness: 0.28,
     transparent: true,
-    opacity: 0.88,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08
+    opacity: 0.86
   });
+  matCache.set(key, mat);
+  return mat;
 }
 
 // Biome-Specific Nocturnal Floor Textures (Dark Slate, Mossy Ruins, Campus Terrazzo, Refinery Steel, Alien Bioluminescent Alloy)
@@ -248,9 +256,9 @@ export function concreteWallMaterial(repX = 2, repY = 1, tintHex = 0x3a4658, bio
 }
 
 export function glassPartitionMaterial(tintHex = 0x56b4f5) {
-  return new THREE.MeshPhysicalMaterial({
+  return new THREE.MeshStandardMaterial({
     color: tintHex,
-    roughness: 0.08,
+    roughness: 0.14,
     metalness: 0.12,
     transparent: true,
     opacity: 0.34,

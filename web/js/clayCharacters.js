@@ -2133,9 +2133,23 @@ export class LobbyPedestalRenderer {
     this.currentRig = null;
     this.t = 0;
 
-    this.active = true;
+    this._active = false;
+    this._rafId = null;
     this.animate = this.animate.bind(this);
-    requestAnimationFrame(this.animate);
+    this.active = true;
+  }
+
+  get active() { return this._active; }
+  set active(val) {
+    const next = Boolean(val);
+    if (next === this._active) return;
+    this._active = next;
+    if (next) {
+      if (!this._rafId) this._rafId = requestAnimationFrame(this.animate);
+    } else if (this._rafId) {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
   }
 
   setLoadout(loadout) {
@@ -2159,8 +2173,9 @@ export class LobbyPedestalRenderer {
   }
 
   animate() {
-    requestAnimationFrame(this.animate);
-    if (!this.active) return;
+    this._rafId = null;
+    if (!this._active) return;
+    this._rafId = requestAnimationFrame(this.animate);
     this.resize();
     this.t += 0.016;
     this.turntable.rotation.y += 0.010;

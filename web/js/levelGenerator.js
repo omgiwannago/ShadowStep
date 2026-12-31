@@ -27,7 +27,9 @@ import {
   makeFloatingLabel
 } from './textures.js';
 
-export const CONE_SEGMENTS = 28;
+export const CONE_SEGMENTS = 18;
+
+const IS_MOBILE_GPU = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (typeof window !== 'undefined' && window.innerWidth <= 900));
 
 function makeRng(seed) {
   let s = (seed >>> 0) || 1;
@@ -84,12 +86,14 @@ class FloorBuilder {
     this.entryDoor = null;
 
     this.wallMat = concreteWallMaterial(2, 1, contract.wallTint, this.biome);
-    this.glassMat = new THREE.MeshPhysicalMaterial({
+    this.glassMat = new THREE.MeshStandardMaterial({
       color: this.biome === 'alien' ? 0x6d28d9 : 0x70c4e8,
-      roughness: 0.12,
-      metalness: 0.08,
+      emissive: this.biome === 'alien' ? 0x3b0764 : 0x0c4a6e,
+      emissiveIntensity: 0.25,
+      roughness: 0.16,
+      metalness: 0.12,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.36,
       depthWrite: false
     });
 
@@ -134,13 +138,15 @@ class FloorBuilder {
     trimS.position.set(0, 0.04, d / 2 - 0.12);
     this.root.add(trimS);
 
-    // Localized architectural overhead light pools spanning the expanded multi-room compound
-    const poolColor = biome === 'alien' ? 0x9f6bff : (biome === 'industrial' ? 0xff9e54 : (biome === 'jungle' ? 0x7df5a8 : (biome === 'academy' ? 0xffdfa8 : 0x6ecbff)));
-    for (const pz of [-d * 0.34, -d * 0.10, d * 0.14, d * 0.36]) {
-      const pt = new THREE.PointLight(poolColor, 3.6, 20, 1.45);
-      pt.position.set(0, 5.8, pz);
-      this.root.add(pt);
-      this.pointLights.push(pt);
+    // Localized architectural overhead light pools (Desktop only; mobile uses directional+hemi lighting for locked 60 FPS!)
+    if (!IS_MOBILE_GPU) {
+      const poolColor = biome === 'alien' ? 0x9f6bff : (biome === 'industrial' ? 0xff9e54 : (biome === 'jungle' ? 0x7df5a8 : (biome === 'academy' ? 0xffdfa8 : 0x6ecbff)));
+      for (const pz of [-d * 0.26, d * 0.22]) {
+        const pt = new THREE.PointLight(poolColor, 3.6, 24, 1.4);
+        pt.position.set(0, 6.2, pz);
+        this.root.add(pt);
+        this.pointLights.push(pt);
+      }
     }
 
     // Perimeter Walls (North split around Exit Lift, East, West, Low South sill)

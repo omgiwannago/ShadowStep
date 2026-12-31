@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shadow-step-pwa-v14';
+const CACHE_NAME = 'shadow-step-pwa-v15';
 const ASSETS = [
   './',
   './index.html',

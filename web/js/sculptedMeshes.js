@@ -28,7 +28,7 @@ export function makeSculptedTorsoGeo(scaleW = 1.0, scaleH = 1.0) {
       new THREE.Vector2(0.11 * scaleW, 0.72 * scaleH),  // neck base
       new THREE.Vector2(0.01, 0.73 * scaleH)
     ];
-    const g = new THREE.LatheGeometry(pts, 20);
+    const g = new THREE.LatheGeometry(pts, 14);
     g.scale(1.08, 1.0, 0.78);
     g.computeVertexNormals();
     return g;
@@ -48,7 +48,7 @@ export function makeTaperedLimbGeo(topR = 0.095, midR = 0.105, botR = 0.068, len
       new THREE.Vector2(topR * 0.72, length * 0.98),
       new THREE.Vector2(0.005, length)
     ];
-    const g = new THREE.LatheGeometry(pts, 14);
+    const g = new THREE.LatheGeometry(pts, 10);
     // Anchor pivot at top of limb (y = 0) extending downward to y = -length
     g.translate(0, -length, 0);
     g.computeVertexNormals();
@@ -70,7 +70,7 @@ export function makeSculptedHoodGeo(radius = 0.25) {
       new THREE.Vector2(0.09 * (radius / 0.25), 0.30 * (radius / 0.25)),  // sculpted hood crest
       new THREE.Vector2(0.005, 0.315 * (radius / 0.25))
     ];
-    const g = new THREE.LatheGeometry(pts, 22);
+    const g = new THREE.LatheGeometry(pts, 14);
     g.scale(0.95, 1.0, 1.06);
     g.computeVertexNormals();
     return g;
@@ -101,8 +101,8 @@ export function makeBeveledBoxGeo(w, h, d, bevel = 0.06) {
       bevelEnabled: true,
       bevelThickness: b,
       bevelSize: b,
-      bevelSegments: 2,
-      curveSegments: 4
+      bevelSegments: 1,
+      curveSegments: 2
     });
     g.center();
     g.computeVertexNormals();

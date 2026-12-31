@@ -27,12 +27,15 @@ export class GameEngine {
     this.isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || window.innerWidth <= 900;
     this.debugPerf = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug') === '1';
     this.perfStats = { maxFrameMs: 0, spikesOver28ms: 0, frames: 0 };
+    this.frameCounter = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isMobile ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+    // On mobile, bake architectural wall/furniture shadows ONCE per floor load (0ms/frame during walking & combat!)
+    this.renderer.shadowMap.autoUpdate = !this.isMobile;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
 
@@ -43,18 +46,18 @@ export class GameEngine {
     this.cameraCtrl = new CameraController(window.innerWidth / Math.max(1, window.innerHeight));
     this.cameraCtrl.onOffsetChange = (isOffset) => this.cb.onRecenterVisible?.(isOffset);
     this.composer = new EffectComposer(this.renderer, this.scene, this.cameraCtrl.camera);
-    // On mobile, render directly to the hardware-MSAA Retina canvas for razor-sharp labels & 60 FPS!
+    // On mobile, render directly to the hardware-MSAA canvas for crisp labels & locked 60 FPS!
     this.composer.enabled = !this.isMobile;
     this.missionCtrl = new MissionController(this);
 
-    // Architectural Lighting (crisp directional key + hemisphere fill + localized pools)
-    this.ambientLight = new THREE.AmbientLight(0x5c7ca8, 1.05);
+    // Architectural Lighting (crisp directional key + hemisphere fill; zero PointLights on mobile GPU for 4x faster shaders!)
+    this.ambientLight = new THREE.AmbientLight(0x5c7ca8, 1.12);
     this.scene.add(this.ambientLight);
-    this.hemiLight = new THREE.HemisphereLight(0x88b4ed, 0x131d30, 0.95);
+    this.hemiLight = new THREE.HemisphereLight(0x88b4ed, 0x131d30, 1.05);
     this.scene.add(this.hemiLight);
-    this.baseLight = { amb: 1.05, hemi: 0.95, sun: 1.95 };
+    this.baseLight = { amb: 1.12, hemi: 1.05, sun: 2.05 };
 
-    this.sunLight = new THREE.DirectionalLight(0xcfe4ff, 1.95);
+    this.sunLight = new THREE.DirectionalLight(0xcfe4ff, 2.05);
     this.sunLight.position.set(12, 24, 14);
     this.sunLight.castShadow = true;
     const sRes = this.isMobile ? 512 : 1024;
@@ -70,13 +73,17 @@ export class GameEngine {
     this.sunLight.shadow.normalBias = 0.055;
     this.scene.add(this.sunLight);
 
-    this.fillLight = new THREE.PointLight(0xff5a26, 2.8, 12.5, 1.5);
-    this.fillLight.position.set(0, 3.6, 0);
-    this.scene.add(this.fillLight);
+    this.fillLight = null;
+    this.alarmLight = null;
+    if (!this.isMobile) {
+      this.fillLight = new THREE.PointLight(0xff5a26, 2.8, 12.5, 1.5);
+      this.fillLight.position.set(0, 3.6, 0);
+      this.scene.add(this.fillLight);
 
-    this.alarmLight = new THREE.PointLight(0xff1e33, 0, 56, 1.2);
-    this.alarmLight.position.set(0, 14, 0);
-    this.scene.add(this.alarmLight);
+      this.alarmLight = new THREE.PointLight(0xff1e33, 0, 56, 1.2);
+      this.alarmLight.position.set(0, 14, 0);
+      this.scene.add(this.alarmLight);
+    }
 
     this.floorContainer = new THREE.Group();
     this.vfxContainer = new THREE.Group();
@@ -336,6 +343,7 @@ export class GameEngine {
 
     this.floor = generateFloor(index, this.run.seed + index * 37, this.contract);
     this.floorContainer.add(this.floor.root);
+    this.visionWalls = this.floor.walls.filter(w => w.blocksVision);
     this.missionCtrl.configureForFloor(this.floor);
 
     this.ninja = makeNinjaRig(this.loadout);
@@ -345,10 +353,11 @@ export class GameEngine {
     this.floorContainer.add(this.ninja.root);
 
     const c = this.floor.contract;
-    const baseAmb = c.biome === 'academy' ? 1.25 : (c.biome === 'jungle' ? 1.15 : 1.05);
-    const baseHemi = 0.95;
-    const baseSun = c.biome === 'alien' ? 1.75 : 1.95;
-    this.baseLight = { amb: baseAmb, hemi: baseHemi, sun: baseSun };
+    const mobBoost = this.isMobile ? 0.14 : 0;
+    const baseAmb = (c.biome === 'academy' ? 1.25 : (c.biome === 'jungle' ? 1.15 : 1.05)) + mobBoost;
+    const baseHemi = 0.95 + mobBoost;
+    const baseSun = (c.biome === 'alien' ? 1.75 : 1.95) + mobBoost;
+    this.baseLight = { amb: baseAmb, hemi: baseHemi, sun: baseSun, ambHex: c.ambientHex };
 
     this.scene.background.setHex(c.bgHex);
     this.scene.fog.color.setHex(c.bgHex);
@@ -359,8 +368,15 @@ export class GameEngine {
     this.hemiLight.intensity = baseHemi;
     this.sunLight.color.setHex(c.sunHex);
     this.sunLight.intensity = baseSun;
-    this.fillLight.color.setHex(this.loadout.element.hex);
-    this.alarmLight.intensity = 0;
+    if (this.fillLight) this.fillLight.color.setHex(this.loadout.element.hex);
+    if (this.alarmLight) this.alarmLight.intensity = 0;
+
+    // On mobile, bake real architectural wall/prop shadows ONCE per floor load (0ms/frame during play!)
+    if (this.isMobile) {
+      this.renderer.shadowMap.needsUpdate = true;
+      clearTimeout(this._shadowBakeTimer);
+      this._shadowBakeTimer = setTimeout(() => { this.renderer.shadowMap.needsUpdate = true; }, 650);
+    }
 
     this.cameraCtrl.configureForFloor(this.player, this.floor.width * 0.5, this.floor.depth * 0.5, !isReplay);
 
@@ -426,7 +442,7 @@ export class GameEngine {
       this.floorState.bossName = c.bossName;
     }
 
-    for (const e of this.floor.enemies) this.updateClippedVisionVisual(e, e.visionRange);
+    this.floor.enemies.forEach((e, idx) => { e._slotIdx = idx; this.updateClippedVisionVisual(e, e.visionRange, true); });
 
     if (isReplay) {
       this.restorePlayingCleanly();
@@ -1454,11 +1470,15 @@ export class GameEngine {
     }
     this.pendingFollowups = this.pendingFollowups.filter(f => !f.done);
 
+    this.frameCounter += 1;
     if (this.redAlertRem > 0) {
       this.redAlertRem = Math.max(0, this.redAlertRem - dt);
-      this.alarmLight.intensity = 3.5 + Math.sin(this.floorTime * 16) * 2.5;
+      const pulse = 0.5 + 0.5 * Math.sin(this.floorTime * 16);
+      if (this.alarmLight) this.alarmLight.intensity = 1.0 + pulse * 5.0;
+      else this.ambientLight.color.setHex(pulse > 0.5 ? 0xaa3044 : (this.baseLight.ambHex || 0x5c7ca8));
       if (this.redAlertRem <= 0.01) {
-        this.alarmLight.intensity = 0;
+        if (this.alarmLight) this.alarmLight.intensity = 0;
+        else this.ambientLight.color.setHex(this.baseLight.ambHex || 0x5c7ca8);
         this.cb.onBanner?.('✅ ALERT CLEARED', 1400);
       }
     }
@@ -1489,7 +1509,7 @@ export class GameEngine {
     this.ambientLight.intensity += (targetAmb - this.ambientLight.intensity) * lerpRate;
     this.hemiLight.intensity += (targetHemi - this.hemiLight.intensity) * lerpRate;
     this.sunLight.intensity += (targetSun - this.sunLight.intensity) * lerpRate;
-    if (this.floor.pointLights) {
+    if (this.floor.pointLights && this.floor.pointLights.length) {
       const targetPt = isBlackout ? 0.0 : 3.6;
       for (const pt of this.floor.pointLights) {
         pt.intensity += (targetPt - pt.intensity) * lerpRate;
@@ -1505,9 +1525,9 @@ export class GameEngine {
     this.updateShards(dt);
     this.checkExitLift(dt);
 
-    this.fillLight.position.set(this.player.x, 3.6, this.player.z);
+    if (this.fillLight) this.fillLight.position.set(this.player.x, 3.6, this.player.z);
     this.hudTimer = (this.hudTimer || 0) + dt;
-    if (this.hudTimer >= 0.065) {
+    if (this.hudTimer >= 0.085) {
       this.hudTimer = 0;
       this.pushHUD(false);
     }
@@ -2554,21 +2574,25 @@ export class GameEngine {
 
   raycastSolidWalls(ox, oz, dx, dz, maxDist) {
     let best = maxDist;
-    for (const w of this.floor.walls) {
+    const walls = this.visionWalls || this.floor.walls;
+    for (let i = 0; i < walls.length; i++) {
+      const w = walls[i];
       if (w.active === false || !w.blocksVision) continue;
       let tmin = 0, tmax = best;
       if (Math.abs(dx) < 1e-6) { if (ox < w.minX || ox > w.maxX) continue; }
       else {
         let t1 = (w.minX - ox) / dx, t2 = (w.maxX - ox) / dx;
-        if (t1 > t2) [t1, t2] = [t2, t1];
-        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tmin) tmin = t1;
+        if (t2 < tmax) tmax = t2;
         if (tmin > tmax) continue;
       }
       if (Math.abs(dz) < 1e-6) { if (oz < w.minZ || oz > w.maxZ) continue; }
       else {
         let t1 = (w.minZ - oz) / dz, t2 = (w.maxZ - oz) / dz;
-        if (t1 > t2) [t1, t2] = [t2, t1];
-        tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        if (t1 > tmin) tmin = t1;
+        if (t2 < tmax) tmax = t2;
         if (tmin > tmax) continue;
       }
       if (tmin > 0 && tmin < best) best = tmin;
@@ -2576,7 +2600,21 @@ export class GameEngine {
     return best;
   }
 
-  updateClippedVisionVisual(e, effRange) {
+  updateClippedVisionVisual(e, effRange, force = false) {
+    // Skip expensive raycasts & GPU vertex buffer uploads when enemy pose hasn't meaningfully changed!
+    if (!force && e._coneX !== undefined) {
+      const moved = Math.abs(e.x - e._coneX) + Math.abs(e.z - e._coneZ);
+      const turned = Math.abs(e.yaw - e._coneYaw);
+      const ranged = Math.abs(effRange - e._coneRange);
+      if (moved < 0.035 && turned < 0.018 && ranged < 0.06) return;
+      // On mobile, stagger moving guard vision-cone rebuilds across 2 frames (~30Hz smooth cones, 50% less CPU/GPU traffic!)
+      if (this.isMobile && ranged < 0.06 && ((this.frameCounter + (e._slotIdx || 0)) & 1) === 1) return;
+    }
+    e._coneX = e.x;
+    e._coneZ = e.z;
+    e._coneYaw = e.yaw;
+    e._coneRange = effRange;
+
     if (e.laserBeam) {
       const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
       const hit = this.raycastSolidWalls(e.x, e.z, fx, fz, effRange);
