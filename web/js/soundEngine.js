@@ -10,6 +10,9 @@ class SoundEngine {
     this.master = null;
     this.enabled = true;
     this.noiseBuffer = null;
+    this.activeVoices = 0;
+    this.maxVoices = 7;
+    this.lastPlayed = new Map();
   }
 
   ensureContext() {
@@ -49,6 +52,11 @@ class SoundEngine {
     if (!this.enabled) return;
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
+    const nowMs = performance.now();
+    const prevMs = this.lastPlayed.get(type) || 0;
+    if (nowMs - prevMs < 65) return;
+    if (this.activeVoices >= this.maxVoices) return;
+    this.lastPlayed.set(type, nowMs);
     const now = ctx.currentTime + 0.004;
     const v = Math.min(1.3, Math.max(0.05, vol));
 
@@ -306,6 +314,8 @@ class SoundEngine {
   }
 
   tone(start, f0, f1, dur, type, gainVal) {
+    if (this.activeVoices >= this.maxVoices) return;
+    this.activeVoices += 1;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = type;
@@ -316,12 +326,17 @@ class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
     osc.connect(g);
     g.connect(this.master);
+    osc.onended = () => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+      try { osc.disconnect(); g.disconnect(); } catch {}
+    };
     osc.start(start);
     osc.stop(start + dur + 0.03);
   }
 
   noiseBurst(start, dur, freq0, freq1, gainVal, q = 1.2) {
-    if (!this.noiseBuffer) return;
+    if (!this.noiseBuffer || this.activeVoices >= this.maxVoices) return;
+    this.activeVoices += 1;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
@@ -335,6 +350,10 @@ class SoundEngine {
     src.connect(filter);
     filter.connect(g);
     g.connect(this.master);
+    src.onended = () => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+      try { src.disconnect(); filter.disconnect(); g.disconnect(); } catch {}
+    };
     src.start(start);
     src.stop(start + dur + 0.03);
   }

@@ -244,13 +244,12 @@ const RIPPLE_FRAG = `
   void main() {
     vec2 p = vUv * 2.0 - 1.0;
     float d = length(p);
-    if (d > 1.0) discard;
-    float ringR = mix(0.14, 0.96, uProgress);
+    float inside = 1.0 - smoothstep(0.96, 1.0, d);
+    float ringR = mix(0.14, 0.94, uProgress);
     float band = smoothstep(ringR - 0.14, ringR, d) * (1.0 - smoothstep(ringR, ringR + 0.06, d));
     float innerEcho = smoothstep(ringR - 0.34, ringR - 0.22, d) * (1.0 - smoothstep(ringR - 0.22, ringR - 0.15, d)) * 0.42;
     float fade = (1.0 - uProgress) * (1.0 - uProgress * 0.35);
-    float alpha = (band + innerEcho) * fade * uOpacity;
-    if (alpha < 0.01) discard;
+    float alpha = (band + innerEcho) * fade * uOpacity * inside;
     gl_FragColor = vec4(uColor * (1.1 + band * 0.5), alpha);
   }
 `;
@@ -296,13 +295,11 @@ const CONE_FRAG = `
   void main() {
     float dist = length(vLocalPos.xz);
     float rNorm = clamp(dist / max(0.1, uRange), 0.0, 1.0);
-    // Angle from -Z forward axis
     float ang = abs(atan(vLocalPos.x, -vLocalPos.z));
     float edgeSoft = 1.0 - smoothstep(uHalfAngle * 0.74, uHalfAngle * 1.02, ang);
     float distFade = pow(1.0 - rNorm, 0.85) * smoothstep(0.0, 0.08, rNorm);
     float scanLine = 0.90 + 0.10 * sin(dist * 4.5 - uTime * 3.8);
     float alpha = edgeSoft * distFade * uOpacity * scanLine;
-    if (alpha < 0.008) discard;
     gl_FragColor = vec4(uColor * (1.05 + (1.0 - rNorm) * 0.28), alpha);
   }
 `;

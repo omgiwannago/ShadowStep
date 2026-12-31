@@ -30,7 +30,7 @@ export class GameEngine {
     this.frameCounter = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.25 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.isMobile ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
@@ -398,6 +398,7 @@ export class GameEngine {
     this.smokeRem = 0;
     this.blackoutRem = 0;
     this.redAlertRem = 0;
+    this.lastAlertBroadcastTime = -99;
     this.bodyAlertRem = 0;
     this.bodyAlertMax = 12.0;
     this.bodyAlertLabel = 'BODY ALERT';
@@ -2081,6 +2082,7 @@ export class GameEngine {
 
   updateEnemies(dt) {
     let maxSusp = 0;
+    let pathBudget = 1; // At most 1 A* guard re-path per frame — zero Red Alert CPU spikes!
 
     for (const e of this.floor.enemies) {
       if (!e.alive) {
@@ -2090,7 +2092,7 @@ export class GameEngine {
           e.ashRem = Math.max(0, e.ashRem - dt);
           const s = Math.max(0.01, e.ashRem / 2.0);
           e.rig.root.scale.set(1, s, 1);
-          if (Math.random() < 0.25) this.spawnBurst(e.x, 0.25, e.z, 0xff6b26, 0.35, 0.28);
+          if (Math.random() < 0.18) this.spawnBurst(e.x, 0.25, e.z, 0xff6b26, 0.35, 0.28);
           if (e.ashRem <= 0.01) {
             e.rig.root.visible = false;
             e.cremated = true;
@@ -2176,11 +2178,12 @@ export class GameEngine {
             movedNow = true;
           }
 
-          // Guard Stuck-Detector (displacement < 0.15 units over 1.5s -> re-path or snap to valid node)
+          // Guard Stuck-Detector (budgeted to max 1 A* path per frame!)
           e.stuckTimer += dt;
-          if (e.stuckTimer >= 1.5) {
+          if (e.stuckTimer >= 1.5 && pathBudget > 0) {
             const disp = Math.hypot(e.x - e.stuckCheckX, e.z - e.stuckCheckZ);
             if (disp < 0.15) {
+              pathBudget -= 1;
               if (this.debugPerf) console.warn(`[ShadowStep GuardStuck] Guard ${e.id} (${e.archetype}) displaced ${disp.toFixed(3)}u — re-pathing.`);
               const targetWp = e.investigateTarget || e.waypoints[e.wpIndex];
               const path = targetWp ? this.floor.walkableGrid.findPath(e.x, e.z, targetWp.x, targetWp.z) : null;
@@ -2295,11 +2298,15 @@ export class GameEngine {
   triggerRedAlert(sourceName, tx, tz) {
     const first = this.redAlertRem <= 0.05;
     this.redAlertRem = this.floor.diff.alertDuration;
-    this.floorState.alerts += 1;
     if (first) {
+      this.floorState.alerts += 1;
       soundEngine.play('alarm', 0.95);
       this.cb.onBanner?.(`🚨 RED ALERT · ${sourceName.toUpperCase()}`, 2200);
     }
+    // Throttle floor-wide target broadcasts to once per 1.0s (eliminates 60Hz BFS + pathing storm while spotted!)
+    if (!first && this.floorTime - (this.lastAlertBroadcastTime || -99) < 1.0) return;
+    this.lastAlertBroadcastTime = this.floorTime;
+
     const safeTarget = this.isInSafeZone(tx, tz) ? null : this.floor.walkableGrid.nearestWalkable(tx, tz, 0.5);
     for (const e of this.floor.enemies) {
       if (!e.alive) continue;
@@ -2331,34 +2338,19 @@ export class GameEngine {
     this.spawnBurst(e.x, 1.15, e.z, col, 1.1, 0.28);
   }
 
+  // Zero-Allocation Pooled Boss Hazards!
   spawnBossHazard(e, tx, tz) {
     const safe = this.floor.walkableGrid.nearestWalkable(tx, tz, 0.6);
     const biome = this.floor.biome;
     if (biome === 'jungle') {
-      const g = new THREE.Group();
-      g.position.set(safe.x, 0.08, safe.z);
-      const pool = new THREE.Mesh(new THREE.CircleGeometry(2.15, 22), glowingMaterial(0x4cf59e, 0.34));
-      pool.rotation.x = -Math.PI / 2;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(1.92, 2.18, 24), glowingMaterial(0x84ff66, 0.85));
-      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.02;
-      g.add(pool, ring);
-      this.vfxContainer.add(g);
-      this.bossHazards.push({ kind: 'gas', x: safe.x, z: safe.z, r: 2.15, rem: 5.5, tick: 0.2, mesh: g, source: e.label });
+      const slot = this.vfxPool.acquireBossHazard('gas', safe.x, safe.z, 0x4cf59e);
+      this.bossHazards.push({ kind: 'gas', x: safe.x, z: safe.z, r: 2.15, rem: 5.5, tick: 0.2, poolSlot: slot, mesh: slot.group, source: e.label });
       this.cb.onBanner?.('☣️ TOXIC VENOM CLOUD!', 1300);
     } else {
       const col = biome === 'alien' ? 0xc04dff : (biome === 'industrial' ? 0xff6b26 : 0xff3b5c);
-      const g = new THREE.Group();
-      g.position.set(safe.x, 0.06, safe.z);
-      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 1), glowingMaterial(col));
-      orb.position.y = 0.35;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(2.15, 2.40, 24), glowingMaterial(col, 0.78));
-      ring.rotation.x = -Math.PI / 2;
-      const fill = new THREE.Mesh(new THREE.CircleGeometry(2.30, 22), glowingMaterial(col, 0.16));
-      fill.rotation.x = -Math.PI / 2;
-      g.add(orb, ring, fill);
-      this.vfxContainer.add(g);
+      const slot = this.vfxPool.acquireBossHazard('bomb', safe.x, safe.z, col);
       soundEngine.play('alarm', 0.55);
-      this.bossHazards.push({ kind: 'bomb', x: safe.x, z: safe.z, r: 2.40, rem: 1.35, maxRem: 1.35, color: col, orb, mesh: g, source: e.label });
+      this.bossHazards.push({ kind: 'bomb', x: safe.x, z: safe.z, r: 2.40, rem: 1.35, maxRem: 1.35, color: col, poolSlot: slot, orb: slot.orb, mesh: slot.group, source: e.label });
       this.cb.onBanner?.(biome === 'industrial' ? '💣 MOLTEN BOMB ARMED!' : '💣 SHOCK BOMB ARMED!', 1200);
     }
   }
@@ -2371,7 +2363,7 @@ export class GameEngine {
         if (h.orb) h.orb.scale.setScalar(pulse);
         if (h.rem <= 0) {
           h.done = true;
-          this.vfxContainer.remove(h.mesh);
+          this.vfxPool.releaseBossHazard(h.poolSlot);
           soundEngine.play('fireLash', 1.0);
           this.cameraCtrl.triggerShake(0.35);
           this.spawnBurst(h.x, 0.8, h.z, h.color, 2.4, 0.46);
@@ -2392,7 +2384,7 @@ export class GameEngine {
         }
         if (h.rem <= 0) {
           h.done = true;
-          this.vfxContainer.remove(h.mesh);
+          this.vfxPool.releaseBossHazard(h.poolSlot);
         }
       }
     }
@@ -2642,8 +2634,8 @@ export class GameEngine {
       const turned = Math.abs(e.yaw - e._coneYaw);
       const ranged = Math.abs(effRange - e._coneRange);
       if (moved < 0.035 && turned < 0.018 && ranged < 0.06) return;
-      // On mobile, stagger moving guard vision-cone rebuilds across 2 frames (~30Hz smooth cones, 50% less CPU/GPU traffic!)
-      if (this.isMobile && ranged < 0.06 && ((this.frameCounter + (e._slotIdx || 0)) & 1) === 1) return;
+      // On mobile, stagger moving guard vision-cone rebuilds across 3 frames (~20Hz smooth cones, 67% less CPU/GPU traffic on Red Alert!)
+      if (this.isMobile && ranged < 0.06 && ((this.frameCounter + (e._slotIdx || 0)) % 3) !== 0) return;
     }
     e._coneX = e.x;
     e._coneZ = e.z;
@@ -2682,9 +2674,13 @@ export class GameEngine {
 
   updateConeColor(e) {
     if (!e.visionMat?.uniforms?.uColor) return;
-    if (e.suspicion > 0.65 || this.redAlertRem > 0.01) e.visionMat.uniforms.uColor.value.setHex(0xff3b5c);
-    else if (e.suspicion > 0.15 || e.highAlertTimer > 0.01) e.visionMat.uniforms.uColor.value.setHex(0xff9f43);
-    else e.visionMat.uniforms.uColor.value.setHex(this.floor.biome === 'alien' ? 0x38f2ff : 0xffe566);
+    const colHex = (e.suspicion > 0.65 || this.redAlertRem > 0.01)
+      ? 0xff3b5c
+      : ((e.suspicion > 0.15 || e.highAlertTimer > 0.01) ? 0xff9f43 : (this.floor.biome === 'alien' ? 0x38f2ff : 0xffe566));
+    if (e._coneColorHex !== colHex) {
+      e._coneColorHex = colHex;
+      e.visionMat.uniforms.uColor.value.setHex(colHex);
+    }
   }
 
   spawnCashOrbs(cx, cz, total, count) {
@@ -2693,7 +2689,8 @@ export class GameEngine {
 
   // Zero-Allocation Pooled Bursts, Slash Arcs & Animated Shader Ripples!
   spawnBurst(x, y, z, color, radius = 1.0, dur = 0.36) {
-    this.vfxPool.spawnBurst(x, y, z, color, radius, dur, radius > 1.8 ? 8 : 5);
+    const count = this.isMobile ? (radius > 1.8 ? 4 : 3) : (radius > 1.8 ? 8 : 5);
+    this.vfxPool.spawnBurst(x, y, z, color, radius, dur, count);
   }
 
   spawnSlashArc(x, z, yaw, color, scale = 1.4) {

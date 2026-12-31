@@ -99,7 +99,8 @@ function makeAlertBadge() {
 }
 
 export function setAlertBadgeState(badge, mode) {
-  if (!badge) return;
+  if (!badge || badge.userData.mode === mode) return;
+  badge.userData.mode = mode;
   const { stem, dot } = badge.userData;
   if (mode === 'none') { badge.visible = false; return; }
   badge.visible = true;

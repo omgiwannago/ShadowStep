@@ -179,6 +179,29 @@ export class VFXPool {
       this.parent.add(m);
       this.iceBlocks.push({ inUse: false, mesh: m });
     }
+
+    // 12. Pre-allocated Boss Hazard Pool (6 reusable Bomb / Toxic Gas groups — ZERO allocs during Boss fight!)
+    this.bossHazards = [];
+    const hazOrbGeo = new THREE.OctahedronGeometry(0.32, 0);
+    const hazRingGeo = new THREE.RingGeometry(2.05, 2.35, 18);
+    const hazFillGeo = new THREE.CircleGeometry(2.20, 18);
+    for (let i = 0; i < 6; i++) {
+      const g = new THREE.Group();
+      const orbMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c, transparent: true, opacity: 0.78, depthWrite: false, side: THREE.DoubleSide });
+      const fillMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+      const orb = new THREE.Mesh(hazOrbGeo, orbMat);
+      orb.position.y = 0.35;
+      const ring = new THREE.Mesh(hazRingGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.02;
+      const fill = new THREE.Mesh(hazFillGeo, fillMat);
+      fill.rotation.x = -Math.PI / 2;
+      g.add(orb, ring, fill);
+      g.visible = false;
+      this.parent.add(g);
+      this.bossHazards.push({ inUse: false, group: g, orb, orbMat, ringMat, fillMat });
+    }
   }
 
   // Compile EVERY combat shader program ONCE at floor load so first attack has 0ms shader stall!
@@ -198,7 +221,8 @@ export class VFXPool {
       this.projSlots.frostShard[0]?.mesh,
       this.projSlots.kunai[0]?.mesh,
       this.liftDebris,
-      this.iceBlocks[0]?.mesh
+      this.iceBlocks[0]?.mesh,
+      this.bossHazards[0]?.group
     ].filter(Boolean);
 
     const toggledBadges = [];
@@ -240,6 +264,32 @@ export class VFXPool {
       ib.inUse = false;
       ib.mesh.visible = false;
     }
+    for (const bh of this.bossHazards) {
+      bh.inUse = false;
+      bh.group.visible = false;
+    }
+  }
+
+  acquireBossHazard(kind, x, z, colorHex) {
+    let slot = this.bossHazards.find(h => !h.inUse);
+    if (!slot) slot = this.bossHazards[0];
+    slot.inUse = true;
+    slot.group.position.set(x, kind === 'gas' ? 0.08 : 0.06, z);
+    slot.group.rotation.set(0, 0, 0);
+    slot.orb.visible = (kind === 'bomb');
+    slot.orb.scale.setScalar(1);
+    slot.orbMat.color.setHex(colorHex);
+    slot.ringMat.color.setHex(kind === 'gas' ? 0x84ff66 : colorHex);
+    slot.fillMat.color.setHex(colorHex);
+    slot.fillMat.opacity = kind === 'gas' ? 0.34 : 0.16;
+    slot.group.visible = true;
+    return slot;
+  }
+
+  releaseBossHazard(slot) {
+    if (!slot) return;
+    slot.inUse = false;
+    slot.group.visible = false;
   }
 
   acquireProjectile(kind) {
@@ -382,12 +432,15 @@ export class VFXPool {
       const slot = this.cashOrbs[this.cashCursor % this.cashOrbs.length];
       this.cashCursor += 1;
       const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
-      const safe = walkableGrid ? walkableGrid.nearestWalkable(cx + Math.cos(a) * 0.9, cz + Math.sin(a) * 0.9, 0.35) : { x: cx, z: cz };
+      const tx = cx + Math.cos(a) * 0.85, tz = cz + Math.sin(a) * 0.85;
+      const blocked = walkableGrid ? walkableGrid.overlapsAnyWall(tx, tz, 0.35) : false;
+      const sx = blocked ? cx : tx;
+      const sz = blocked ? cz : tz;
       slot.active = true;
-      slot.x = safe.x;
-      slot.z = safe.z;
+      slot.x = sx;
+      slot.z = sz;
       slot.value = each;
-      slot.mesh.position.set(safe.x, 0.24, safe.z);
+      slot.mesh.position.set(sx, 0.24, sz);
       slot.mesh.rotation.y = a;
       slot.mesh.visible = true;
     }

@@ -424,9 +424,11 @@ html, body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  box-shadow: inset 0 0 42px 12px rgba(255, 38, 48, 0.85);
+  border: 6px solid rgba(255, 38, 48, 0.82);
+  background: rgba(255, 24, 40, 0.10);
   opacity: 0;
-  transition: opacity 0.12s linear;
+  will-change: opacity;
+  transform: translateZ(0);
 }
 
 .hud-top {
@@ -536,8 +538,8 @@ html, body {
   animation: goalPulse 1.1s ease-in-out 3;
 }
 @keyframes goalPulse {
-  0%, 100% { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
-  50% { box-shadow: 0 0 18px rgba(0, 240, 255, 0.80); border-color: #00f0ff; }
+  0%, 100% { opacity: 0.82; }
+  50% { opacity: 1.0; }
 }
 .goal-pin { font-size: 11px; line-height: 1; }
 .goal-caret { font-size: 10px; opacity: 0.85; transition: transform 0.18s ease; }
@@ -865,13 +867,15 @@ html, body {
   inset: 0;
   pointer-events: none;
   z-index: 6;
-  background: radial-gradient(circle at 50% 50%, rgba(255, 24, 42, 0.03) 45%, rgba(255, 22, 42, 0.42) 100%);
-  box-shadow: inset 0 0 64px 18px rgba(255, 28, 46, 0.72);
+  border: 8px solid rgba(255, 28, 46, 0.85);
+  background: rgba(255, 20, 38, 0.14);
+  will-change: opacity;
+  transform: translateZ(0);
   animation: redAlarmBlink 0.55s ease-in-out infinite alternate;
 }
 @keyframes redAlarmBlink {
-  0% { opacity: 0.28; }
-  100% { opacity: 0.96; }
+  0% { opacity: 0.25; }
+  100% { opacity: 0.92; }
 }
 
 .hud-vitals-row {
@@ -894,11 +898,12 @@ html, body {
 .hp-pill.low {
   border-color: rgba(255, 68, 86, 0.85);
   background: rgba(52, 12, 18, 0.90);
+  will-change: opacity;
   animation: lowHpPulse 0.8s ease-in-out infinite alternate;
 }
 @keyframes lowHpPulse {
-  0% { box-shadow: 0 0 6px rgba(255, 58, 76, 0.25); }
-  100% { box-shadow: 0 0 16px rgba(255, 58, 76, 0.85); }
+  0% { opacity: 0.78; }
+  100% { opacity: 1.0; }
 }
 .hp-heart { font-size: 11px; line-height: 1; }
 .hp-bars-col {
@@ -1294,8 +1299,10 @@ html, body {
   inset: 0;
   z-index: 5;
   pointer-events: none;
-  background: radial-gradient(circle at 50% 50%, rgba(56, 232, 255, 0.0) 48%, rgba(28, 128, 224, 0.32) 100%);
-  box-shadow: inset 0 0 58px 14px rgba(56, 232, 255, 0.45);
+  border: 6px solid rgba(56, 232, 255, 0.65);
+  background: rgba(28, 128, 224, 0.12);
+  will-change: opacity;
+  transform: translateZ(0);
 }
 
 .ghost-pill {

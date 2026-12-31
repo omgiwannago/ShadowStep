@@ -665,9 +665,14 @@ const skillIcon = document.getElementById('skill-icon');
 const skillLabel = document.getElementById('skill-label');
 const skillSub = document.getElementById('skill-sub');
 
+const hudCache = {
+  floor: '', cash: -1, goal: '', hpText: '', hpPct: -1,
+  suspOp: '-1', redSec: '', bodySec: ''
+};
+
 function renderHUD(h) {
-  hudFloor.textContent = h.floorHeader;
-  hudCash.textContent = `$${h.cash.toLocaleString()}`;
+  if (hudCache.floor !== h.floorHeader) { hudCache.floor = h.floorHeader; hudFloor.textContent = h.floorHeader; }
+  if (hudCache.cash !== h.cash) { hudCache.cash = h.cash; hudCash.textContent = `$${h.cash.toLocaleString()}`; }
 
   if (h.combo > 1.05) {
     hudCombo.textContent = `x${h.combo.toFixed(1)}`;
@@ -679,16 +684,20 @@ function renderHUD(h) {
     hudComboBar.classList.add('hidden');
   }
 
-  hudGoalText.textContent = `GOAL: ${h.objectiveText}`;
+  const goalStr = `GOAL: ${h.objectiveText}`;
+  if (hudCache.goal !== goalStr) { hudCache.goal = goalStr; hudGoalText.textContent = goalStr; }
   hudGoalBtn.classList.toggle('goal-ready', h.objectiveDone);
   renderMissionChecklist(h);
 
-  const hpPct = Math.max(0, Math.min(100, (h.hp / Math.max(1, h.maxHp)) * 100));
-  hudHpFill.style.width = `${hpPct}%`;
-  hudHpFill.classList.toggle('mid', hpPct <= 60 && hpPct > 35);
-  hudHpFill.classList.toggle('low', hpPct <= 35);
-  hudHpPill.classList.toggle('low', hpPct <= 40);
-  hudHpText.textContent = `${Math.ceil(h.hp)}`;
+  const hpPct = Math.round(Math.max(0, Math.min(100, (h.hp / Math.max(1, h.maxHp)) * 100)));
+  if (hudCache.hpPct !== hpPct) {
+    hudCache.hpPct = hpPct;
+    hudHpFill.style.width = `${hpPct}%`;
+    hudHpFill.classList.toggle('mid', hpPct <= 60 && hpPct > 35);
+    hudHpFill.classList.toggle('low', hpPct <= 35);
+    hudHpPill.classList.toggle('low', hpPct <= 40);
+    hudHpText.textContent = `${Math.ceil(h.hp)}`;
+  }
 
   const hasArmor = h.armor > 0.5;
   hudArmorTrack.classList.toggle('hidden', !hasArmor);
@@ -712,20 +721,32 @@ function renderHUD(h) {
   redAlertOverlay.classList.toggle('hidden', !redAlertOn);
   hudRedAlert.classList.toggle('hidden', !redAlertOn);
   if (redAlertOn) {
-    hudRedAlertSec.textContent = `${h.redAlertRem.toFixed(1)}s`;
-    hudRedAlertFill.style.width = `${Math.min(100, (h.redAlertRem / 11.5) * 100)}%`;
+    const rs = `${h.redAlertRem.toFixed(1)}s`;
+    if (hudCache.redSec !== rs) {
+      hudCache.redSec = rs;
+      hudRedAlertSec.textContent = rs;
+      hudRedAlertFill.style.width = `${Math.min(100, (h.redAlertRem / 11.5) * 100)}%`;
+    }
   }
 
   const bodyAlertOn = h.bodyAlertRem > 0.05;
   hudBodyAlert.classList.toggle('hidden', !bodyAlertOn);
   if (bodyAlertOn) {
-    hudBodyAlertLabel.textContent = h.bodyAlertLabel || 'BODY FOUND';
-    hudBodyAlertSec.textContent = `${h.bodyAlertRem.toFixed(1)}s`;
-    hudBodyAlertFill.style.width = `${Math.min(100, (h.bodyAlertRem / Math.max(1, h.bodyAlertMax || 12)) * 100)}%`;
+    const bs = `${h.bodyAlertRem.toFixed(1)}s`;
+    if (hudCache.bodySec !== bs) {
+      hudCache.bodySec = bs;
+      hudBodyAlertLabel.textContent = h.bodyAlertLabel || 'BODY FOUND';
+      hudBodyAlertSec.textContent = bs;
+      hudBodyAlertFill.style.width = `${Math.min(100, (h.bodyAlertRem / Math.max(1, h.bodyAlertMax || 12)) * 100)}%`;
+    }
   }
 
   const dmgOpacity = h.damageFlashRem > 0.01 ? Math.min(0.85, h.damageFlashRem * 2.4) : 0;
-  suspicionVignette.style.opacity = Math.max(dmgOpacity, h.suspicion > 0.12 ? Math.min(0.68, h.suspicion * 0.72) : 0);
+  const suspOp = Math.max(dmgOpacity, h.suspicion > 0.12 ? Math.min(0.68, h.suspicion * 0.72) : 0).toFixed(2);
+  if (hudCache.suspOp !== suspOp) {
+    hudCache.suspOp = suspOp;
+    suspicionVignette.style.opacity = suspOp;
+  }
   slowmoVignette.classList.toggle('hidden', !h.skillAiming);
 
   if (h.bossMaxHp > 0 && h.bossHp > 0) {

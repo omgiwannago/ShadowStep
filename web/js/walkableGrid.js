@@ -201,8 +201,8 @@ export class WalkableGrid {
     return { x: rx, z: rz };
   }
 
-  // Lightweight grid A* pathfinder for guard re-pathing when a stuck condition or chase around corners occurs
-  findPath(ax, az, bx, bz, maxVisited = 280) {
+  // Lightweight grid A* pathfinder for guard re-pathing (reuses pre-allocated TypedArrays — zero GC!)
+  findPath(ax, az, bx, bz, maxVisited = 180) {
     const sPt = this.nearestWalkable(ax, az, 0.46);
     const gPt = this.nearestWalkable(bx, bz, 0.46);
     const start = this.worldToCell(sPt.x, sPt.z);
@@ -211,11 +211,20 @@ export class WalkableGrid {
     const gIdx = this.cellIndex(goal.c, goal.r);
     if (sIdx === gIdx) return [gPt];
 
-    const open = [{ c: start.c, r: start.r, idx: sIdx, g: 0, f: Math.hypot(goal.c - start.c, goal.r - start.r) }];
-    const cameFrom = new Int32Array(this.cols * this.rows).fill(-1);
-    const gScore = new Float32Array(this.cols * this.rows).fill(Infinity);
-    const closed = new Uint8Array(this.cols * this.rows);
+    const total = this.cols * this.rows;
+    if (!this._cameFrom || this._cameFrom.length !== total) {
+      this._cameFrom = new Int32Array(total);
+      this._gScore = new Float32Array(total);
+      this._closed = new Uint8Array(total);
+    }
+    const cameFrom = this._cameFrom;
+    const gScore = this._gScore;
+    const closed = this._closed;
+    cameFrom.fill(-1);
+    gScore.fill(Infinity);
+    closed.fill(0);
     gScore[sIdx] = 0;
+    const open = [{ c: start.c, r: start.r, idx: sIdx, g: 0, f: Math.hypot(goal.c - start.c, goal.r - start.r) }];
 
     const dirs = [
       [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
