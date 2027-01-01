@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=20" />
+  <link rel="stylesheet" href="./styles.css?v=21" />
 </head>
 <body>
 
@@ -29,7 +29,7 @@
 
     <div class="title-block">
       <h1>SHADOW STEP</h1>
-      <div id="menu-subtitle" class="subtitle">影行者 · v20 · 5 BIOMES · 20 ELEMENTAL FORMS</div>
+      <div id="menu-subtitle" class="subtitle">影行者 · v21 · 5 BIOMES · 20 ELEMENTAL FORMS</div>
     </div>
 
     <div id="contract-picker" class="contract-picker">
@@ -262,29 +262,55 @@
       </div>
     </footer>
 
-    <!-- INTERACTIVE MINI-GAME 1: ANIMATED FUSE-BOX WIRE-CUTTING -->
+    <!-- INTERACTIVE MINI-GAME 1: RECESSED INDUSTRIAL BREAKER BOX (REAL CATENARY / BEZIER CABLE PHYSICS) -->
     <div id="modal-minigame-wire" class="modal-backdrop hidden">
-      <div class="modal-card mg-card mg-fusebox-card">
+      <div class="modal-card mg-card breaker-cabinet">
+        <div class="breaker-hinges" aria-hidden="true">
+          <span class="breaker-hinge"></span>
+          <span class="breaker-hinge"></span>
+        </div>
+        <div class="breaker-hazard-bar"></div>
         <div class="mg-header-row">
-          <span id="mg-wire-kicker" class="mg-kicker">✂️ FUSE BOX · WIRE CUT</span>
-          <span id="mg-wire-timer" class="mg-timer">12.0s</span>
+          <span id="mg-wire-kicker" class="mg-kicker breaker-kicker">⚡ INDUSTRIAL BREAKER BOX</span>
+          <span id="mg-wire-timer" class="mg-timer">10.0s</span>
         </div>
-        <h2 id="mg-wire-title">SNIP TARGET WIRES</h2>
-        <div id="mg-wire-order" class="mg-clue-box">SNIP IN ORDER: CYAN → AMBER</div>
-        <div class="fusebox-chassis">
-          <div class="fusebox-rail fusebox-rail-l">
-            <span class="fuse-screw"></span>
-            <span class="fuse-screw"></span>
-            <span class="fuse-screw"></span>
+        <div class="breaker-status-strip">
+          <div class="ceramic-fuse-rack" aria-hidden="true">
+            <span class="ceramic-fuse"></span>
+            <span class="ceramic-fuse"></span>
+            <span class="ceramic-fuse"></span>
           </div>
-          <div id="mg-wire-list" class="wire-list"></div>
-          <div class="fusebox-rail fusebox-rail-r">
-            <span class="fuse-screw"></span>
-            <span class="fuse-screw"></span>
-            <span class="fuse-screw"></span>
+          <div class="breaker-led-cluster">
+            <span class="led-item"><i id="breaker-led-pwr" class="breaker-led live"></i>PWR</span>
+            <span class="led-item"><i id="breaker-led-load" class="breaker-led warn"></i>LOAD</span>
           </div>
         </div>
+        <div id="mg-wire-order" class="mg-clue-box breaker-clue">SNIP IN ORDER: CYAN → AMBER</div>
+        <div class="breaker-recess">
+          <canvas id="breaker-cable-canvas" class="breaker-cable-canvas" aria-label="Interactive breaker cables"></canvas>
+          <div id="mg-wire-list" class="breaker-tag-col"></div>
+        </div>
+        <div class="breaker-hazard-bar"></div>
         <button id="btn-wire-abort" class="btn-subtle">↩ STEP BACK (ESC)</button>
+      </div>
+    </div>
+
+    <!-- INTERACTIVE MINI-GAME 1B: MAINFRAME PATTERN / KEY-ROUTING MATRIX -->
+    <div id="modal-minigame-matrix" class="modal-backdrop hidden">
+      <div class="modal-card mg-card matrix-card">
+        <div class="mg-header-row">
+          <span id="mg-matrix-kicker" class="mg-kicker">📡 MAINFRAME · KEY ROUTING</span>
+          <span id="mg-matrix-timer" class="mg-timer">12.0s</span>
+        </div>
+        <h2 id="mg-matrix-title">TRACE KEY SEQUENCE</h2>
+        <div id="mg-matrix-seq" class="matrix-seq-bar"></div>
+        <div id="mg-matrix-lockout" class="matrix-lockout hidden">🛡️ FIREWALL HIT · LOCKED 0.9s</div>
+        <div id="mg-matrix-board" class="matrix-board">
+          <svg id="matrix-trace-svg" class="matrix-trace-svg" viewBox="0 0 300 300" preserveAspectRatio="none"></svg>
+          <div id="mg-matrix-grid" class="matrix-grid"></div>
+        </div>
+        <div class="matrix-legend">Tap numbered nodes 1→4 in order · Avoid crimson 🛡️ firewalls</div>
+        <button id="btn-matrix-abort" class="btn-subtle">↩ STEP BACK (ESC)</button>
       </div>
     </div>
 
@@ -481,6 +507,6 @@
     </div>
   </section>
 
-  <script type="module" src="./js/main.js?v=20"></script>
+  <script type="module" src="./js/main.js?v=21"></script>
 </body>
 </html>

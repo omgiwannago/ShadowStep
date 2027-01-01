@@ -329,28 +329,45 @@ export function computerScreenMaterial(hacked = false) {
   return new THREE.MeshBasicMaterial({ map });
 }
 
-// Glowing in-world Passcode Sticky Note / Whiteboard Texture for Environmental Password Hunt!
-export function makePasscodeNoteMaterial(code4) {
+function getLabelDpr() {
+  if (typeof window === 'undefined') return 2;
+  return Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio || 2)));
+}
+
+function makeHiDpiLabelTexture(logicalW, logicalH, draw) {
+  const dpr = getLabelDpr();
   const c = document.createElement('canvas');
-  c.width = 512; c.height = 256;
+  c.width = Math.round(logicalW * dpr);
+  c.height = Math.round(logicalH * dpr);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#091120';
-  ctx.fillRect(0, 0, 512, 256);
-  ctx.strokeStyle = '#ffd647';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(10, 10, 492, 236);
-  ctx.fillStyle = '#cbd5e1';
-  ctx.font = '900 38px system-ui, -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('SECURITY PIN', 256, 72);
-  ctx.fillStyle = '#ffe566';
-  ctx.font = '900 116px monospace';
-  ctx.fillText(String(code4), 256, 198);
+  if (typeof ctx.scale === 'function') ctx.scale(dpr, dpr);
+  draw(ctx, logicalW, logicalH);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = false;
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 4;
+  return tex;
+}
+
+// Glowing in-world Passcode Sticky Note / Whiteboard Texture for Environmental Password Hunt!
+export function makePasscodeNoteMaterial(code4) {
+  const tex = makeHiDpiLabelTexture(320, 160, (ctx, w, h) => {
+    ctx.fillStyle = '#091120';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#ffd647';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '900 22px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SECURITY PIN', w / 2, 42);
+    ctx.fillStyle = '#ffe566';
+    ctx.font = '900 72px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText(String(code4), w / 2, 112);
+  });
   return new THREE.MeshBasicMaterial({ map: tex });
 }
 
@@ -363,46 +380,63 @@ export function keyboardMaterial() {
       for (let x = 8; x < w - 8; x += 12) ctx.fillRect(x, y, 8, 8);
     }
   });
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0.25 });
+  return new THREE.MeshLambertMaterial({ map });
 }
 
 export function fuseWarningSignMaterial(cut = false) {
-  const key = cut ? 'fuse_off_v13' : 'fuse_on_v13';
-  const map = makeCanvasTexture(key, 256, 256, (ctx, w, h) => {
-    ctx.fillStyle = cut ? '#1a202c' : '#f59e0b';
+  const key = cut ? 'fuse_off_v21' : 'fuse_on_v21';
+  if (matCache.has(key)) return matCache.get(key);
+  const tex = makeHiDpiLabelTexture(192, 192, (ctx, w, h) => {
+    ctx.fillStyle = cut ? '#18202c' : '#1b2434';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = cut ? '#475569' : '#0f172a';
-    ctx.lineWidth = 14;
-    ctx.strokeRect(12, 12, w - 24, h - 24);
-    ctx.fillStyle = cut ? '#94a3b8' : '#0f172a';
-    ctx.font = '900 96px system-ui, sans-serif';
+    // Top & bottom hazard stripe bands
+    const stripeCol = cut ? '#475569' : '#facc15';
+    ctx.fillStyle = stripeCol;
+    ctx.fillRect(0, 0, w, 24);
+    ctx.fillRect(0, h - 24, w, 24);
+    ctx.fillStyle = '#0f172a';
+    for (let x = -24; x < w + 24; x += 28) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0); ctx.lineTo(x + 14, 0); ctx.lineTo(x + 4, 24); ctx.lineTo(x - 10, 24); ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(x, h - 24); ctx.lineTo(x + 14, h - 24); ctx.lineTo(x + 4, h); ctx.lineTo(x - 10, h); ctx.closePath(); ctx.fill();
+    }
+    ctx.strokeStyle = cut ? '#475569' : '#f59e0b';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 30, w - 16, h - 60);
+    ctx.fillStyle = cut ? '#94a3b8' : '#fde047';
+    ctx.font = cut ? '900 44px system-ui, sans-serif' : '900 66px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(cut ? 'OFF' : '⚡', w / 2, h / 2 + 6);
+    ctx.fillText(cut ? 'TRIPPED' : '⚡', w / 2, h / 2 + 2);
   });
-  return new THREE.MeshStandardMaterial({
-    map,
+  const mat = new THREE.MeshLambertMaterial({
+    map: tex,
     emissive: cut ? 0x000000 : 0xf59e0b,
-    emissiveIntensity: cut ? 0 : 0.42,
-    roughness: 0.42
+    emissiveIntensity: cut ? 0 : 0.35
   });
+  matCache.set(key, mat);
+  return mat;
 }
 
 export function liftHeaderMaterial(open = false) {
-  const key = open ? 'lift_open_v13' : 'lift_lock_v13';
-  const map = makeCanvasTexture(key, 512, 128, (ctx, w, h) => {
+  const key = open ? 'lift_open_v21' : 'lift_lock_v21';
+  if (matCache.has(key)) return matCache.get(key);
+  const tex = makeHiDpiLabelTexture(384, 96, (ctx, w, h) => {
     ctx.fillStyle = open ? '#072b1e' : '#2b0d14';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = open ? '#4cf5a6' : '#ff4d5e';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.lineWidth = 7;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
     ctx.fillStyle = open ? '#4cf5a6' : '#ff7a88';
-    ctx.font = '900 54px system-ui, sans-serif';
+    ctx.font = '900 36px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(open ? '▲ EXTRACT OPEN' : '🔒 EXIT LOCKED', w / 2, h / 2 + 4);
+    ctx.fillText(open ? '▲ EXTRACT OPEN' : '🔒 EXIT LOCKED', w / 2, h / 2 + 2);
   });
-  return new THREE.MeshBasicMaterial({ map });
+  const mat = new THREE.MeshBasicMaterial({ map: tex });
+  matCache.set(key, mat);
+  return mat;
 }
 
 export function cashBillStackMaterial() {
@@ -426,36 +460,42 @@ export function cashBillStackMaterial() {
   return mat;
 }
 
-export function makeFloatingLabel(text, bg = 'rgba(6,12,24,0.95)', fg = '#ffffff', border = '#38e8ff') {
-  const c = document.createElement('canvas');
-  c.width = 640; c.height = 160;
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, c.width, c.height);
+export function makeFloatingLabel(text, bg = 'rgba(6,12,24,0.96)', fg = '#ffffff', border = '#38e8ff') {
+  const tex = makeHiDpiLabelTexture(360, 88, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const pad = 7;
+    const rx = 20;
+    ctx.beginPath();
+    ctx.roundRect(pad, pad, w - pad * 2, h - pad * 2, rx);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = border;
+    ctx.stroke();
 
-  const pad = 14;
-  const rx = 38;
-  ctx.beginPath();
-  ctx.roundRect(pad, pad, c.width - pad * 2, c.height - pad * 2, rx);
-  ctx.fillStyle = bg;
-  ctx.fill();
-  ctx.lineWidth = 9;
-  ctx.strokeStyle = border;
-  ctx.stroke();
-
-  ctx.fillStyle = fg;
-  ctx.font = '900 60px system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, c.width / 2, c.height / 2 + 4);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 4;
+    // Auto-fit crisp bold typography so long labels never clip or blur!
+    let fontSize = 31;
+    ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+    if (typeof ctx.measureText === 'function') {
+      const maxW = w - 34;
+      while (fontSize > 18 && ctx.measureText(text).width > maxW) {
+        fontSize -= 2;
+        ctx.font = `900 ${fontSize}px system-ui, -apple-system, BlinkMacSystemFont, sans-serif`;
+      }
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (typeof ctx.strokeText === 'function') {
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(4, 8, 16, 0.90)';
+      ctx.strokeText(text, w / 2, h / 2 + 1);
+    }
+    ctx.fillStyle = fg;
+    ctx.fillText(text, w / 2, h / 2 + 1);
+  });
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sp = new THREE.Sprite(mat);
-  sp.scale.set(2.45, 0.62, 1);
+  sp.scale.set(2.48, 0.60, 1);
   sp.renderOrder = 20;
   return sp;
 }

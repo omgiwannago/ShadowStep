@@ -763,20 +763,62 @@ class FloorBuilder {
     const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.62, avoid, 2.2);
     const g = new THREE.Group();
     g.position.set(pt.x, 0, pt.z);
-    const box = new THREE.Mesh(makeBeveledBoxGeo(0.76, 1.15, 0.42, 0.04), metalMaterial(0x2d3b50, 0.34, 0.78));
-    box.position.y = 0.78;
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), fuseWarningSignMaterial(false));
-    sign.position.set(0, 0.82, 0.22);
+
+    const steelMat = metalMaterial(0x36465d, 0.34, 0.78);
+    const darkCavityMat = clayMaterial(0x0d1422, 0.85, 0.15);
+    const ceramicMat = clayMaterial(0xeef2f7, 0.35, 0.08);
+    const brassMat = metalMaterial(0xd99b26, 0.24, 0.85);
+
+    // Pedestal conduit stand + recessed steel cabinet housing
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.14, 0.56, 10), metalMaterial(0x232f42, 0.4, 0.8));
+    stand.position.y = 0.28;
+    const cabinet = new THREE.Mesh(makeBeveledBoxGeo(0.92, 1.22, 0.44, 0.04), steelMat);
+    cabinet.position.y = 0.96;
+
+    // Recessed interior cavity bay
+    const cavity = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.86, 0.12), darkCavityMat);
+    cavity.position.set(0, 0.96, 0.19);
+
+    // 3 Cylindrical white ceramic cartridge fuses with gleaming brass end-caps inside the recess
+    for (let i = -1; i <= 1; i++) {
+      const fx = i * 0.20;
+      const fuseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.34, 10), ceramicMat);
+      fuseBody.position.set(fx, 1.04, 0.24);
+      const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.08, 10), brassMat);
+      capTop.position.set(fx, 1.22, 0.24);
+      const capBot = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.08, 10), brassMat);
+      capBot.position.set(fx, 0.86, 0.24);
+      g.add(fuseBody, capTop, capBot);
+    }
+
+    // Hinged left-side breaker door cracked open so ceramic fuses & LEDs are visible
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(-0.44, 0.96, 0.22);
+    doorPivot.rotation.y = -0.44;
+    const doorLeaf = new THREE.Mesh(makeBeveledBoxGeo(0.42, 1.12, 0.05, 0.015), metalMaterial(0x475a75, 0.30, 0.78));
+    doorLeaf.position.set(0.21, 0, 0);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.56), fuseWarningSignMaterial(false));
+    sign.position.set(0.21, 0, 0.032);
+    doorPivot.add(doorLeaf, sign);
+
+    // Top indicator LEDs (green live + amber load -> flip to crimson tripped when snipped!)
+    const ledA = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), glowingMaterial(0x4cf5a6));
+    ledA.position.set(-0.22, 1.48, 0.23);
+    const ledB = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), glowingMaterial(0xffb703));
+    ledB.position.set(-0.04, 1.48, 0.23);
+
     const hitMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.85, 2.25, 1.85),
+      new THREE.BoxGeometry(1.95, 2.35, 1.95),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    hitMesh.position.y = 1.05;
-    const lbl = makeFloatingLabel('✂️ FUSE BOX · TAP', 'rgba(28,22,6,0.95)', '#ffe033', '#ffe033');
-    lbl.scale.set(2.15, 0.52, 1); lbl.position.set(0, 1.88, 0);
-    g.add(box, sign, hitMesh, lbl);
+    hitMesh.position.y = 1.08;
+
+    const lbl = makeFloatingLabel('✂️ BREAKER BOX', 'rgba(28,22,6,0.96)', '#ffe033', '#ffe033');
+    lbl.scale.set(2.25, 0.55, 1); lbl.position.set(0, 2.02, 0);
+
+    g.add(stand, cabinet, cavity, doorPivot, ledA, ledB, hitMesh, lbl, makeContactShadow(0.62, 0.44, 0.42));
     this.root.add(g);
-    this.fuseBoxes.push({ x: pt.x, z: pt.z, mesh: g, hitMesh, sign, label: lbl, used: false, cooldown: 0 });
+    this.fuseBoxes.push({ x: pt.x, z: pt.z, mesh: g, hitMesh, sign, leds: [ledA, ledB], label: lbl, used: false, cooldown: 0 });
   }
 
   // Enforces strict >= 3.0u separation from ALL lockers/hideSpots and other vents!
@@ -1285,16 +1327,16 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
   // Place Chained Multi-Room Objectives
   const code4 = `${1 + Math.floor(rng() * 8)}${Math.floor(rng() * 10)}${Math.floor(rng() * 10)}${1 + Math.floor(rng() * 8)}`;
   if (obj.type === 'keycardCourier') {
-    b.addSabotageTerminal(9.0, -5.6, 'keycard', code4, false, false, true); // Alarm Mainframe requiring Courier Keycard!
+    b.addSabotageTerminal(9.0, -5.6, 'matrix', code4, false, false, true); // Alarm Mainframe: Keycard + Pattern/Key-Routing Matrix!
     b.addArtifact(0, -12.6);
   } else if (obj.type === 'sniperOverwatch') {
-    b.addSabotageTerminal(-9.6, -2.4, 'wire', code4, false, true); // Overwatch Kill-Switch Console!
+    b.addSabotageTerminal(-9.6, -2.4, 'matrix', code4, false, true); // Overwatch Kill-Switch Console!
     b.addArtifact(0, -12.4);
   } else if (obj.type === 'ghostHeist' || obj.type === 'speedExtraction') {
-    b.addSabotageTerminal(-9.2, -3.2, c.biome === 'alien' ? 'conduit' : 'wire', code4, false);
+    b.addSabotageTerminal(-9.2, -3.2, c.biome === 'alien' ? 'conduit' : 'matrix', code4, false);
     b.addArtifact(0, -12.4);
   } else if (obj.type === 'hostageRescue') {
-    b.addSabotageTerminal(-8.8, 2.2, c.biome === 'alien' ? 'conduit' : 'wire', code4, false);
+    b.addSabotageTerminal(-8.8, 2.2, c.biome === 'alien' ? 'conduit' : 'matrix', code4, false);
     b.addHostage(-9.4, -10.2);
     b.addHostage(9.4, -10.4);
   } else if (obj.type === 'sabotage') {
@@ -1307,10 +1349,10 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
     }
     b.addArtifact(0, -12.6);
   } else if (obj.type === 'assassination') {
-    b.addSabotageTerminal(-9.2, -3.4, 'wire', code4, false);
+    b.addSabotageTerminal(-9.2, -3.4, 'matrix', code4, false);
   } else if (obj.type === 'boss') {
-    b.addSabotageTerminal(-9.4, -3.2, c.biome === 'alien' ? 'conduit' : 'wire', code4, true);
-    b.addSabotageTerminal(9.4, -3.2, c.biome === 'alien' ? 'conduit' : 'wire', code4, true);
+    b.addSabotageTerminal(-9.4, -3.2, c.biome === 'alien' ? 'conduit' : 'matrix', code4, true);
+    b.addSabotageTerminal(9.4, -3.2, c.biome === 'alien' ? 'conduit' : 'matrix', code4, true);
   }
 
   // Place Biome-Whitelisted Enemies on WalkableGrid-Validated Patrol Routes (Strictly North of Safe Foyer!)

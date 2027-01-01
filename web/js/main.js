@@ -225,20 +225,27 @@ function showCombatPopup({ x, y, text, color }) {
   el.classList.add('pop-anim');
 }
 
-// MARK: - Interactive Fuse-Box & Sabotage Mini-Games (Animated Two-Half Severable Wires!)
+// MARK: - Interactive Breaker Box (Real Catenary/Verlet Cable Physics) & Key-Routing Matrix Mini-Games
 
 const modalWire = document.getElementById('modal-minigame-wire');
+const modalMatrix = document.getElementById('modal-minigame-matrix');
 const modalKeypad = document.getElementById('modal-minigame-keypad');
 const modalConduit = document.getElementById('modal-minigame-conduit');
 let miniGameInterval = null;
 let miniGameFinishTimer = null;
+let matrixLockoutTimer = null;
+let breakerRaf = 0;
 
 function closeAllMiniGames() {
   clearInterval(miniGameInterval);
   clearTimeout(miniGameFinishTimer);
+  clearTimeout(matrixLockoutTimer);
+  if (breakerRaf) { cancelAnimationFrame(breakerRaf); breakerRaf = 0; }
   miniGameInterval = null;
   miniGameFinishTimer = null;
+  matrixLockoutTimer = null;
   modalWire.classList.add('hidden');
+  if (modalMatrix) modalMatrix.classList.add('hidden');
   modalKeypad.classList.add('hidden');
   modalConduit.classList.add('hidden');
 }
@@ -264,71 +271,530 @@ function openMiniGameModal(cfg) {
   resetJoystickVisual();
   if (cfg.type === 'keypad') openKeypadMiniGame(cfg.passcode || '4829', cfg.discoveredCode);
   else if (cfg.type === 'conduit') openConduitMiniGame();
-  else openWireMiniGame(cfg);
+  else if (cfg.type === 'matrix') openMatrixMiniGame(cfg);
+  else openBreakerCableMiniGame(cfg);
 }
 
-function openWireMiniGame(cfg = {}) {
-  const isFuseBox = Boolean(cfg.isFuseBox);
+// Industrial Recessed Breaker Box: Multi-Segment Bezier/Catenary Cables with Real Cut-Point Splitting,
+// Verlet Gravity Droop/Swing Physics, Exposed Copper Tips & Bursting Spark Particles
+function openBreakerCableMiniGame(cfg = {}) {
   const palette = [
-    { id: 'cyan', label: 'CYAN', freq: '420Hz', color: '#38e8ff' },
-    { id: 'amber', label: 'AMBER', freq: '680Hz', color: '#ffb703' },
-    { id: 'crimson', label: 'CRIMSON', freq: '910Hz', color: '#ff425e' },
-    { id: 'emerald', label: 'EMERALD', freq: '240Hz', color: '#4cf5a6' }
+    { id: 'cyan', label: 'CYAN', freq: '420V', color: '#38e8ff', glow: '#93f4ff', sag: 15 },
+    { id: 'amber', label: 'AMBER', freq: '680V', color: '#ffb703', glow: '#ffe184', sag: 20 },
+    { id: 'crimson', label: 'CRIMSON', freq: '910V', color: '#ff425e', glow: '#ff96a8', sag: 14 },
+    { id: 'emerald', label: 'EMERALD', freq: '240V', color: '#4cf5a6', glow: '#a9fbd4', sag: 18 }
   ];
-  const targetCount = isFuseBox ? 2 : 3;
+  const targetCount = 2;
   const order = [...palette].sort(() => Math.random() - 0.5).slice(0, targetCount);
   const displayWires = [...palette].sort(() => Math.random() - 0.5);
   let stepIdx = 0;
-  let timeLeft = isFuseBox ? 10.0 : 12.0;
+  let timeLeft = 11.0;
   let locked = false;
 
-  document.getElementById('mg-wire-kicker').textContent = isFuseBox ? '✂️ FUSE BOX · POWER BREAKER' : '📡 ALARM MAINFRAME · CIRCUIT CUT';
-  document.getElementById('mg-wire-title').textContent = isFuseBox ? 'SNIP 2 POWER WIRES' : 'SNIP 3 ALARM WIRES';
-  document.getElementById('mg-wire-order').textContent = `SNIP IN ORDER: ${order.map(w => w.label).join(' → ')}`;
+  const kickerEl = document.getElementById('mg-wire-kicker');
+  if (kickerEl) kickerEl.textContent = '⚡ INDUSTRIAL BREAKER BOX · 480V';
+  const orderEl = document.getElementById('mg-wire-order');
+  if (orderEl) orderEl.textContent = `SNIP IN ORDER: ${order.map(w => w.label).join(' → ')}`;
   const timerEl = document.getElementById('mg-wire-timer');
   timerEl.textContent = `${timeLeft.toFixed(1)}s`;
 
+  const ledPwr = document.getElementById('breaker-led-pwr');
+  const ledLoad = document.getElementById('breaker-led-load');
+  if (ledPwr) ledPwr.className = 'breaker-led live';
+  if (ledLoad) ledLoad.className = 'breaker-led warn';
+
+  modalWire.classList.remove('hidden');
+
+  const canvas = document.getElementById('breaker-cable-canvas');
+  const ctx = canvas.getContext('2d');
+  const dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 2));
+  const rect = canvas.getBoundingClientRect();
+  const W = Math.max(210, Math.round(rect.width || 226));
+  const H = Math.max(196, Math.round(rect.height || 208));
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const leftX = 16;
+  const rightX = W - 16;
+  const rowStep = H / (displayWires.length + 1);
+
+  const cables = displayWires.map((w, idx) => {
+    const y0 = Math.round(rowStep * (idx + 1));
+    const ctrlX = W * (0.46 + (idx % 2 === 0 ? -0.05 : 0.05));
+    const ctrlY = y0 + w.sag;
+    return {
+      ...w,
+      idx,
+      y0,
+      p0: { x: leftX, y: y0 },
+      p1: { x: ctrlX, y: ctrlY },
+      p2: { x: rightX, y: y0 },
+      cut: false,
+      wrongCut: false,
+      leftRope: null,
+      rightRope: null,
+      btnEl: null
+    };
+  });
+
+  const sparks = [];
+
+  function sampleQuad(c, t) {
+    const u = 1 - t;
+    return {
+      x: u * u * c.p0.x + 2 * u * t * c.p1.x + t * t * c.p2.x,
+      y: u * u * c.p0.y + 2 * u * t * c.p1.y + t * t * c.p2.y
+    };
+  }
+
+  function buildVerletHalf(c, tStart, tEnd, segments, kickX, kickY) {
+    const pts = [];
+    for (let i = 0; i <= segments; i++) {
+      const f = i / segments;
+      const t = tStart + (tEnd - tStart) * f;
+      const p = sampleQuad(c, t);
+      const freeWeight = f;
+      pts.push({
+        x: p.x,
+        y: p.y,
+        ox: p.x - kickX * freeWeight,
+        oy: p.y - kickY * freeWeight,
+        pinned: i === 0
+      });
+    }
+    let segLen = 0;
+    for (let i = 0; i < segments; i++) {
+      segLen += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+    }
+    return { pts, restLen: Math.max(4, segLen / segments) };
+  }
+
+  function spawnSparks(x, y, color) {
+    for (let i = 0; i < 24; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 48 + Math.random() * 145;
+      sparks.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 35,
+        life: 0.32 + Math.random() * 0.34,
+        maxLife: 0.66,
+        color: i % 3 === 0 ? '#ffffff' : (i % 2 === 0 ? '#fde047' : color)
+      });
+    }
+  }
+
+  function cutCable(cable, cutT = 0.5) {
+    if (locked || cable.cut) return;
+    const tClamped = Math.max(0.22, Math.min(0.78, cutT));
+    const cutPt = sampleQuad(cable, tClamped);
+    cable.cut = true;
+    cable.leftRope = buildVerletHalf(cable, 0, tClamped, 8, -2.2, -1.8);
+    cable.rightRope = buildVerletHalf(cable, 1, tClamped, 8, 2.2, -1.8);
+    spawnSparks(cutPt.x, cutPt.y, cable.color);
+    soundEngine.play('wireSnip', 0.95);
+
+    if (cable.btnEl) {
+      cable.btnEl.classList.add('cut');
+      cable.btnEl.innerHTML = `<span>${cable.label}</span><small>CUT</small>`;
+    }
+
+    if (cable.id === order[stepIdx].id) {
+      stepIdx += 1;
+      if (stepIdx === 1 && ledLoad) ledLoad.className = 'breaker-led tripped';
+      if (stepIdx >= order.length) {
+        locked = true;
+        if (ledPwr) ledPwr.className = 'breaker-led tripped';
+        if (ledLoad) ledLoad.className = 'breaker-led tripped';
+        clearInterval(miniGameInterval);
+        // Keep physics alive for 560ms so player watches both severed cable halves droop & spark!
+        miniGameFinishTimer = setTimeout(() => finishMiniGame(true), 560);
+      }
+    } else {
+      cable.wrongCut = true;
+      locked = true;
+      soundEngine.play('keypadError', 0.88);
+      clearInterval(miniGameInterval);
+      miniGameFinishTimer = setTimeout(() => finishMiniGame(false), 380);
+    }
+  }
+
+  function stepRope(rope, dt) {
+    if (!rope) return;
+    const grav = 680 * dt * dt;
+    const damp = 0.985;
+    for (const p of rope.pts) {
+      if (p.pinned) continue;
+      const vx = (p.x - p.ox) * damp;
+      const vy = (p.y - p.oy) * damp;
+      p.ox = p.x;
+      p.oy = p.y;
+      p.x += vx;
+      p.y += vy + grav;
+    }
+    for (let iter = 0; iter < 5; iter++) {
+      for (let i = 0; i < rope.pts.length - 1; i++) {
+        const a = rope.pts[i];
+        const b = rope.pts[i + 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.0001;
+        const diff = (dist - rope.restLen) / dist;
+        if (a.pinned) {
+          b.x -= dx * diff;
+          b.y -= dy * diff;
+        } else {
+          a.x += dx * diff * 0.5;
+          a.y += dy * diff * 0.5;
+          b.x -= dx * diff * 0.5;
+          b.y -= dy * diff * 0.5;
+        }
+      }
+      for (const p of rope.pts) {
+        if (p.pinned) continue;
+        if (p.y > H - 6) p.y = H - 6;
+        if (p.x < 8) p.x = 8;
+        if (p.x > W - 8) p.x = W - 8;
+      }
+    }
+  }
+
+  function drawRope(rope, color, glow) {
+    if (!rope || rope.pts.length < 2) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Dark insulation shadow
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.lineWidth = 8.5;
+    ctx.beginPath();
+    ctx.moveTo(rope.pts[0].x, rope.pts[0].y + 2);
+    for (let i = 1; i < rope.pts.length; i++) ctx.lineTo(rope.pts[i].x, rope.pts[i].y + 2);
+    ctx.stroke();
+
+    // Colored rubber jacket
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 5.5;
+    ctx.beginPath();
+    ctx.moveTo(rope.pts[0].x, rope.pts[0].y);
+    for (let i = 1; i < rope.pts.length; i++) ctx.lineTo(rope.pts[i].x, rope.pts[i].y);
+    ctx.stroke();
+
+    // Specular highlight along jacket
+    ctx.strokeStyle = glow;
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.65;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Exposed copper strands at the severed tip
+    const tip = rope.pts[rope.pts.length - 1];
+    const prev = rope.pts[rope.pts.length - 2];
+    const ang = Math.atan2(tip.y - prev.y, tip.x - prev.x);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.8;
+    for (const spread of [-0.26, 0, 0.26]) {
+      ctx.beginPath();
+      ctx.moveTo(tip.x, tip.y);
+      ctx.lineTo(tip.x + Math.cos(ang + spread) * 6.5, tip.y + Math.sin(ang + spread) * 6.5);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawLug(x, y) {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(x - 7, y - 8, 14, 16);
+    ctx.fillStyle = '#d99b26';
+    ctx.beginPath();
+    ctx.arc(x, y, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x - 3, y - 2);
+    ctx.lineTo(x + 3, y + 2);
+    ctx.stroke();
+  }
+
+  let lastTs = performance.now();
+  function renderBreakerFrame(now) {
+    const dt = Math.min(0.032, Math.max(0.008, (now - lastTs) / 1000));
+    lastTs = now;
+
+    // Recessed dark metal backplate + vertical DIN rails
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#09101d';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#141f33';
+    ctx.fillRect(6, 6, 20, H - 12);
+    ctx.fillRect(W - 26, 6, 20, H - 12);
+    ctx.strokeStyle = 'rgba(148,163,184,0.12)';
+    ctx.lineWidth = 1;
+    for (let x = 44; x < W - 36; x += 28) {
+      ctx.beginPath();
+      ctx.moveTo(x, 10);
+      ctx.lineTo(x, H - 10);
+      ctx.stroke();
+    }
+
+    // Subtle live current hum oscillation on intact cables
+    const humT = now * 0.004;
+    for (const c of cables) {
+      drawLug(c.p0.x, c.p0.y);
+      drawLug(c.p2.x, c.p2.y);
+
+      if (!c.cut) {
+        const humY = Math.sin(humT + c.idx * 1.4) * 1.2;
+        ctx.save();
+        ctx.lineCap = 'round';
+        // Drop shadow
+        ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.moveTo(c.p0.x, c.p0.y + 3);
+        ctx.quadraticCurveTo(c.p1.x, c.p1.y + humY + 3, c.p2.x, c.p2.y + 3);
+        ctx.stroke();
+        // Main insulated catenary cable
+        ctx.strokeStyle = c.color;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(c.p0.x, c.p0.y);
+        ctx.quadraticCurveTo(c.p1.x, c.p1.y + humY, c.p2.x, c.p2.y);
+        ctx.stroke();
+        // Highlight sheen
+        ctx.strokeStyle = c.glow;
+        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.moveTo(c.p0.x, c.p0.y - 1.2);
+        ctx.quadraticCurveTo(c.p1.x, c.p1.y + humY - 1.2, c.p2.x, c.p2.y - 1.2);
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        stepRope(c.leftRope, dt);
+        stepRope(c.rightRope, dt);
+        drawRope(c.leftRope, c.color, c.glow);
+        drawRope(c.rightRope, c.color, c.glow);
+      }
+    }
+
+    // Update & render spark bursts
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i];
+      s.life -= dt;
+      if (s.life <= 0) { sparks.splice(i, 1); continue; }
+      s.vy += 420 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      if (s.y > H - 4) { s.y = H - 4; s.vy *= -0.35; s.vx *= 0.7; }
+      const alpha = Math.max(0, Math.min(1, s.life / s.maxLife));
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x - s.vx * 0.025, s.y - s.vy * 0.025);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    breakerRaf = requestAnimationFrame(renderBreakerFrame);
+  }
+  breakerRaf = requestAnimationFrame(renderBreakerFrame);
+
+  // Direct canvas click/tap on any Bezier cable slices it right where tapped!
+  canvas.onpointerdown = (ev) => {
+    if (locked) return;
+    ev.preventDefault();
+    const b = canvas.getBoundingClientRect();
+    const cx = ((ev.clientX - b.left) / Math.max(1, b.width)) * W;
+    const cy = ((ev.clientY - b.top) / Math.max(1, b.height)) * H;
+    let bestCable = null;
+    let bestDist = 24;
+    let bestT = 0.5;
+    for (const c of cables) {
+      if (c.cut) continue;
+      for (let i = 1; i <= 19; i++) {
+        const t = i / 20;
+        const p = sampleQuad(c, t);
+        const d = Math.hypot(cx - p.x, cy - p.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestCable = c;
+          bestT = t;
+        }
+      }
+    }
+    if (bestCable) cutCable(bestCable, bestT);
+  };
+
+  // Side quick-snip buttons (accessible labels + guaranteed tap targets on narrow screens)
   const listEl = document.getElementById('mg-wire-list');
   listEl.innerHTML = '';
-  displayWires.forEach(w => {
+  cables.forEach(c => {
     const btn = document.createElement('button');
-    btn.className = 'wire-btn';
-    btn.dataset.wireId = w.id;
-    btn.innerHTML = `
-      <span class="wire-label-tag" style="color:${w.color}">${w.label}</span>
-      <span class="wire-track">
-        <span class="wire-half wire-half-l" style="--wire-col:${w.color}"></span>
-        <span class="wire-half wire-half-r" style="--wire-col:${w.color}"></span>
-        <span class="wire-spark"></span>
-      </span>
-      <span class="wire-status-tag">${w.freq}</span>
-    `;
-    btn.addEventListener('click', () => {
-      if (locked || btn.classList.contains('cut')) return;
-      soundEngine.play('wireSnip', 0.95);
-      if (w.id === order[stepIdx].id) {
-        btn.classList.add('cut');
-        const statusEl = btn.querySelector('.wire-status-tag');
-        if (statusEl) statusEl.textContent = 'CUT';
-        stepIdx += 1;
-        if (stepIdx >= order.length) {
-          locked = true;
-          clearInterval(miniGameInterval);
-          // Brief 340ms showcase so player visibly sees the final wire split into two dangling halves + spark!
-          miniGameFinishTimer = setTimeout(() => finishMiniGame(true), 340);
-        }
-      } else {
-        locked = true;
-        btn.classList.add('cut');
-        soundEngine.play('keypadError', 0.85);
-        clearInterval(miniGameInterval);
-        miniGameFinishTimer = setTimeout(() => finishMiniGame(false), 260);
-      }
-    });
+    btn.className = 'breaker-snip-btn';
+    btn.dataset.wireId = c.id;
+    btn.style.borderColor = c.color;
+    btn.innerHTML = `<span style="color:${c.color}">${c.label}</span><small>✂ ${c.freq}</small>`;
+    btn.addEventListener('click', () => cutCable(c, 0.45 + Math.random() * 0.1));
+    c.btnEl = btn;
     listEl.appendChild(btn);
   });
 
-  modalWire.classList.remove('hidden');
+  miniGameInterval = setInterval(() => {
+    timeLeft = Math.max(0, timeLeft - 0.1);
+    timerEl.textContent = `${timeLeft.toFixed(1)}s`;
+    if (timeLeft <= 0) finishMiniGame(false);
+  }, 100);
+}
+
+// Mainframe Pattern / Key-Routing Matrix Mini-Game (Distinct from Breaker Wire-Cut & Alien Conduit)
+function openMatrixMiniGame(cfg = {}) {
+  const labels = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'];
+  const indices = [0, 1, 2, 3, 4, 5, 6, 7, 8].sort(() => Math.random() - 0.5);
+  const seq = indices.slice(0, 4);
+  const firewalls = new Set(indices.slice(4, 6));
+  const routed = [];
+  let stepIdx = 0;
+  let timeLeft = 13.0;
+  let boardLocked = false;
+  let finished = false;
+
+  const kickerEl = document.getElementById('mg-matrix-kicker');
+  const titleEl = document.getElementById('mg-matrix-title');
+  const timerEl = document.getElementById('mg-matrix-timer');
+  const seqEl = document.getElementById('mg-matrix-seq');
+  const lockEl = document.getElementById('mg-matrix-lockout');
+  const boardEl = document.getElementById('mg-matrix-board');
+  const svgEl = document.getElementById('matrix-trace-svg');
+  const gridEl = document.getElementById('mg-matrix-grid');
+
+  if (kickerEl) kickerEl.textContent = '📡 MAINFRAME · KEY ROUTING MATRIX';
+  if (titleEl) titleEl.textContent = 'TRACE 4-NODE KEY ROUTE';
+  timerEl.textContent = `${timeLeft.toFixed(1)}s`;
+  lockEl.classList.add('hidden');
+  boardEl.classList.remove('locked');
+
+  function nodeCenter(idx) {
+    const col = idx % 3;
+    const row = Math.floor(idx / 3);
+    // Matches 3x3 grid inside 300x300 SVG coordinate space
+    return { x: 54 + col * 96, y: 54 + row * 96 };
+  }
+
+  function renderTraceSvg() {
+    svgEl.innerHTML = '';
+    const ns = 'http://www.w3.org/2000/svg';
+    // Faint guide dashed path for remaining route
+    for (let i = 0; i < routed.length - 1; i++) {
+      const a = nodeCenter(routed[i]);
+      const b = nodeCenter(routed[i + 1]);
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', String(a.x));
+      line.setAttribute('y1', String(a.y));
+      line.setAttribute('x2', String(b.x));
+      line.setAttribute('y2', String(b.y));
+      line.setAttribute('stroke', routed.length === seq.length ? '#4cf5a6' : '#38e8ff');
+      line.setAttribute('stroke-width', '6');
+      line.setAttribute('stroke-linecap', 'round');
+      svgEl.appendChild(line);
+    }
+  }
+
+  function renderSequenceBar() {
+    seqEl.innerHTML = '';
+    seq.forEach((cellIdx, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'matrix-seq-chip' + (i < stepIdx ? ' done' : i === stepIdx ? ' active' : '');
+      chip.textContent = `${i + 1}:${labels[cellIdx]}`;
+      seqEl.appendChild(chip);
+    });
+  }
+
+  const nodeButtons = [];
+  function refreshNodeClasses() {
+    nodeButtons.forEach((btn, idx) => {
+      const seqPos = seq.indexOf(idx);
+      const isFirewall = firewalls.has(idx);
+      const isRouted = routed.includes(idx);
+      const isNext = !finished && seqPos === stepIdx;
+      btn.className = 'matrix-node'
+        + (isFirewall ? ' firewall' : '')
+        + (seqPos >= 0 ? ' target' : '')
+        + (isRouted ? ' routed' : '')
+        + (isNext ? ' next' : '');
+    });
+  }
+
+  function triggerLockout(btn, isFirewall) {
+    boardLocked = true;
+    timeLeft = Math.max(0.5, timeLeft - 0.8);
+    timerEl.textContent = `${timeLeft.toFixed(1)}s`;
+    btn.classList.add('wrong');
+    boardEl.classList.add('locked');
+    lockEl.textContent = isFirewall ? '🛡️ FIREWALL HIT · LOCKED 0.9s' : '⚠ OUT OF ORDER · LOCKED 0.9s';
+    lockEl.classList.remove('hidden');
+    soundEngine.play('keypadError', 0.85);
+    clearTimeout(matrixLockoutTimer);
+    matrixLockoutTimer = setTimeout(() => {
+      boardLocked = false;
+      btn.classList.remove('wrong');
+      boardEl.classList.remove('locked');
+      lockEl.classList.add('hidden');
+    }, 900);
+  }
+
+  gridEl.innerHTML = '';
+  for (let idx = 0; idx < 9; idx++) {
+    const seqPos = seq.indexOf(idx);
+    const isFirewall = firewalls.has(idx);
+    const btn = document.createElement('button');
+    btn.dataset.nodeIdx = String(idx);
+    btn.dataset.nodeLabel = labels[idx];
+    if (isFirewall) {
+      btn.dataset.role = 'firewall';
+      btn.innerHTML = `<span>🛡️</span><span style="font-size:10px">${labels[idx]}</span>`;
+    } else if (seqPos >= 0) {
+      btn.dataset.role = 'target';
+      btn.dataset.step = String(seqPos + 1);
+      btn.innerHTML = `<span class="node-step">${seqPos + 1}</span><span>${labels[idx]}</span>`;
+    } else {
+      btn.dataset.role = 'decoy';
+      btn.innerHTML = `<span>${labels[idx]}</span>`;
+    }
+
+    btn.addEventListener('click', () => {
+      if (finished || boardLocked) return;
+      if (idx === seq[stepIdx]) {
+        routed.push(idx);
+        stepIdx += 1;
+        soundEngine.play('keypadBeep', 0.85);
+        renderSequenceBar();
+        refreshNodeClasses();
+        renderTraceSvg();
+        if (stepIdx >= seq.length) {
+          finished = true;
+          clearInterval(miniGameInterval);
+          miniGameFinishTimer = setTimeout(() => finishMiniGame(true), 280);
+        }
+      } else if (!routed.includes(idx)) {
+        triggerLockout(btn, isFirewall);
+      }
+    });
+
+    nodeButtons.push(btn);
+    gridEl.appendChild(btn);
+  }
+
+  renderSequenceBar();
+  refreshNodeClasses();
+  renderTraceSvg();
+  modalMatrix.classList.remove('hidden');
+
   miniGameInterval = setInterval(() => {
     timeLeft = Math.max(0, timeLeft - 0.1);
     timerEl.textContent = `${timeLeft.toFixed(1)}s`;
@@ -401,6 +867,8 @@ function openConduitMiniGame() {
 }
 
 document.getElementById('btn-wire-abort').addEventListener('click', abortMiniGame);
+const btnMatrixAbort = document.getElementById('btn-matrix-abort');
+if (btnMatrixAbort) btnMatrixAbort.addEventListener('click', abortMiniGame);
 document.getElementById('btn-keypad-abort').addEventListener('click', abortMiniGame);
 document.getElementById('btn-conduit-abort').addEventListener('click', abortMiniGame);
 
@@ -1520,7 +1988,7 @@ if ('serviceWorker' in navigator) {
     }
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=20')
+    navigator.serviceWorker.register('./sw.js?v=21')
       .then((reg) => { reg.update().catch(() => {}); })
       .catch(() => {});
   });

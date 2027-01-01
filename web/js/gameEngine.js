@@ -29,10 +29,11 @@ export class GameEngine {
       || window.innerWidth <= 900;
     this.debugPerf = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug') === '1';
     this.perfStats = { maxFrameMs: 0, spikesOver28ms: 0, frames: 0 };
+    this.watchdogRecoveries = 0;
     this.frameCounter = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.15 : 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.4 : 1.75));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // On mobile, grounded contact shadows under every character/prop avoid jagged BasicShadowMap stripes & save fragment GPU cost!
     // On desktop, bake PCFSoftShadowMap ONCE per floor load (0ms/frame runtime shadow pass!).
@@ -2109,6 +2110,7 @@ export class GameEngine {
     f.cooldown = 16.0;
     f.used = true;
     if (f.sign) f.sign.material = fuseWarningSignMaterial(true);
+    if (f.leds) f.leds.forEach(l => l.material.color.setHex(0xff3b5c));
     if (f.label) f.label.visible = false;
     const dur = 9.0 + (this.hasPerk('blackoutAmp') ? 4.0 : 0);
     this.blackoutRem = Math.max(this.blackoutRem, dur);
@@ -2132,6 +2134,10 @@ export class GameEngine {
         if (f.cooldown <= 0 && f.used) {
           f.used = false;
           if (f.sign) f.sign.material = fuseWarningSignMaterial(false);
+          if (f.leds) {
+            if (f.leds[0]) f.leds[0].material.color.setHex(0x4cf5a6);
+            if (f.leds[1]) f.leds[1].material.color.setHex(0xffb703);
+          }
           if (f.label) f.label.visible = true;
         }
       }
@@ -2461,6 +2467,18 @@ export class GameEngine {
       }
 
       let movedNow = false;
+      const inAttackWindup = bossOverride
+        || e.bossPhase === 'retaliate'
+        || e.bossPhase === 'stagger'
+        || e.suspicion >= 0.85;
+
+      // Classify explicit guard AI state for the >3.0s standing-still watchdog
+      if (inAttackWindup) e.aiState = 'ATTACK_WINDUP';
+      else if (e.escortingHostage && e.escortingHostage.state === 'recaptured') e.aiState = 'ESCORT';
+      else if (this.redAlertRem > 0.05 || e.highAlertTimer > 0.05) e.aiState = e.investigateTarget ? 'SEARCH' : 'ALERT';
+      else if (e.waypoints.length > 1 || e.patrolPath.length > 0) e.aiState = 'PATROL';
+      else e.aiState = 'IDLE';
+
       if (!bossOverride) {
         // Escorting a recaptured hostage back to their cell takes priority over regular patrol!
         if (e.escortingHostage && e.escortingHostage.state === 'recaptured') {
@@ -2499,7 +2517,7 @@ export class GameEngine {
               movedNow = true;
             }
 
-            // Guard Stuck-Detector (budgeted to max 1 A* path per frame!)
+            // Short-horizon stuck-detector (1.5s, budgeted to max 1 A* path per frame!)
             e.stuckTimer += dt;
             if (e.stuckTimer >= 1.5 && pathBudget > 0) {
               const disp = Math.hypot(e.x - e.stuckCheckX, e.z - e.stuckCheckZ);
@@ -2525,6 +2543,63 @@ export class GameEngine {
             e.yaw = e.baseYaw + Math.sin(this.floorTime * e.sweepSpeed) * e.sweepArc;
           }
         }
+      }
+
+      // Per-Guard AI Watchdog (>3.0s standing still in IDLE / ALERT / SEARCH / PATROL outside attack wind-up!)
+      const isStationarySniper = e.isOverwatchSniper || e.archetype === 'laserSniper';
+      if (!isStationarySniper && !inAttackWindup) {
+        if (e.watchdogX === undefined) {
+          e.watchdogX = e.x; e.watchdogZ = e.z; e.watchdogTimer = 0;
+        }
+        const wDisp = Math.hypot(e.x - e.watchdogX, e.z - e.watchdogZ);
+        if (wDisp >= 0.15) {
+          e.watchdogX = e.x;
+          e.watchdogZ = e.z;
+          e.watchdogTimer = 0;
+        } else {
+          e.watchdogTimer = (e.watchdogTimer || 0) + dt;
+          if (e.watchdogTimer > 3.0) {
+            this.watchdogRecoveries += 1;
+            const prevState = e.aiState || 'IDLE';
+            console.warn(`[ShadowStep AIWatchdog] Guard ${e.id} (${e.archetype}) stalled in ${prevState} for ${e.watchdogTimer.toFixed(1)}s — forcing re-path to next valid walkableGrid waypoint.`);
+            e.investigateTarget = null;
+            e.patrolPath = [];
+            const grid = this.floor.walkableGrid;
+            const safeNow = grid.nearestWalkable(e.x, e.z, e.radius);
+            if (!this.isInSafeZone(safeNow.x, safeNow.z)) { e.x = safeNow.x; e.z = safeNow.z; }
+
+            // Ensure at least 2 valid walkable waypoints so even single-node IDLE guards resume patrol cleanly!
+            if (e.waypoints.length <= 1) {
+              const offsetDirs = [[4.2, 0], [-4.2, 0], [0, -4.2], [0, 4.2], [3.2, -3.2], [-3.2, -3.2]];
+              for (const [ox, oz] of offsetDirs) {
+                const cand = grid.nearestWalkable(e.x + ox, e.z + oz, e.radius);
+                if (!this.isInSafeZone(cand.x, cand.z) && Math.hypot(cand.x - e.x, cand.z - e.z) >= 2.2) {
+                  e.waypoints = [{ x: e.x, z: e.z }, { x: cand.x, z: cand.z }];
+                  e.wpIndex = 1;
+                  break;
+                }
+              }
+            } else {
+              e.wpIndex = (e.wpIndex + 1) % e.waypoints.length;
+            }
+            const nextWp = e.waypoints[e.wpIndex];
+            if (nextWp) {
+              const validWp = grid.nearestWalkable(nextWp.x, nextWp.z, e.radius);
+              e.waypoints[e.wpIndex] = validWp;
+              const rePath = grid.findPath(e.x, e.z, validWp.x, validWp.z);
+              if (rePath && rePath.length > 1) e.patrolPath = rePath;
+            }
+            e.aiState = 'PATROL';
+            e.watchdogX = e.x;
+            e.watchdogZ = e.z;
+            e.watchdogTimer = 0;
+            e.stuckTimer = 0;
+          }
+        }
+      } else {
+        e.watchdogTimer = 0;
+        e.watchdogX = e.x;
+        e.watchdogZ = e.z;
       }
 
       // Drone / Orbital Eye Periodic Sonar Ping (Pooled Animated Shader Ripple ONLY on ping!)

@@ -334,7 +334,7 @@ export class MissionController {
     this.engine.cb.onMiniGameOpen?.({ type: 'fuseCut', isFuseBox: true });
   }
 
-  // Clean decoupled Terminal / Keycard Mini-Game Lifecycle!
+  // Clean decoupled Terminal / Mainframe Mini-Game Lifecycle!
   openMiniGame(terminal) {
     if (this.activeMiniGame || terminal.hacked || terminal.stepBackCooldown > 0) return;
     if (terminal.requiresKeycard && !this.hasCourierKeycard) {
@@ -343,20 +343,18 @@ export class MissionController {
       this.engine.cb.onBanner?.('🔑 KEYCARD REQUIRED · KO THE GOLD COURIER!', 1900);
       return;
     }
-    // Alarm Mainframe instant keycard swipe when Courier Keycard is already held!
-    if (terminal.requiresKeycard && this.hasCourierKeycard) {
-      this.activeMiniGame = { terminal, type: 'keycardSwipe' };
-      this.completeMiniGame(true);
-      return;
-    }
+    const mgType = terminal.miniGame === 'wire' || terminal.miniGame === 'keycard' ? 'matrix' : (terminal.miniGame || 'matrix');
     this.activeMiniGame = {
       terminal,
-      type: terminal.miniGame,
+      type: mgType,
       passcode: terminal.passcode || this.discoveredCode || '4829'
     };
     this.engine.setPlayState('MINIGAME');
     this.engine.cb.onMiniGameOpen?.({
-      type: terminal.miniGame,
+      type: mgType,
+      isMainframe: Boolean(terminal.requiresKeycard),
+      isRelay: Boolean(terminal.isRelay),
+      isOverwatch: Boolean(terminal.isOverwatchKillSwitch),
       passcode: terminal.passcode,
       discoveredCode: this.discoveredCode
     });
