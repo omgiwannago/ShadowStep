@@ -63,6 +63,7 @@ const BRIEFING_DURATION_MS = 6000;
 
 function iconForObjective(obj, biome) {
   if (!obj) return '🎯';
+  if (obj.type === 'keycardCourier') return '🔑';
   if (obj.type === 'sniperOverwatch') return '🎯';
   if (obj.type === 'ghostHeist') return '👻';
   if (obj.type === 'hostageRescue') return '🆘';
@@ -89,7 +90,7 @@ function showFloorBriefing(data) {
   hudGoalBtn.classList.remove('pulse');
   void hudGoalBtn.offsetWidth;
   hudGoalBtn.classList.add('pulse');
-  renderMissionChecklist({ objectiveDone: false, freedHostages: 0, discoveredCode: null, hacksDone: 0, artifactsCollected: 0, relaysDisabled: 0, overwatchDisabled: false, snipersRemaining: 0 });
+  renderMissionChecklist({ objectiveDone: false, freedHostages: 0, discoveredCode: null, hacksDone: 0, artifactsCollected: 0, relaysDisabled: 0, overwatchDisabled: false, snipersRemaining: 0, hasCourierKeycard: false });
 
   if (data.isReplay) { closeBriefingOverlay(false); return; }
 
@@ -140,7 +141,7 @@ btnBriefStart.addEventListener('click', (e) => {
 function renderMissionChecklist(h) {
   if (!currentMission) return;
   const obj = currentMission.objective || {};
-  const key = `${currentMission.title}|${h.objectiveDone}|${h.freedHostages}|${h.discoveredCode || ''}|${h.hacksDone}|${h.artifactsCollected}|${h.relaysDisabled}|${h.overwatchDisabled}|${h.snipersRemaining}`;
+  const key = `${currentMission.title}|${h.objectiveDone}|${h.freedHostages}|${h.discoveredCode || ''}|${h.hacksDone}|${h.artifactsCollected}|${h.relaysDisabled}|${h.overwatchDisabled}|${h.snipersRemaining}|${h.hasCourierKeycard}`;
   if (key === lastChecklistKey) return;
   lastChecklistKey = key;
 
@@ -151,6 +152,17 @@ function renderMissionChecklist(h) {
     const isLast = idx === items.length - 1;
     if (isLast) {
       done = false;
+    } else if (obj.type === 'keycardCourier') {
+      if (idx === 0) {
+        done = Boolean(h.hasCourierKeycard);
+        suffix = done ? ' ✓' : '';
+      } else if (idx === 1) {
+        done = (h.hacksDone || 0) >= (obj.targetHacks || 1);
+        suffix = ` (${h.hacksDone || 0}/${obj.targetHacks || 1})`;
+      } else {
+        done = (h.artifactsCollected || 0) >= (obj.targetArtifacts || 1);
+        suffix = ` (${h.artifactsCollected || 0}/${obj.targetArtifacts || 1})`;
+      }
     } else if (obj.type === 'sniperOverwatch') {
       if (idx === 0) {
         done = Boolean(h.overwatchDisabled) || (h.snipersRemaining === 0 && (h.hacksDone || 0) > 0);
@@ -195,16 +207,37 @@ function renderMissionChecklist(h) {
   }).join('');
 }
 
-// MARK: - Interactive Sabotage Mini-Games with Guaranteed Clean Step-Back Flow!
+// MARK: - Zero-Allocation Floating Combat Popups (4 Pre-Allocated DOM Nodes)
+
+const combatPopupNodes = Array.from(document.querySelectorAll('#combat-popup-layer .combat-popup'));
+let combatPopupCursor = 0;
+
+function showCombatPopup({ x, y, text, color }) {
+  if (!combatPopupNodes.length) return;
+  const el = combatPopupNodes[combatPopupCursor % combatPopupNodes.length];
+  combatPopupCursor += 1;
+  el.textContent = text;
+  el.style.color = color || '#4cf5a6';
+  el.style.setProperty('--px', `${Math.round(x - 24)}px`);
+  el.style.setProperty('--py', `${Math.round(y - 12)}px`);
+  el.classList.remove('hidden', 'pop-anim');
+  void el.offsetWidth;
+  el.classList.add('pop-anim');
+}
+
+// MARK: - Interactive Fuse-Box & Sabotage Mini-Games (Animated Two-Half Severable Wires!)
 
 const modalWire = document.getElementById('modal-minigame-wire');
 const modalKeypad = document.getElementById('modal-minigame-keypad');
 const modalConduit = document.getElementById('modal-minigame-conduit');
 let miniGameInterval = null;
+let miniGameFinishTimer = null;
 
 function closeAllMiniGames() {
   clearInterval(miniGameInterval);
+  clearTimeout(miniGameFinishTimer);
   miniGameInterval = null;
+  miniGameFinishTimer = null;
   modalWire.classList.add('hidden');
   modalKeypad.classList.add('hidden');
   modalConduit.classList.add('hidden');
@@ -215,7 +248,7 @@ function finishMiniGame(success) {
   engine.missionCtrl.completeMiniGame(success);
 }
 
-// HARD FIX #2: Cleanly closes overlay, unlocks input (inputLocked = false), restores state = 'PLAYING', refunds partial progress!
+// HARD FIX: Cleanly closes overlay, unlocks input (inputLocked = false), restores state = 'PLAYING', refunds partial progress!
 function abortMiniGame() {
   closeAllMiniGames();
   keys.clear();
@@ -226,23 +259,32 @@ function abortMiniGame() {
 
 function openMiniGameModal(cfg) {
   closeAllMiniGames();
+  keys.clear();
+  joyTouchId = null;
+  resetJoystickVisual();
   if (cfg.type === 'keypad') openKeypadMiniGame(cfg.passcode || '4829', cfg.discoveredCode);
   else if (cfg.type === 'conduit') openConduitMiniGame();
-  else openWireMiniGame();
+  else openWireMiniGame(cfg);
 }
 
-function openWireMiniGame() {
+function openWireMiniGame(cfg = {}) {
+  const isFuseBox = Boolean(cfg.isFuseBox);
   const palette = [
     { id: 'cyan', label: 'CYAN', freq: '420Hz', color: '#38e8ff' },
     { id: 'amber', label: 'AMBER', freq: '680Hz', color: '#ffb703' },
     { id: 'crimson', label: 'CRIMSON', freq: '910Hz', color: '#ff425e' },
     { id: 'emerald', label: 'EMERALD', freq: '240Hz', color: '#4cf5a6' }
   ];
-  const order = [...palette].sort(() => Math.random() - 0.5).slice(0, 3);
+  const targetCount = isFuseBox ? 2 : 3;
+  const order = [...palette].sort(() => Math.random() - 0.5).slice(0, targetCount);
   const displayWires = [...palette].sort(() => Math.random() - 0.5);
-  let stepIdx = 0, timeLeft = 12.0;
+  let stepIdx = 0;
+  let timeLeft = isFuseBox ? 10.0 : 12.0;
+  let locked = false;
 
-  document.getElementById('mg-wire-order').textContent = `CUT ORDER: ${order.map(w => w.label).join(' → ')}`;
+  document.getElementById('mg-wire-kicker').textContent = isFuseBox ? '✂️ FUSE BOX · POWER BREAKER' : '📡 ALARM MAINFRAME · CIRCUIT CUT';
+  document.getElementById('mg-wire-title').textContent = isFuseBox ? 'SNIP 2 POWER WIRES' : 'SNIP 3 ALARM WIRES';
+  document.getElementById('mg-wire-order').textContent = `SNIP IN ORDER: ${order.map(w => w.label).join(' → ')}`;
   const timerEl = document.getElementById('mg-wire-timer');
   timerEl.textContent = `${timeLeft.toFixed(1)}s`;
 
@@ -251,16 +293,36 @@ function openWireMiniGame() {
   displayWires.forEach(w => {
     const btn = document.createElement('button');
     btn.className = 'wire-btn';
-    btn.innerHTML = `<span>${w.label}</span><span class="wire-line" style="background:${w.color};color:${w.color}"></span><span>${w.freq}</span>`;
+    btn.dataset.wireId = w.id;
+    btn.innerHTML = `
+      <span class="wire-label-tag" style="color:${w.color}">${w.label}</span>
+      <span class="wire-track">
+        <span class="wire-half wire-half-l" style="--wire-col:${w.color}"></span>
+        <span class="wire-half wire-half-r" style="--wire-col:${w.color}"></span>
+        <span class="wire-spark"></span>
+      </span>
+      <span class="wire-status-tag">${w.freq}</span>
+    `;
     btn.addEventListener('click', () => {
-      if (btn.classList.contains('cut')) return;
+      if (locked || btn.classList.contains('cut')) return;
       soundEngine.play('wireSnip', 0.95);
       if (w.id === order[stepIdx].id) {
         btn.classList.add('cut');
+        const statusEl = btn.querySelector('.wire-status-tag');
+        if (statusEl) statusEl.textContent = 'CUT';
         stepIdx += 1;
-        if (stepIdx >= order.length) finishMiniGame(true);
+        if (stepIdx >= order.length) {
+          locked = true;
+          clearInterval(miniGameInterval);
+          // Brief 340ms showcase so player visibly sees the final wire split into two dangling halves + spark!
+          miniGameFinishTimer = setTimeout(() => finishMiniGame(true), 340);
+        }
       } else {
-        finishMiniGame(false);
+        locked = true;
+        btn.classList.add('cut');
+        soundEngine.play('keypadError', 0.85);
+        clearInterval(miniGameInterval);
+        miniGameFinishTimer = setTimeout(() => finishMiniGame(false), 260);
       }
     });
     listEl.appendChild(btn);
@@ -350,13 +412,14 @@ const engine = new GameEngine(document.getElementById('game-canvas'), {
   onMiniGameOpen: (cfg) => openMiniGameModal(cfg),
   onRecenterVisible: (show) => document.getElementById('btn-recenter').classList.toggle('hidden', !show),
   onHUD: (h) => renderHUD(h),
+  onPopup: (p) => showCombatPopup(p),
+  onHandlerShopOpen: (info) => openHandlerShopModal(info),
   onPerkOffer: (floorCleared, perks) => showPerkModal(floorCleared, perks),
-  onLowHpOffer: () => openSupplyModal(),
   onPlayerDowned: (info) => openDownedModal(info),
   onRunFinished: (victory, reason, run, forfeited = false) => finishRun(victory, reason, run, forfeited)
 });
 
-// Expose debug handle for automated browser verification of keycard step-back & state!
+// Expose debug handle for automated browser verification!
 window.__SHADOW_STEP__ = { engine, progression, abortMiniGame, openMiniGameModal };
 
 // MARK: - Screen Routing
@@ -629,6 +692,7 @@ document.getElementById('btn-pc-buy').addEventListener('click', () => {
 // MARK: - HUD Rendering
 
 const hudFloor = document.getElementById('hud-floor');
+const hudGuards = document.getElementById('hud-guards');
 const hudCash = document.getElementById('hud-cash');
 const hudCombo = document.getElementById('hud-combo');
 const hudComboBar = document.getElementById('hud-combo-bar');
@@ -659,19 +723,20 @@ const hudArmorFill = document.getElementById('hud-armor-fill');
 const hudArmorBadge = document.getElementById('hud-armor-badge');
 const hudGhostBadge = document.getElementById('hud-ghost-badge');
 const hudSpeedTimer = document.getElementById('hud-speed-timer');
-const btnLowSupply = document.getElementById('btn-low-supply');
+const btnFuseCut = document.getElementById('btn-fuse-cut');
 const btnSkill = document.getElementById('btn-skill');
 const skillIcon = document.getElementById('skill-icon');
 const skillLabel = document.getElementById('skill-label');
 const skillSub = document.getElementById('skill-sub');
 
 const hudCache = {
-  floor: '', cash: -1, goal: '', hpText: '', hpPct: -1,
+  floor: '', guards: -1, cash: -1, goal: '', hpText: '', hpPct: -1,
   suspOp: '-1', redSec: '', bodySec: ''
 };
 
 function renderHUD(h) {
   if (hudCache.floor !== h.floorHeader) { hudCache.floor = h.floorHeader; hudFloor.textContent = h.floorHeader; }
+  if (hudCache.guards !== h.guardsRemaining) { hudCache.guards = h.guardsRemaining; hudGuards.textContent = String(h.guardsRemaining ?? 0); }
   if (hudCache.cash !== h.cash) { hudCache.cash = h.cash; hudCash.textContent = `$${h.cash.toLocaleString()}`; }
 
   if (h.combo > 1.05) {
@@ -715,7 +780,7 @@ function renderHUD(h) {
   } else {
     hudSpeedTimer.classList.add('hidden');
   }
-  btnLowSupply.classList.toggle('hidden', !h.lowHpAvailable);
+  btnFuseCut.classList.toggle('hidden', !(h.nearbyFuseBox && h.state === 'PLAYING'));
 
   const redAlertOn = h.redAlertRem > 0.05;
   redAlertOverlay.classList.toggle('hidden', !redAlertOn);
@@ -806,12 +871,18 @@ function renderHUD(h) {
   } else if (h.state === 'EXITING') {
     hudSubStatus.textContent = '▲ BOARDING EXIT LIFT...';
     hudSubStatus.style.color = '#4cf5a6';
+  } else if (h.state === 'EXIT_ASCEND') {
+    hudSubStatus.textContent = '▲ LIFT ASCENDING TO NEXT FLOOR...';
+    hudSubStatus.style.color = '#38e8ff';
   } else if (h.skillAiming) {
     hudSubStatus.textContent = h.skillCancelled ? '✕ RELEASE TO CANCEL' : `🎯 0.3× AIM · ${h.element.skillName.toUpperCase()} (DRAG CENTER TO CANCEL)`;
     hudSubStatus.style.color = h.skillCancelled ? '#ff6b78' : h.element.color;
   } else if (h.lockerInside) {
     hudSubStatus.textContent = '🚪 INSIDE LOCKER · MOVE TO EXIT';
     hudSubStatus.style.color = '#4cf5a6';
+  } else if (h.nearbyFuseBox) {
+    hudSubStatus.textContent = '✂️ TAP FUSE BOX OR PRESS CUT FUSE TO SNIP WIRES';
+    hudSubStatus.style.color = '#ffe866';
   } else if (h.nearbyInteractPrompt) {
     hudSubStatus.textContent = h.nearbyInteractPrompt;
     hudSubStatus.style.color = '#38e8ff';
@@ -825,22 +896,23 @@ function renderHUD(h) {
     hudSubStatus.textContent = '🪐 LOW-G · SILENT STEPS';
     hudSubStatus.style.color = '#c084fc';
   } else if (h.blackoutRem > 0.1) {
-    hudSubStatus.textContent = `⚡ BLACKOUT ${h.blackoutRem.toFixed(1)}s`;
+    hudSubStatus.textContent = `⚡ ROOM DIMMED · VISION SHRUNK (${h.blackoutRem.toFixed(1)}s)`;
     hudSubStatus.style.color = '#ffe033';
   } else {
     hudSubStatus.textContent = '';
   }
 }
 
-// MARK: - Modals (Pause, Supply, Downed, Perks, Summary)
+// MARK: - Modals (Pause, Post-Floor Sunglasses Handler Suitcase Shop, Downed, Perks, Summary)
 
 const modalPause = document.getElementById('modal-pause');
-const modalSupply = document.getElementById('modal-supply');
+const modalHandlerShop = document.getElementById('modal-handler-shop');
+const handlerSuitcase = document.getElementById('handler-suitcase');
 const modalDowned = document.getElementById('modal-downed');
 const modalPerk = document.getElementById('modal-perk');
 const modalSummary = document.getElementById('modal-summary');
 
-const BANDAGE_COST = 80, ARMOR_COST = 140;
+const BANDAGE_COST = 65, ARMOR_COST = 115, STIM_COST = 90;
 function totalAvailableFunds() { return (progression.profile.cash || 0) + (engine.run?.cash || 0); }
 function spendAvailableFunds(cost) {
   if (totalAvailableFunds() < cost) return false;
@@ -851,27 +923,73 @@ function spendAvailableFunds(cost) {
   return true;
 }
 
-function refreshSupplyModal() {
+function refreshHandlerShop() {
   const funds = totalAvailableFunds();
   const hp = Math.ceil(engine.run?.hp || 0), maxHp = engine.run?.maxHp || 100;
-  document.getElementById('supply-hp-val').textContent = `${hp}/${maxHp}`;
-  document.getElementById('supply-funds-val').textContent = `$${funds.toLocaleString()}`;
-  document.getElementById('btn-buy-bandage').disabled = funds < BANDAGE_COST || hp >= maxHp;
-  document.getElementById('btn-buy-armor').disabled = funds < ARMOR_COST || (engine.run?.armor || 0) >= (engine.run?.maxArmor || 50);
+  const armor = Math.ceil(engine.run?.armor || 0), maxArmor = engine.run?.maxArmor || 50;
+  const hpEl = document.getElementById('handler-hp-val');
+  hpEl.textContent = `${hp}/${maxHp}`;
+  hpEl.className = hp <= 40 ? 'crimson' : 'emerald';
+  document.getElementById('handler-armor-val').textContent = `${armor}/${maxArmor}`;
+  document.getElementById('handler-funds-val').textContent = `$${funds.toLocaleString()}`;
+  document.getElementById('btn-handler-bandage').disabled = funds < BANDAGE_COST || hp >= maxHp;
+  document.getElementById('btn-handler-armor').disabled = funds < ARMOR_COST || armor >= maxArmor;
+  document.getElementById('btn-handler-stim').disabled = funds < STIM_COST || (hp >= maxHp && (engine.skillCharges >= engine.skillMaxCharges));
 }
 
-function openSupplyModal() {
-  if (engine.state !== 'PLAYING' && engine.state !== 'SHOP') return;
-  engine.setPlayState('SHOP');
+function openHandlerShopModal(info = {}) {
   setMissionDrawerOpen(false);
-  refreshSupplyModal();
-  modalSupply.classList.remove('hidden');
+  closeAllMiniGames();
+  keys.clear();
+  joyTouchId = null;
+  resetJoystickVisual();
+
+  const floorNum = info.floorCleared || engine.run?.floorIndex || 1;
+  document.getElementById('handler-floor-badge').textContent = `▲ LIFT INTERVAL · FLOOR ${floorNum} CLEARED`;
+  const hBadge = document.getElementById('handler-hostage-badge');
+  if ((info.hostagesBoarded || 0) > 0) {
+    hBadge.textContent = `🏃 ${info.hostagesBoarded} IN LIFT`;
+    hBadge.classList.remove('hidden');
+  } else {
+    hBadge.classList.add('hidden');
+  }
+  const quotes = [
+    '"Clean extraction. Gear up before the doors open."',
+    '"Security gets tighter upstairs. Check the case."',
+    '"Cash is scarce—spend it where it saves your hide."'
+  ];
+  document.getElementById('handler-quote').textContent = quotes[(floorNum - 1) % quotes.length];
+
+  refreshHandlerShop();
+  handlerSuitcase.classList.remove('open');
+  modalHandlerShop.classList.remove('hidden');
+  soundEngine.play('uiTap', 0.8);
+  requestAnimationFrame(() => {
+    setTimeout(() => handlerSuitcase.classList.add('open'), 80);
+  });
 }
 
-document.getElementById('btn-low-supply').addEventListener('click', () => { soundEngine.unlock(); soundEngine.play('uiTap', 0.8); openSupplyModal(); });
-document.getElementById('btn-buy-bandage').addEventListener('click', () => { if (spendAvailableFunds(BANDAGE_COST)) { engine.applyBandage(); refreshSupplyModal(); } });
-document.getElementById('btn-buy-armor').addEventListener('click', () => { if (spendAvailableFunds(ARMOR_COST)) { engine.applyProtectiveGear(); refreshSupplyModal(); } });
-document.getElementById('btn-supply-resume').addEventListener('click', () => { soundEngine.play('uiTap', 0.8); modalSupply.classList.add('hidden'); engine.resumeGame(); });
+document.getElementById('btn-handler-bandage').addEventListener('click', () => {
+  if (spendAvailableFunds(BANDAGE_COST)) { engine.applyBandage(); refreshHandlerShop(); }
+});
+document.getElementById('btn-handler-armor').addEventListener('click', () => {
+  if (spendAvailableFunds(ARMOR_COST)) { engine.applyProtectiveGear(); refreshHandlerShop(); }
+});
+document.getElementById('btn-handler-stim').addEventListener('click', () => {
+  if (spendAvailableFunds(STIM_COST)) { engine.applyFieldStim(); refreshHandlerShop(); }
+});
+document.getElementById('btn-handler-ascend').addEventListener('click', () => {
+  soundEngine.play('uiTap', 0.85);
+  handlerSuitcase.classList.remove('open');
+  modalHandlerShop.classList.add('hidden');
+  engine.finishHandlerShopAndAscend();
+});
+btnFuseCut.addEventListener('click', (e) => {
+  e.stopPropagation();
+  soundEngine.unlock();
+  soundEngine.play('uiTap', 0.8);
+  engine.interactNearbyFuseBox();
+});
 
 let lastDownedInfo = null;
 function openDownedModal(info) {
@@ -923,7 +1041,7 @@ function finishRun(victory, reason, run, forfeited = false) {
   setMissionDrawerOpen(false);
   closeBriefingOverlay(false);
   closeAllMiniGames();
-  modalSupply.classList.add('hidden');
+  modalHandlerShop.classList.add('hidden');
   modalDowned.classList.add('hidden');
 
   const res = progression.recordRun({
@@ -949,7 +1067,7 @@ function finishRun(victory, reason, run, forfeited = false) {
 
   const lvlEl = document.getElementById('sum-levelup');
   if (res.levelsGained > 0) {
-    lvlEl.textContent = `★ LEVEL UP → LV ${res.newLevel}! (+$${res.levelsGained * 120})`;
+    lvlEl.textContent = `★ LEVEL UP → LV ${res.newLevel}! (+$${res.levelsGained * 50})`;
     lvlEl.classList.remove('hidden');
   } else lvlEl.classList.add('hidden');
 
@@ -976,7 +1094,7 @@ function startPlay() {
   soundEngine.unlock();
   soundEngine.play('uiTap', 0.9);
   modalPause.classList.add('hidden');
-  modalSupply.classList.add('hidden');
+  modalHandlerShop.classList.add('hidden');
   modalDowned.classList.add('hidden');
   modalPerk.classList.add('hidden');
   modalSummary.classList.add('hidden');
@@ -1113,24 +1231,25 @@ btnSkill.addEventListener('mousedown', (e) => {
   startSkillPress(e.clientX, e.clientY);
 });
 
-// MARK: - Unrestricted 3D Camera + Fixed Bottom-Center Joystick Pad
+// MARK: - Strict Two-Finger Camera + Unstuck Floating Joystick (1-Finger Move Only, 2-Finger Orbit/Pan/Zoom!)
 
 const gameCanvas = document.getElementById('game-canvas');
 const joyBase = document.getElementById('joy-base');
 const joyKnob = document.getElementById('joy-knob');
 const JOY_MAX_R = 46;
-const JOY_HIT_R = 74;
 
-let joyTouchId = null, joyOrigin = { x: 0, y: 0 };
-let camTouches = new Map(), twoFingerPrev = null, oneFingerPanId = null, oneFingerLast = { x: 0, y: 0 };
-
-function getFixedJoystickCenter() {
-  const rect = joyBase.getBoundingClientRect();
-  return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
-}
+let joyTouchId = null, joyOrigin = { x: 0, y: 0 }, joyMaxDrag = 0, joyStartMs = 0;
+let camTouches = new Map(), twoFingerPrev = null;
 
 function resetJoystickVisual() {
   joyBase.classList.remove('active');
+  joyKnob.style.transform = 'translate(-50%, -50%)';
+}
+
+function positionJoystickOrigin(x, y) {
+  joyBase.style.left = `${x}px`;
+  joyBase.style.top = `${y}px`;
+  joyBase.classList.add('active');
   joyKnob.style.transform = 'translate(-50%, -50%)';
 }
 
@@ -1138,6 +1257,21 @@ function updateJoystickKnob(dx, dy) {
   joyBase.classList.add('active');
   joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
 }
+
+function forceResetControls() {
+  keys.clear();
+  joyTouchId = null;
+  camTouches.clear();
+  twoFingerPrev = null;
+  mouseMode = null;
+  if (skillMouseDown) { skillMouseDown = false; engine.cancelSkillAim(); }
+  if (keyAiming) { keyAiming = false; engine.cancelSkillAim(); }
+  resetJoystickVisual();
+  engine.setJoystick(0, 0, false);
+  engine.cameraCtrl.isPanning = false;
+}
+window.addEventListener('blur', forceResetControls);
+document.addEventListener('visibilitychange', () => { if (document.hidden) forceResetControls(); });
 
 function twoFingerMetrics() {
   const pts = Array.from(camTouches.values());
@@ -1151,46 +1285,43 @@ gameCanvas.addEventListener('touchstart', (e) => {
   if (engine.state === 'BOSS_REVEAL') { e.preventDefault(); engine.skipBossReveal(); return; }
   if (engine.state !== 'PLAYING') return;
   e.preventDefault(); soundEngine.unlock();
-  const padCenter = getFixedJoystickCenter();
-  for (const t of Array.from(e.changedTouches)) {
-    const distFromPad = Math.hypot(t.clientX - padCenter.x, t.clientY - padCenter.y);
-    const inFixedPad = distFromPad <= JOY_HIT_R;
-    if (joyTouchId === null && camTouches.size === 0 && oneFingerPanId === null && inFixedPad) {
-      joyTouchId = t.identifier;
-      joyOrigin = padCenter;
-      let dx = t.clientX - joyOrigin.x, dy = t.clientY - joyOrigin.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > JOY_MAX_R) { dx = (dx / dist) * JOY_MAX_R; dy = (dy / dist) * JOY_MAX_R; }
-      updateJoystickKnob(dx, dy);
-      engine.setJoystick(dx / JOY_MAX_R, -dy / JOY_MAX_R, true);
-    } else {
-      camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
-      if (camTouches.size === 1) { oneFingerPanId = t.identifier; oneFingerLast = { x: t.clientX, y: t.clientY }; engine.cameraCtrl.isPanning = true; }
-      else if (camTouches.size >= 2) { oneFingerPanId = null; twoFingerPrev = twoFingerMetrics(); engine.cameraCtrl.isPanning = true; }
+
+  // Strictly enforce 2-finger camera: if >=2 touches exist on canvas, cancel floating joystick and switch to 2-finger orbit/pan/zoom!
+  if (e.touches.length >= 2) {
+    if (joyTouchId !== null) {
+      joyTouchId = null;
+      resetJoystickVisual();
+      engine.setJoystick(0, 0, false);
     }
+    camTouches.clear();
+    for (const t of Array.from(e.touches)) {
+      camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+    }
+    twoFingerPrev = twoFingerMetrics();
+    engine.cameraCtrl.isPanning = true;
+    return;
+  }
+
+  // Single-finger touch: unstuck floating joystick centered right where touched (NEVER rotates/pans camera!)
+  const t = e.changedTouches[0];
+  if (t && joyTouchId === null && camTouches.size === 0) {
+    joyTouchId = t.identifier;
+    joyOrigin = { x: t.clientX, y: t.clientY };
+    joyMaxDrag = 0;
+    joyStartMs = performance.now();
+    positionJoystickOrigin(t.clientX, t.clientY);
+    engine.setJoystick(0, 0, true);
   }
 }, { passive: false });
 
 gameCanvas.addEventListener('touchmove', (e) => {
   if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
   e.preventDefault();
-  for (const t of Array.from(e.changedTouches)) {
-    if (t.identifier === joyTouchId) {
-      let dx = t.clientX - joyOrigin.x, dy = t.clientY - joyOrigin.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > JOY_MAX_R) { dx = (dx / dist) * JOY_MAX_R; dy = (dy / dist) * JOY_MAX_R; }
-      updateJoystickKnob(dx, dy);
-      engine.setJoystick(dx / JOY_MAX_R, -dy / JOY_MAX_R, true);
-    } else if (camTouches.has(t.identifier)) {
-      camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
-      if (camTouches.size === 1 && t.identifier === oneFingerPanId) {
-        const pdx = t.clientX - oneFingerLast.x, pdy = t.clientY - oneFingerLast.y;
-        oneFingerLast = { x: t.clientX, y: t.clientY };
-        engine.cameraCtrl.applyFreePanDelta(pdx, pdy);
-      }
-    }
-  }
+
   if (camTouches.size >= 2) {
+    for (const t of Array.from(e.changedTouches)) {
+      if (camTouches.has(t.identifier)) camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+    }
     const cur = twoFingerMetrics();
     if (twoFingerPrev && cur) {
       let dAngle = cur.angle - twoFingerPrev.angle;
@@ -1201,21 +1332,51 @@ gameCanvas.addEventListener('touchmove', (e) => {
       engine.cameraCtrl.applyFreePanDelta(cur.midX - twoFingerPrev.midX, cur.midY - twoFingerPrev.midY);
     }
     twoFingerPrev = cur;
+    return;
+  }
+
+  for (const t of Array.from(e.changedTouches)) {
+    if (t.identifier === joyTouchId) {
+      let dx = t.clientX - joyOrigin.x, dy = t.clientY - joyOrigin.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > joyMaxDrag) joyMaxDrag = dist;
+      if (dist > JOY_MAX_R) { dx = (dx / dist) * JOY_MAX_R; dy = (dy / dist) * JOY_MAX_R; }
+      updateJoystickKnob(dx, dy);
+      engine.setJoystick(dx / JOY_MAX_R, -dy / JOY_MAX_R, true);
+    }
   }
 }, { passive: false });
 
 function handleTouchEnd(e) {
   for (const t of Array.from(e.changedTouches)) {
-    if (t.identifier === joyTouchId) { joyTouchId = null; resetJoystickVisual(); engine.setJoystick(0, 0, false); }
-    if (camTouches.has(t.identifier)) { camTouches.delete(t.identifier); if (t.identifier === oneFingerPanId) oneFingerPanId = null; }
+    if (t.identifier === joyTouchId) {
+      const wasShortTap = joyMaxDrag < 12 && (performance.now() - joyStartMs) < 320;
+      joyTouchId = null;
+      resetJoystickVisual();
+      engine.setJoystick(0, 0, false);
+      if (wasShortTap && engine.state === 'PLAYING') {
+        engine.tryTapFuseBox(t.clientX, t.clientY);
+      }
+    }
+    if (camTouches.has(t.identifier)) {
+      camTouches.delete(t.identifier);
+    }
   }
-  if (camTouches.size < 2) twoFingerPrev = null;
-  if (camTouches.size === 0) engine.cameraCtrl.isPanning = false;
+  if (e.touches.length === 0) {
+    joyTouchId = null;
+    camTouches.clear();
+    twoFingerPrev = null;
+    resetJoystickVisual();
+    engine.setJoystick(0, 0, false);
+    engine.cameraCtrl.isPanning = false;
+  } else if (camTouches.size < 2) {
+    twoFingerPrev = null;
+  }
 }
 gameCanvas.addEventListener('touchend', handleTouchEnd, { passive: false });
 gameCanvas.addEventListener('touchcancel', handleTouchEnd, { passive: false });
 
-// MARK: - Desktop Controls (WASD, Shift Crouch, J/Click Strike, Hold Space/F Slow-Mo Aim, P/Esc Pause, Right/Middle Drag Cam)
+// MARK: - Desktop Controls (WASD, Shift Crouch, Click/E Fuse-Box, Hold Space/F Slow-Mo Aim, P/Esc Pause, Right/Middle Drag Cam)
 
 const keys = new Set();
 let keyAiming = false, lastMouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
@@ -1269,6 +1430,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyJ' && !e.repeat) { soundEngine.unlock(); engine.triggerWeaponAttack(); return; }
+  if (e.code === 'KeyE' && !e.repeat && engine.nearbyFuseBox) {
+    soundEngine.unlock();
+    engine.interactNearbyFuseBox();
+    return;
+  }
   if (e.code === 'KeyR') engine.cameraCtrl.recenter();
   if (e.code === 'KeyQ') engine.cameraCtrl.applyOrbitDelta(0.24);
   if (e.code === 'KeyE') engine.cameraCtrl.applyOrbitDelta(-0.24);
@@ -1294,7 +1460,12 @@ gameCanvas.addEventListener('mousedown', (e) => {
   soundEngine.unlock();
   if (e.button === 2) mouseMode = 'orbit';
   else if (e.button === 1 || (e.button === 0 && e.altKey)) { mouseMode = 'pan'; engine.cameraCtrl.isPanning = true; }
-  else if (e.button === 0 && !e.altKey) engine.triggerWeaponAttack();
+  else if (e.button === 0 && !e.altKey) {
+    // Clicking a Fuse Box opens the animated wire-cutting mini-game!
+    if (!engine.tryTapFuseBox(e.clientX, e.clientY)) {
+      engine.triggerWeaponAttack();
+    }
+  }
   mouseLast = { x: e.clientX, y: e.clientY };
 });
 

@@ -70,6 +70,19 @@ for (const contract of CONTRACTS) {
       }
     }
 
+    // Check Keycard Courier mission replaced redundant Juncture
+    if (floor.objective.type === 'keycardCourier') {
+      const courier = floor.enemies.find(e => e.isKeycardCourier);
+      const mainframe = floor.terminals.find(t => t.requiresKeycard);
+      check(Boolean(courier), `${label}: keycardCourier missing Gold Keycard Courier guard`);
+      check(Boolean(mainframe), `${label}: keycardCourier missing Alarm Mainframe terminal`);
+    }
+
+    // Check Enclosed Exit Lift cabinGroup, cabinBounds & hard interior cabin walls
+    check(Boolean(floor.exitLift?.cabinGroup && floor.exitLift?.cabinBounds), `${label}: Exit Lift missing cabinGroup or hard cabinBounds`);
+    const cabinWalls = floor.walls.filter(w => w.isLiftCabinWall);
+    check(cabinWalls.length === 3, `${label}: Exit Lift expected 3 hard cabin walls, found ${cabinWalls.length}`);
+
     // Check Sniper Overwatch mission restoration
     if (floor.objective.type === 'sniperOverwatch') {
       hasSniperOverwatch = true;
@@ -112,9 +125,10 @@ for (const contract of CONTRACTS) {
       }
     }
 
-    // Check hostages, vents, terminals, fuse boxes clearance
+    // Check hostages (with homeX/homeZ for recapture AI), vents, terminals, fuse boxes clearance
     for (const h of floor.hostages) {
       check(!floor.walkableGrid.overlapsAnyWall(h.x, h.z, 0.42), `${label}: hostage overlaps wall`);
+      check(typeof h.homeX === 'number' && typeof h.homeZ === 'number', `${label}: hostage missing homeX/homeZ`);
     }
     for (const v of floor.vents) {
       check(!floor.walkableGrid.overlapsAnyWall(v.x, v.z, 0.42), `${label}: vent overlaps wall`);
@@ -176,5 +190,5 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log(
-  `PASS: Audited 25 floors (Contracts 1–5 × Floors 1–5), ${totalGuards} guards (${groundedRigCount} grounded rigs), ${totalWaypoints} waypoints, ${sniperMissionContracts}/5 contracts with Sniper Overwatch, min Locker↔Vent distance = ${minLockerVentDist.toFixed(2)}u — 0 wall overlaps, 0 laser-wall leaks, 0 safe-zone breaches, 0 biome violations!`
+  `PASS: Audited 25 floors (Contracts 1–5 × Floors 1–5), ${totalGuards} guards (${groundedRigCount} grounded rigs), ${totalWaypoints} waypoints, ${sniperMissionContracts}/5 contracts with Sniper Overwatch, min Locker↔Vent distance = ${minLockerVentDist.toFixed(2)}u — 0 wall overlaps, 0 laser-wall leaks, 0 safe-zone breaches, 0 biome violations, enclosed lifts & keycard couriers verified!`
 );

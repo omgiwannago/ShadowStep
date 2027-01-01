@@ -236,43 +236,75 @@ class FloorBuilder {
   buildExitLift(x, z) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const frameMat = metalMaterial(this.biome === 'alien' ? 0x311d5c : 0x263242, 0.30, 0.78);
-    const doorMat = metalMaterial(this.biome === 'alien' ? 0x452b7a : 0x526478, 0.25, 0.84);
+    const frameMat = metalMaterial(this.biome === 'alien' ? 0x3f2975 : 0x3a4b63, 0.30, 0.78);
+    const doorMat = metalMaterial(this.biome === 'alien' ? 0x5c3da1 : 0x6c829e, 0.25, 0.84);
+    const cabinWallMat = metalMaterial(this.biome === 'alien' ? 0x2a1c4d : 0x273549, 0.38, 0.65);
     const accent = this.contract.accentHex;
 
+    // Stationary outer portal frame & header sign
     for (const s of [-1, 1]) {
-      const jamb = new THREE.Mesh(makeBeveledBoxGeo(0.26, 2.75, 0.68, 0.04), frameMat);
-      jamb.position.set(s * 1.24, 1.375, 0);
+      const jamb = new THREE.Mesh(makeBeveledBoxGeo(0.28, 2.80, 0.68, 0.04), frameMat);
+      jamb.position.set(s * 1.32, 1.40, 0);
       g.add(jamb);
     }
-    const header = new THREE.Mesh(makeBeveledBoxGeo(2.74, 0.50, 0.72, 0.05), frameMat);
-    header.position.set(0, 2.52, 0);
+    const header = new THREE.Mesh(makeBeveledBoxGeo(2.92, 0.52, 0.72, 0.05), frameMat);
+    header.position.set(0, 2.58, 0);
     g.add(header);
 
     const signMat = liftHeaderMaterial(false);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 0.34), signMat);
-    sign.position.set(0, 2.52, 0.37);
+    sign.position.set(0, 2.58, 0.37);
     g.add(sign);
 
-    const leftDoor = new THREE.Mesh(makeBeveledBoxGeo(1.12, 2.24, 0.14, 0.025), doorMat);
-    leftDoor.position.set(-0.56, 1.12, 0.04);
-    const rightDoor = new THREE.Mesh(makeBeveledBoxGeo(1.12, 2.24, 0.14, 0.025), doorMat);
-    rightDoor.position.set(0.56, 1.12, 0.04);
-    g.add(leftDoor, rightDoor);
+    // Rising enclosed 3D Lift Cabin (floor, left/right/back walls, ceiling, sliding doors!)
+    const cabinGroup = new THREE.Group();
+    const cabinFloor = new THREE.Mesh(makeBeveledBoxGeo(2.44, 0.14, 2.15, 0.02), metalMaterial(0x1f2d40, 0.35, 0.60));
+    cabinFloor.position.set(0, 0.02, -1.05);
+    const cabinTrim = new THREE.Mesh(new THREE.BoxGeometry(2.30, 0.05, 0.10), glowingMaterial(accent, 0.90));
+    cabinTrim.position.set(0, 0.08, -0.05);
+    const leftWall = new THREE.Mesh(makeBeveledBoxGeo(0.16, 2.48, 2.15, 0.02), cabinWallMat);
+    leftWall.position.set(-1.22, 1.24, -1.05);
+    const rightWall = new THREE.Mesh(makeBeveledBoxGeo(0.16, 2.48, 2.15, 0.02), cabinWallMat);
+    rightWall.position.set(1.22, 1.24, -1.05);
+    const backWall = new THREE.Mesh(makeBeveledBoxGeo(2.58, 2.48, 0.18, 0.02), cabinWallMat);
+    backWall.position.set(0, 1.24, -2.10);
+    const roof = new THREE.Mesh(makeBeveledBoxGeo(2.58, 0.16, 2.20, 0.03), frameMat);
+    roof.position.set(0, 2.52, -1.05);
 
-    const cabin = new THREE.Mesh(new THREE.PlaneGeometry(2.26, 1.80), metalMaterial(0x141d2c, 0.4, 0.5));
-    cabin.rotation.x = -Math.PI / 2;
-    cabin.position.set(0, 0.03, -0.90);
-    const halo = makeEmissiveHaloSprite(accent, 3.2, 0.32);
-    halo.position.set(0, 1.3, 0.25);
-    g.add(cabin, halo);
+    const leftDoor = new THREE.Mesh(makeBeveledBoxGeo(1.18, 2.34, 0.14, 0.025), doorMat);
+    leftDoor.position.set(-0.59, 1.18, 0.04);
+    const rightDoor = new THREE.Mesh(makeBeveledBoxGeo(1.18, 2.34, 0.14, 0.025), doorMat);
+    rightDoor.position.set(0.59, 1.18, 0.04);
+    cabinGroup.add(cabinFloor, cabinTrim, leftWall, rightWall, backWall, roof, leftDoor, rightDoor);
+    g.add(cabinGroup);
 
-    const lbl = makeFloatingLabel('EXIT LIFT', 'rgba(12,18,32,0.88)', '#ffffff', '#38e8ff');
-    lbl.position.set(0, 3.10, 0.15);
+    const halo = makeEmissiveHaloSprite(accent, 3.2, 0.34);
+    halo.position.set(0, 1.35, 0.25);
+    g.add(halo);
+
+    const lbl = makeFloatingLabel('EXIT LIFT', 'rgba(12,18,32,0.92)', '#ffffff', '#38e8ff');
+    lbl.position.set(0, 3.16, 0.15);
     g.add(lbl);
 
+    // Hard interior lift cabin collision bounds (prevents player & hostages from EVER clipping outside!)
+    this.walls.push(
+      { minX: x - 1.48, maxX: x - 1.10, minZ: z - 2.35, maxZ: z + 0.18, blocksVision: true, isSolidWall: true, isLiftCabinWall: true, active: true },
+      { minX: x + 1.10, maxX: x + 1.48, minZ: z - 2.35, maxZ: z + 0.18, blocksVision: true, isSolidWall: true, isLiftCabinWall: true, active: true },
+      { minX: x - 1.48, maxX: x + 1.48, minZ: z - 2.45, maxZ: z - 1.98, blocksVision: true, isSolidWall: true, isLiftCabinWall: true, active: true }
+    );
+
     this.root.add(g);
-    this.exitLift = { group: g, leftDoor, rightDoor, sign, halo, label: lbl, opened: false };
+    this.exitLift = {
+      group: g,
+      cabinGroup,
+      leftDoor,
+      rightDoor,
+      sign,
+      halo,
+      label: lbl,
+      opened: false,
+      cabinBounds: { minX: x - 0.88, maxX: x + 0.88, minZ: z - 1.72, maxZ: z - 0.42 }
+    };
   }
 
   addWallMesh(cx, cz, w, h, d, blocksVision = true, registerAsCover = true) {
@@ -740,12 +772,12 @@ class FloorBuilder {
     const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.62, avoid, 2.2);
     const g = new THREE.Group();
     g.position.set(pt.x, 0, pt.z);
-    const box = new THREE.Mesh(makeBeveledBoxGeo(0.76, 1.15, 0.42, 0.04), metalMaterial(0x273142, 0.34, 0.78));
+    const box = new THREE.Mesh(makeBeveledBoxGeo(0.76, 1.15, 0.42, 0.04), metalMaterial(0x2d3b50, 0.34, 0.78));
     box.position.y = 0.78;
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), fuseWarningSignMaterial(false));
     sign.position.set(0, 0.82, 0.22);
-    const lbl = makeFloatingLabel('⚡ FUSE BOX', 'rgba(24,18,4,0.95)', '#ffe033', '#ffe033');
-    lbl.scale.set(2.05, 0.52, 1); lbl.position.set(0, 1.88, 0);
+    const lbl = makeFloatingLabel('✂️ FUSE BOX · TAP', 'rgba(28,22,6,0.95)', '#ffe033', '#ffe033');
+    lbl.scale.set(2.15, 0.52, 1); lbl.position.set(0, 1.88, 0);
     g.add(box, sign, lbl);
     this.root.add(g);
     this.fuseBoxes.push({ x: pt.x, z: pt.z, mesh: g, sign, label: lbl, used: false, cooldown: 0 });
@@ -783,27 +815,36 @@ class FloorBuilder {
     this.vents.push(makeNode(pA, idA, idB), makeNode(pB, idB, idA));
   }
 
-  addSabotageTerminal(rx, rz, miniGameType = 'wire', passcode = '4829', isRelay = false, isOverwatchKillSwitch = false) {
+  addSabotageTerminal(rx, rz, miniGameType = 'keypad', passcode = '4829', isRelay = false, isOverwatchKillSwitch = false, requiresKeycard = false) {
     this.assertPropAllowed('terminal');
     const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.70, [this.spawn, ...this.terminals, ...this.hideSpots], 3.2);
     const g = new THREE.Group();
     g.position.set(pt.x, 0, pt.z);
-    const base = new THREE.Mesh(makeBeveledBoxGeo(1.05, 1.05, 0.72, 0.05), metalMaterial(this.biome === 'alien' ? 0x1e1538 : 0x1e293b, 0.30, 0.80));
+    const base = new THREE.Mesh(makeBeveledBoxGeo(1.05, 1.05, 0.72, 0.05), metalMaterial(this.biome === 'alien' ? 0x1e1538 : 0x26344a, 0.30, 0.80));
     base.position.y = 0.52; base.castShadow = true;
     const scrMat = computerScreenMaterial(false);
     const screen = new THREE.Mesh(makeBeveledBoxGeo(0.84, 0.52, 0.08, 0.02), scrMat);
     screen.position.set(0, 1.25, -0.06);
     screen.rotation.x = -0.18;
-    const halo = makeEmissiveHaloSprite(isRelay ? 0xc04dff : (isOverwatchKillSwitch ? 0xff3b5c : 0x38e8ff), 1.85, 0.48);
+    const haloHex = isRelay ? 0xc04dff : (isOverwatchKillSwitch ? 0xff3b5c : (requiresKeycard ? 0xffd647 : 0x38e8ff));
+    const halo = makeEmissiveHaloSprite(haloHex, 1.85, 0.48);
     halo.position.set(0, 1.22, 0);
-    const tag = isRelay ? '⚡ POWER RELAY' : (isOverwatchKillSwitch ? '🎯 OVERWATCH CTRL' : (miniGameType === 'keypad' ? '🔐 KEYPAD' : (miniGameType === 'conduit' ? '🛸 CONDUIT' : '⚡ JUNCTION')));
-    const lbl = makeFloatingLabel(tag, 'rgba(6,18,32,0.95)', isOverwatchKillSwitch ? '#ff7a88' : '#38e8ff', isOverwatchKillSwitch ? '#ff3b5c' : '#38e8ff');
+    const tag = isRelay
+      ? '⚡ POWER RELAY'
+      : (isOverwatchKillSwitch
+        ? '🎯 OVERWATCH CTRL'
+        : (requiresKeycard
+          ? '📡 ALARM MAINFRAME'
+          : (miniGameType === 'keypad' ? '🔐 KEYPAD' : (miniGameType === 'conduit' ? '🛸 CONDUIT' : '📡 ALARM TERMINAL'))));
+    const fg = isOverwatchKillSwitch ? '#ff7a88' : (requiresKeycard ? '#ffe066' : '#38e8ff');
+    const bd = isOverwatchKillSwitch ? '#ff3b5c' : (requiresKeycard ? '#ffd647' : '#38e8ff');
+    const lbl = makeFloatingLabel(tag, 'rgba(6,18,32,0.95)', fg, bd);
     lbl.position.set(0, 2.12, 0);
     g.add(base, screen, halo, lbl, makeContactShadow(0.62, 0.48, 0.45));
     this.root.add(g);
     this.terminals.push({
       x: pt.x, z: pt.z, hacked: false, progress: 0,
-      miniGame: miniGameType, passcode, isRelay, isOverwatchKillSwitch,
+      miniGame: miniGameType, passcode, isRelay, isOverwatchKillSwitch, requiresKeycard,
       screens: [screen], halo, label: lbl, ring: null
     });
   }
@@ -855,7 +896,11 @@ class FloorBuilder {
     lbl.position.set(0, 2.10, 0);
     rig.root.add(lbl);
     this.root.add(rig.root);
-    this.hostages.push({ x: pt.x, z: pt.z, yaw: 0, walkPhase: 0, state: 'captive', progress: 0, rig, ring: null, label: lbl });
+    this.hostages.push({
+      x: pt.x, z: pt.z, homeX: pt.x, homeZ: pt.z,
+      yaw: 0, walkPhase: 0, state: 'captive', progress: 0,
+      captor: null, cashAwarded: false, rig, ring: null, label: lbl
+    });
   }
 
   addEnemy(archetype, rawWaypoints, opts = {}) {
@@ -870,6 +915,16 @@ class FloorBuilder {
 
     const rig = makeEnemyRig(archetype, this.biome, this.contract.bossStyle);
     rig.root.position.set(start.x, 0, start.z);
+    if (opts.isKeycardCourier) {
+      const courierLbl = makeFloatingLabel('🔑 COURIER', 'rgba(38,24,4,0.96)', '#ffe066', '#ffd647');
+      courierLbl.scale.set(1.85, 0.46, 1);
+      courierLbl.position.set(0, 2.28, 0);
+      rig.root.add(courierLbl);
+      rig.courierLabel = courierLbl;
+      const briefcase = new THREE.Mesh(makeBeveledBoxGeo(0.32, 0.24, 0.10, 0.02), metalMaterial(0xffc933, 0.22, 0.85));
+      briefcase.position.set(-0.34, 0.54, -0.08);
+      rig.bodyPivot.add(briefcase);
+    }
     this.root.add(rig.root);
 
     const isDrone = archetype === 'detectorDrone';
@@ -900,8 +955,10 @@ class FloorBuilder {
     const enemy = {
       id: `enemy_${this.enemies.length}`,
       archetype,
-      label: getBiomeEnemyLabel(archetype, this.biome),
+      label: opts.isKeycardCourier ? 'Keycard Courier' : getBiomeEnemyLabel(archetype, this.biome),
       isOverwatchSniper: Boolean(opts.isOverwatchSniper),
+      isKeycardCourier: Boolean(opts.isKeycardCourier),
+      escortingHostage: null,
       x: start.x,
       z: start.z,
       y: 0,
@@ -1146,14 +1203,19 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
   const c = contract || CONTRACTS[0];
   const diff = getDifficultyParams(c.number, floorIndex);
   const rng = makeRng(seed + floorIndex * 101 + c.number * 997);
-  const missionKind = c.missions[floorIndex] || 'sabotageWire';
+  const missionKind = c.missions[floorIndex] || 'keycardCourier';
   const templateName = c.templates?.[floorIndex] || 'atriumHub';
   // Expanded multi-room footprints tuned for 3–4 minute stealth runs!
   const w = floorIndex === 5 ? 26.0 : 28.0;
   const d = 34.0;
 
   let obj, shortObj, brief, checklist;
-  if (missionKind === 'sniperOverwatch') {
+  if (missionKind === 'keycardCourier') {
+    obj = { type: 'keycardCourier', requiresCourierKeycard: true, targetHacks: 1, targetArtifacts: 1 };
+    shortObj = 'KO COURIER · BYPASS ALARM · INTEL';
+    brief = 'Intercept the gold Keycard Courier, swipe the keycard at the Alarm Mainframe, steal Intel, and extract.';
+    checklist = ['KO Gold Keycard Courier for Keycard', 'Bypass Alarm Mainframe Terminal', 'Steal Intel & board EXIT LIFT'];
+  } else if (missionKind === 'sniperOverwatch') {
     const item = c.biome === 'alien' ? 'STAR INTEL' : 'SECURITY INTEL';
     obj = { type: 'sniperOverwatch', targetArtifacts: 1, targetHacks: 0 };
     shortObj = 'DISABLE OVERWATCH · STEAL INTEL';
@@ -1193,17 +1255,12 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
     shortObj = `BREACH + GRAB CORE · ${limit}S`;
     brief = `Breach the security console, grab the encrypted core, and extract within ${limit}s.`;
     checklist = ['Disable Lockdown Terminal', 'Grab encrypted Data Core', `Board EXIT LIFT within ${limit}s`];
-  } else if (missionKind === 'boss') {
+  } else {
     const relays = 2;
     obj = { type: 'boss', targetRelays: relays };
     shortObj = `BREAK 2 RELAYS · DEFEAT ${c.bossName.toUpperCase()}`;
     brief = `Disable both flank Power Relays, defeat ${c.bossName} in the North Sanctum, and extract!`;
     checklist = ['Disable 2 Wing Power Relays', `Defeat ${c.bossName}`, 'Board north EXIT LIFT'];
-  } else {
-    obj = { type: 'sabotage', miniGame: 'wire', targetHacks: 2, targetArtifacts: 1 };
-    shortObj = 'CUT 2 JUNCTIONS · STEAL INTEL';
-    brief = 'Sabotage both frequency junctions in the wings, steal the security intel, and board the lift.';
-    checklist = ['Cut 2 Frequency Junction Boxes', 'Steal Security Intel', 'Board north EXIT LIFT'];
   }
 
   const b = new FloorBuilder(floorIndex, w, d, obj, shortObj, brief, checklist, c, diff, templateName);
@@ -1212,7 +1269,7 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
   // CRITICAL: Build single-source-of-truth WalkableGrid BEFORE placing any interactive actors or guards!
   b.finalizeWalkableGrid();
 
-  // Place Utility Props (2 Fuse Boxes + 2 Vent/Warp Pairs strictly spaced >=3u from lockers!)
+  // Place Utility Props (2 Interactive Tap-to-Cut Fuse Boxes + 2 Vent/Warp Pairs strictly spaced >=3u from lockers!)
   b.addFuseBox(-9.8, 4.4);
   b.addFuseBox(9.8, -5.2);
   b.addVentPair(-9.6, 8.2, 9.6, -10.8);
@@ -1220,7 +1277,10 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
 
   // Place Chained Multi-Room Objectives
   const code4 = `${1 + Math.floor(rng() * 8)}${Math.floor(rng() * 10)}${Math.floor(rng() * 10)}${1 + Math.floor(rng() * 8)}`;
-  if (obj.type === 'sniperOverwatch') {
+  if (obj.type === 'keycardCourier') {
+    b.addSabotageTerminal(9.0, -5.6, 'keycard', code4, false, false, true); // Alarm Mainframe requiring Courier Keycard!
+    b.addArtifact(0, -12.6);
+  } else if (obj.type === 'sniperOverwatch') {
     b.addSabotageTerminal(-9.6, -2.4, 'wire', code4, false, true); // Overwatch Kill-Switch Console!
     b.addArtifact(0, -12.4);
   } else if (obj.type === 'ghostHeist' || obj.type === 'speedExtraction') {
@@ -1279,7 +1339,8 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
 
     for (let i = 0; i < baseCount; i++) {
       const arch = i === 0 ? 'patrolGuard' : pool[(i + floorIndex) % pool.length];
-      b.addEnemy(arch, patrolRoutes[i % patrolRoutes.length]);
+      const isCourier = obj.type === 'keycardCourier' && i === 1;
+      b.addEnemy(isCourier ? 'patrolGuard' : arch, patrolRoutes[i % patrolRoutes.length], isCourier ? { isKeycardCourier: true, speed: 2.55 } : {});
     }
     if (obj.type === 'sniperOverwatch') {
       // Dedicated Elevated Overwatch Snipers sweeping the central courtyard!

@@ -659,20 +659,23 @@ html, body {
 
 .banner-pill { font-size: 11px; letter-spacing: 0.08em; padding: 6px 14px; }
 
-/* Fixed Bottom-Center Joystick Pad (Never teleports on camera pan!) */
+/* Unstuck Floating Translucent Joystick (appears at 1-finger touch origin, vanishes on release/2-finger camera!) */
 .joy-base {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--safe-bottom) + 42px);
-  transform: translateX(-50%);
-  width: 116px;
-  height: 116px;
+  top: 76%;
+  transform: translate(-50%, -50%);
+  width: 112px;
+  height: 112px;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, rgba(12, 22, 38, 0.52), rgba(77, 224, 255, 0.12));
-  border: 2px solid rgba(120, 228, 255, 0.42);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), inset 0 0 14px rgba(77, 224, 255, 0.14);
+  background: radial-gradient(circle at 50% 50%, rgba(12, 26, 44, 0.44), rgba(77, 224, 255, 0.14));
+  border: 2px solid rgba(120, 228, 255, 0.52);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
   pointer-events: none;
   z-index: 9;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  will-change: transform, opacity;
 }
 
 .joy-base::before {
@@ -680,13 +683,14 @@ html, body {
   position: absolute;
   inset: 14px;
   border-radius: 50%;
-  border: 1px dashed rgba(168, 240, 255, 0.25);
+  border: 1px dashed rgba(168, 240, 255, 0.32);
 }
 
 .joy-base.active {
-  background: radial-gradient(circle at 50% 50%, rgba(16, 36, 56, 0.62), rgba(77, 224, 255, 0.22));
-  border-color: rgba(130, 232, 255, 0.85);
-  box-shadow: 0 0 20px rgba(77, 224, 255, 0.35), inset 0 0 18px rgba(77, 224, 255, 0.24);
+  opacity: 1;
+  background: radial-gradient(circle at 50% 50%, rgba(16, 38, 60, 0.56), rgba(77, 224, 255, 0.24));
+  border-color: rgba(130, 236, 255, 0.88);
+  box-shadow: 0 0 18px rgba(77, 224, 255, 0.34);
 }
 
 .joy-knob {
@@ -698,7 +702,7 @@ html, body {
   height: 46px;
   border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, rgba(168, 246, 255, 0.95), rgba(52, 198, 235, 0.72));
-  border: 2px solid rgba(215, 252, 255, 0.88);
+  border: 2px solid rgba(215, 252, 255, 0.90);
   box-shadow: 0 0 14px rgba(77, 224, 255, 0.55);
 }
 
@@ -1846,5 +1850,360 @@ html, body {
   letter-spacing: 0.07em;
 }
 
+/* ---------- V19: MINIMAL GUARDS COUNTER, FLOATING POPUPS, SEVERABLE FUSE-BOX WIRES & HANDLER SUITCASE ---------- */
+.hud-center-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.guards-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  background: rgba(18, 28, 48, 0.92);
+  border-color: rgba(255, 112, 128, 0.60);
+  font-size: 11.5px;
+}
+.guards-pill strong {
+  color: #ff7a8a;
+  font-weight: 900;
+}
+.guards-ico { font-size: 11.5px; line-height: 1; }
 
+/* Zero-Allocation Floating Combat Popups */
+.combat-popup-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 16;
+  overflow: hidden;
+}
+.combat-popup {
+  position: fixed;
+  left: 0;
+  top: 0;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #4cf5a6;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.82);
+  white-space: nowrap;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+.combat-popup.pop-anim {
+  animation: combatPopupRise 0.82s cubic-bezier(0.16, 0.9, 0.3, 1) forwards;
+}
+@keyframes combatPopupRise {
+  0% { opacity: 0; transform: translate(var(--px), var(--py)) scale(0.72); }
+  18% { opacity: 1; transform: translate(var(--px), calc(var(--py) - 10px)) scale(1.12); }
+  100% { opacity: 0; transform: translate(var(--px), calc(var(--py) - 44px)) scale(0.95); }
+}
 
+/* Interactive Fuse-Cut Action Button */
+.fuse-cut-btn {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 9px 13px;
+  border-color: rgba(255, 224, 51, 0.88);
+  background: linear-gradient(135deg, rgba(64, 48, 10, 0.94), rgba(34, 24, 6, 0.95));
+  color: #ffe866;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  box-shadow: 0 4px 16px rgba(255, 214, 51, 0.32);
+  animation: fuseCutPulse 0.95s ease-in-out infinite alternate;
+}
+.fuse-cut-btn:active { transform: scale(0.94); }
+@keyframes fuseCutPulse {
+  from { border-color: rgba(255, 224, 51, 0.55); }
+  to { border-color: rgba(255, 240, 120, 1); }
+}
+
+/* Animated Steel Fuse-Box Chassis & Two-Half Severable Dangling Wires */
+.mg-fusebox-card {
+  border-color: rgba(255, 214, 71, 0.52);
+  background: linear-gradient(170deg, #161d2b, #0e131e);
+}
+.fusebox-chassis {
+  display: grid;
+  grid-template-columns: 18px 1fr 18px;
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #1d2638 0%, #111827 100%);
+  border: 2px solid #3c4d69;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+}
+.fusebox-rail {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  align-items: center;
+  background: #2b374d;
+  border-radius: 6px;
+  padding: 6px 0;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.fuse-screw {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #cbd5e1, #475569);
+  border: 1px solid #1e293b;
+}
+
+.wire-btn {
+  position: relative;
+  display: grid;
+  grid-template-columns: 62px 1fr 44px;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 8px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: rgba(9, 14, 24, 0.84);
+  color: #f4f7fb;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  overflow: visible;
+}
+.wire-btn:active:not(.cut) { transform: scale(0.98); }
+.wire-label-tag { text-align: left; white-space: nowrap; }
+.wire-status-tag { text-align: right; font-size: 10px; opacity: 0.85; }
+
+.wire-track {
+  position: relative;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.wire-half {
+  position: relative;
+  width: 50%;
+  height: 7px;
+  background: var(--wire-col, #38e8ff);
+  box-shadow: 0 0 10px var(--wire-col, #38e8ff);
+  transition: transform 0.34s cubic-bezier(0.22, 1.25, 0.36, 1), opacity 0.25s ease;
+}
+.wire-half-l {
+  border-radius: 999px 0 0 999px;
+  transform-origin: left center;
+}
+.wire-half-r {
+  border-radius: 0 999px 999px 0;
+  transform-origin: right center;
+}
+/* Exposed copper core tip shown once snipped */
+.wire-half-l::after,
+.wire-half-r::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  width: 5px;
+  height: 5px;
+  background: #f59e0b;
+  border-radius: 1px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.wire-half-l::after { right: -3px; }
+.wire-half-r::after { left: -3px; }
+
+.wire-spark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  background: radial-gradient(circle, #ffffff 10%, #ffe033 48%, rgba(255, 136, 0, 0) 75%);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.wire-btn.cut {
+  border-color: rgba(76, 245, 166, 0.40);
+  background: rgba(8, 22, 18, 0.72);
+  cursor: default;
+}
+.wire-btn.cut .wire-half {
+  box-shadow: none;
+  filter: brightness(0.86);
+}
+.wire-btn.cut .wire-half-l::after,
+.wire-btn.cut .wire-half-r::after {
+  opacity: 1;
+}
+.wire-btn.cut .wire-half-l {
+  width: 39%;
+  margin-right: 11%;
+  animation: wireDangleLeft 0.85s cubic-bezier(0.24, 1.35, 0.45, 1) forwards;
+}
+.wire-btn.cut .wire-half-r {
+  width: 39%;
+  margin-left: 11%;
+  animation: wireDangleRight 0.85s cubic-bezier(0.24, 1.35, 0.45, 1) forwards;
+}
+.wire-btn.cut .wire-spark {
+  animation: wireSparkFlash 0.42s ease-out forwards;
+}
+
+@keyframes wireDangleLeft {
+  0% { transform: rotate(0deg) translateY(0); }
+  30% { transform: rotate(28deg) translateY(4px); }
+  65% { transform: rotate(15deg) translateY(3px); }
+  100% { transform: rotate(21deg) translateY(4px); }
+}
+@keyframes wireDangleRight {
+  0% { transform: rotate(0deg) translateY(0); }
+  30% { transform: rotate(-30deg) translateY(5px); }
+  65% { transform: rotate(-16deg) translateY(3px); }
+  100% { transform: rotate(-22deg) translateY(4px); }
+}
+@keyframes wireSparkFlash {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.4); }
+  45% { opacity: 1; transform: translate(-50%, -50%) scale(2.1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.8); }
+}
+
+/* ---------- POST-FLOOR LIFT INTERVAL: SUNGLASSES HANDLER SUITCASE CUTSCENE ---------- */
+.handler-card {
+  max-width: 372px;
+  gap: 10px;
+  padding: 16px 18px 18px;
+  border-color: rgba(77, 224, 255, 0.50);
+  background: linear-gradient(170deg, #131c2e 0%, #0b111d 100%);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.78);
+}
+.handler-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.handler-kicker {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--cyan);
+}
+.handler-hostage-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(76, 245, 166, 0.18);
+  border: 1px solid rgba(76, 245, 166, 0.60);
+  color: #86efac;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.handler-stage {
+  position: relative;
+  border-radius: 16px;
+  padding: 10px 10px 8px;
+  background: linear-gradient(180deg, #1d2b44 0%, #101829 68%, #0b101b 100%);
+  border: 1px solid rgba(120, 228, 255, 0.28);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.handler-elevator-glow {
+  position: absolute;
+  top: 0;
+  left: 12%;
+  right: 12%;
+  height: 4px;
+  background: linear-gradient(90deg, transparent, #38e8ff, #4cf5a6, transparent);
+}
+.handler-agent-svg {
+  width: 146px;
+  height: 92px;
+  display: block;
+  margin-bottom: -8px;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.45));
+}
+
+/* Opening Metallic Suitcase Cutscene */
+.handler-suitcase {
+  position: relative;
+  width: 186px;
+  height: 44px;
+  perspective: 420px;
+  z-index: 2;
+}
+.suitcase-base {
+  position: absolute;
+  inset: 10px 0 0 0;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #0d2238 0%, #091322 100%);
+  border: 2px solid #7289a8;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 0 18px;
+}
+.suitcase-item-glint {
+  font-size: 16px;
+  opacity: 0;
+  transform: translateY(6px) scale(0.75);
+  transition: transform 0.38s cubic-bezier(0.2, 1.2, 0.3, 1) 0.24s, opacity 0.3s ease 0.24s;
+}
+.handler-suitcase.open .suitcase-item-glint {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.suitcase-lid {
+  position: absolute;
+  inset: 8px 0 0 0;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #4b5e7a 0%, #2b384d 100%);
+  border: 2px solid #9bb0cc;
+  transform-origin: top center;
+  transform: rotateX(0deg);
+  transition: transform 0.56s cubic-bezier(0.22, 1.15, 0.35, 1), opacity 0.45s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.handler-suitcase.open .suitcase-lid {
+  transform: rotateX(118deg) translateY(-6px);
+  opacity: 0.42;
+}
+.suitcase-handle {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 7px;
+  border: 2.5px solid #cbd5e1;
+  border-bottom: none;
+  border-radius: 5px 5px 0 0;
+}
+.suitcase-seal {
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #cbd5e1;
+}
+.handler-quote {
+  margin-top: 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cfe6ff;
+  font-style: italic;
+}
+.handler-ascend-btn {
+  background: linear-gradient(135deg, #38e8ff, #4cf5a6);
+  color: #06101d;
+}

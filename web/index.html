@@ -132,14 +132,22 @@
     <div id="slowmo-vignette" class="slowmo-vignette hidden"></div>
     <div id="red-alert-overlay" class="red-alert-overlay hidden"></div>
 
+    <!-- ZERO-ALLOCATION FLOATING COMBAT POPUP POOL (4 REUSED NODES) -->
+    <div id="combat-popup-layer" class="combat-popup-layer" aria-hidden="true">
+      <span class="combat-popup hidden"></span>
+      <span class="combat-popup hidden"></span>
+      <span class="combat-popup hidden"></span>
+      <span class="combat-popup hidden"></span>
+    </div>
+
     <!-- CONCISE, SCANNABLE, PAUSABLE MISSION BRIEFING CARD -->
     <div id="floor-briefing" class="floor-briefing hidden" role="dialog" aria-label="Mission Card">
       <div class="briefing-card compact-brief">
         <div class="briefing-grid-bg"></div>
         <div id="brief-floor-badge" class="brief-floor-badge">FLOOR 1/5 · GLASS ATRIUM</div>
         <div class="brief-obj-row">
-          <span id="brief-target-icon" class="brief-target-icon">⚡</span>
-          <span id="brief-mission-title" class="brief-mission-title">CUT 3 FREQUENCY WIRES</span>
+          <span id="brief-target-icon" class="brief-target-icon">🔑</span>
+          <span id="brief-mission-title" class="brief-mission-title">KO COURIER · BYPASS ALARM</span>
         </div>
         <div class="brief-progress-track"><div id="brief-progress-fill" class="brief-progress-fill"></div></div>
         <div class="brief-actions">
@@ -149,32 +157,38 @@
       </div>
     </div>
 
-    <!-- TOP MINIMAL HUD (Persistent Pause || Button on Top-Left!) -->
+    <!-- TOP MINIMAL HUD (Persistent Pause || + Remaining Guards + Cash + Pinned Goal) -->
     <header class="hud-top">
       <button id="btn-pause" class="hud-pill hud-left" aria-label="Pause Game">
         <span class="pause-glyph">❚❚</span>
         <span id="hud-floor">FLOOR 1/5 - GLASS ATRIUM</span>
       </button>
 
-      <div class="hud-pill hud-center cash-pill-gold">
-        <div class="cash-combo-row">
-          <span class="bill-icon">💵</span>
-          <span id="hud-cash" class="cash-val">$0</span>
-          <span id="hud-combo" class="combo-val hidden">x1.5</span>
+      <div class="hud-center-cluster">
+        <div id="hud-guards-pill" class="hud-pill guards-pill" aria-label="Remaining Guards">
+          <span class="guards-ico">💂</span>
+          <strong id="hud-guards">0</strong>
         </div>
-        <div id="hud-combo-bar" class="combo-track hidden">
-          <div id="hud-combo-fill" class="combo-fill"></div>
+        <div class="hud-pill hud-center cash-pill-gold">
+          <div class="cash-combo-row">
+            <span class="bill-icon">💵</span>
+            <span id="hud-cash" class="cash-val">$0</span>
+            <span id="hud-combo" class="combo-val hidden">x1.5</span>
+          </div>
+          <div id="hud-combo-bar" class="combo-track hidden">
+            <div id="hud-combo-fill" class="combo-fill"></div>
+          </div>
         </div>
       </div>
 
       <button id="hud-goal" class="hud-pill hud-right hud-goal-btn" aria-expanded="false" aria-label="Mission Objective">
         <span class="goal-pin">📋</span>
-        <span id="hud-goal-text">GOAL: CUT 3 WIRES</span>
+        <span id="hud-goal-text">GOAL: KO COURIER</span>
         <span id="hud-goal-caret" class="goal-caret">▾</span>
       </button>
     </header>
 
-    <!-- COMPACT VITALS + SPECIAL MISSION BADGES -->
+    <!-- COMPACT VITALS + SPECIAL MISSION BADGES (No mid-floor healing!) -->
     <div id="hud-vitals-row" class="hud-vitals-row">
       <div id="hud-hp-pill" class="hud-pill hp-pill">
         <span class="hp-heart">❤️</span>
@@ -187,7 +201,6 @@
       </div>
       <div id="hud-ghost-badge" class="hud-pill ghost-pill hidden">👻 NO KILLS</div>
       <div id="hud-speed-timer" class="hud-pill speed-pill hidden">⏱ 50.0s</div>
-      <button id="btn-low-supply" class="hud-pill supply-quick-btn hidden" aria-label="Open Field Supply">🩹 SUPPLY</button>
     </div>
 
     <!-- PINNED TOP-RIGHT MISSION DRAWER -->
@@ -225,12 +238,12 @@
       <div id="hud-banner" class="hud-pill banner-pill hidden"></div>
     </div>
 
-    <!-- FLOATING TRANSLUCENT JOYSTICK VISUAL -->
+    <!-- UNSTUCK FLOATING TRANSLUCENT JOYSTICK VISUAL -->
     <div id="joy-base" class="joy-base">
       <div id="joy-knob" class="joy-knob"></div>
     </div>
 
-    <!-- BOTTOM CONTROLS: AUTO-AIM ELEMENTAL SKILL (LEFT) + RECENTER (RIGHT) · AUTO-STRIKE & AUTO-SKILL -->
+    <!-- BOTTOM CONTROLS: ELEMENTAL SKILL (LEFT) + FUSE-CUT / RECENTER (RIGHT) -->
     <footer class="hud-bottom">
       <button id="btn-skill" class="skill-btn" aria-label="Tap or hold to aim elemental skill">
         <span id="skill-icon" class="skill-icon">🔥</span>
@@ -240,24 +253,37 @@
 
       <div class="bottom-hint-col">
         <div id="hud-sub-status" class="sub-status"></div>
-        <div id="joy-hint" class="joy-hint">PAD TO MOVE · DRAG OUTSIDE TO PAN CAMERA</div>
+        <div id="joy-hint" class="joy-hint">DRAG TO MOVE · 2 FINGERS FOR CAMERA</div>
       </div>
 
       <div class="bottom-right-col">
+        <button id="btn-fuse-cut" class="hud-pill fuse-cut-btn hidden">✂️ CUT FUSE</button>
         <button id="btn-recenter" class="hud-pill recenter-btn hidden">⌖ RECENTER</button>
       </div>
     </footer>
 
-    <!-- INTERACTIVE MINI-GAME 1: WIRE-CUTTING -->
+    <!-- INTERACTIVE MINI-GAME 1: ANIMATED FUSE-BOX WIRE-CUTTING -->
     <div id="modal-minigame-wire" class="modal-backdrop hidden">
-      <div class="modal-card mg-card">
+      <div class="modal-card mg-card mg-fusebox-card">
         <div class="mg-header-row">
-          <span class="mg-kicker">⚡ WIRE-CUTTING</span>
+          <span id="mg-wire-kicker" class="mg-kicker">✂️ FUSE BOX · WIRE CUT</span>
           <span id="mg-wire-timer" class="mg-timer">12.0s</span>
         </div>
-        <h2>CUT 3 FREQUENCY WIRES</h2>
-        <div id="mg-wire-order" class="mg-clue-box">ORDER: CYAN → AMBER → CRIMSON</div>
-        <div id="mg-wire-list" class="wire-list"></div>
+        <h2 id="mg-wire-title">SNIP TARGET WIRES</h2>
+        <div id="mg-wire-order" class="mg-clue-box">SNIP IN ORDER: CYAN → AMBER</div>
+        <div class="fusebox-chassis">
+          <div class="fusebox-rail fusebox-rail-l">
+            <span class="fuse-screw"></span>
+            <span class="fuse-screw"></span>
+            <span class="fuse-screw"></span>
+          </div>
+          <div id="mg-wire-list" class="wire-list"></div>
+          <div class="fusebox-rail fusebox-rail-r">
+            <span class="fuse-screw"></span>
+            <span class="fuse-screw"></span>
+            <span class="fuse-screw"></span>
+          </div>
+        </div>
         <button id="btn-wire-abort" class="btn-subtle">↩ STEP BACK (ESC)</button>
       </div>
     </div>
@@ -300,10 +326,11 @@
       <div class="modal-card">
         <h2>PAUSED</h2>
         <div class="controls-guide">
-          <div>• <strong>Move:</strong> Bottom drag or <code>WASD</code> / Arrows (<code>Shift</code> crouch)</div>
-          <div>• <strong>Weapon Strike:</strong> Tap ⚔️ or <code>J</code> / Left-Click</div>
-          <div>• <strong>Elemental Skill (0.3× Slow-Mo):</strong> Hold &amp; drag skill button or hold <code>Space</code>/<code>F</code> + mouse</div>
-          <div>• <strong>3D Camera:</strong> 2-finger pan/pinch/twist · Desktop: Right-drag / <code>Q</code><code>E</code> orbit, Middle-drag pan, Wheel zoom, <code>R</code> recenter</div>
+          <div>• <strong>Move:</strong> 1-finger drag anywhere (floating joystick) or <code>WASD</code> / Arrows</div>
+          <div>• <strong>Auto-Strike:</strong> Close in behind or beside a guard for automatic melee takedown</div>
+          <div>• <strong>Fuse Box:</strong> Tap a Fuse Box (or ✂️ / <code>E</code>) to snip wires &amp; dim guard vision</div>
+          <div>• <strong>Elemental Skill:</strong> Tap or hold skill button (<code>Space</code>/<code>F</code>) for 0.3× slow-mo aim</div>
+          <div>• <strong>3D Camera:</strong> Strictly <strong>2-finger</strong> pan / pinch / 360° twist · Desktop: Right-drag / <code>Q</code><code>E</code> orbit, Wheel zoom, <code>R</code> recenter</div>
           <div>• <strong>Pause:</strong> Top-left <code>❚❚</code> or <code>P</code> / <code>Esc</code></div>
         </div>
         <button id="btn-resume" class="btn-primary">▶ RESUME</button>
@@ -314,28 +341,79 @@
       </div>
     </div>
 
-    <!-- LOW-HEALTH FIELD SUPPLY MODAL -->
-    <div id="modal-supply" class="modal-backdrop hidden">
-      <div class="modal-card supply-card">
-        <div class="supply-kicker">⚠️ LOW HEALTH · FIELD KIT</div>
-        <h2>EMERGENCY SUPPLY</h2>
+    <!-- POST-FLOOR LIFT INTERVAL: SUNGLASSES AGENT HANDLER SUITCASE CUTSCENE -->
+    <div id="modal-handler-shop" class="modal-backdrop hidden">
+      <div class="modal-card handler-card">
+        <div class="handler-top-row">
+          <span id="handler-floor-badge" class="handler-kicker">▲ LIFT INTERVAL · FLOOR 1 CLEARED</span>
+          <span id="handler-hostage-badge" class="handler-hostage-pill hidden">🏃 2 IN LIFT</span>
+        </div>
+
+        <!-- Animated Sunglasses Agent Handler + Opening Metallic Briefcase Cutscene -->
+        <div class="handler-stage" aria-hidden="true">
+          <div class="handler-elevator-glow"></div>
+          <svg class="handler-agent-svg" viewBox="0 0 180 120" xmlns="http://www.w3.org/2000/svg">
+            <!-- Tailored Suit Shoulders & Collar -->
+            <path d="M36 120 C40 86 60 76 90 76 C120 76 140 86 144 120 Z" fill="#182236" stroke="#33486b" stroke-width="2"/>
+            <polygon points="90,76 76,108 90,118 104,108" fill="#e6eef8"/>
+            <polygon points="90,82 85,112 90,118 95,112" fill="#e63956"/>
+            <path d="M72 78 L90 105 L108 78" fill="none" stroke="#0d1422" stroke-width="4"/>
+            <!-- Neck & Stylized Head -->
+            <rect x="81" y="62" width="18" height="16" rx="6" fill="#d9a882"/>
+            <rect x="64" y="20" width="52" height="50" rx="22" fill="#e6b892"/>
+            <!-- Sleek Swept Hair -->
+            <path d="M62 36 C62 14 82 10 98 12 C116 14 120 26 118 38 C110 28 96 26 78 28 C70 29 66 33 62 36 Z" fill="#111827"/>
+            <!-- Dark Reflective Aviator Sunglasses -->
+            <g class="handler-shades">
+              <rect x="66" y="37" width="21" height="12" rx="4" fill="#070d19" stroke="#38e8ff" stroke-width="1.5"/>
+              <rect x="93" y="37" width="21" height="12" rx="4" fill="#070d19" stroke="#38e8ff" stroke-width="1.5"/>
+              <line x1="87" y1="41" x2="93" y2="41" stroke="#38e8ff" stroke-width="2"/>
+              <line x1="70" y1="40" x2="77" y2="46" stroke="rgba(120,240,255,0.72)" stroke-width="2" stroke-linecap="round"/>
+              <line x1="97" y1="40" x2="104" y2="46" stroke="rgba(120,240,255,0.72)" stroke-width="2" stroke-linecap="round"/>
+            </g>
+            <!-- Confident Smirk & Ear Comms -->
+            <path d="M82 57 Q90 61 98 56" fill="none" stroke="#8f5c41" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="63" cy="46" r="3.2" fill="#38e8ff"/>
+          </svg>
+          <div id="handler-suitcase" class="handler-suitcase">
+            <div class="suitcase-lid">
+              <div class="suitcase-handle"></div>
+              <span class="suitcase-seal">SHADOW DIVISION</span>
+            </div>
+            <div class="suitcase-base">
+              <span class="suitcase-item-glint">🩹</span>
+              <span class="suitcase-item-glint">🛡️</span>
+              <span class="suitcase-item-glint">⚡</span>
+            </div>
+          </div>
+          <div id="handler-quote" class="handler-quote">"Nice work up there. Patch up before the doors open."</div>
+        </div>
+
         <div class="supply-wallet-row">
-          <span>HP: <strong id="supply-hp-val" class="crimson">35/100</strong></span>
-          <span>FUNDS: <strong id="supply-funds-val" class="gold">$450</strong></span>
+          <span>HP: <strong id="handler-hp-val" class="emerald">100/100</strong></span>
+          <span>ARMOR: <strong id="handler-armor-val" class="cyan">0/50</strong></span>
+          <span>FUNDS: <strong id="handler-funds-val" class="gold">$150</strong></span>
         </div>
+
         <div class="supply-options">
-          <button id="btn-buy-bandage" class="supply-item-btn">
+          <button id="btn-handler-bandage" class="supply-item-btn">
             <div class="supply-ico" style="background:rgba(76,245,166,0.18)">🩹</div>
-            <div class="supply-copy"><strong>Bandage</strong><span>+55 HP immediately</span></div>
-            <span class="supply-price">$80</span>
+            <div class="supply-copy"><strong>Trauma Bandage</strong><span>+55 HP immediately</span></div>
+            <span class="supply-price">$65</span>
           </button>
-          <button id="btn-buy-armor" class="supply-item-btn">
+          <button id="btn-handler-armor" class="supply-item-btn">
             <div class="supply-ico" style="background:rgba(77,224,255,0.18)">🛡️</div>
-            <div class="supply-copy"><strong>Kevlar Vest</strong><span>+50 Armor this floor</span></div>
-            <span class="supply-price">$140</span>
+            <div class="supply-copy"><strong>Kevlar Vest</strong><span>+50 Armor for next floor</span></div>
+            <span class="supply-price">$115</span>
+          </button>
+          <button id="btn-handler-stim" class="supply-item-btn">
+            <div class="supply-ico" style="background:rgba(255,214,71,0.18)">⚡</div>
+            <div class="supply-copy"><strong>Field Stim</strong><span>+25 HP &amp; full skill charges</span></div>
+            <span class="supply-price">$90</span>
           </button>
         </div>
-        <button id="btn-supply-resume" class="btn-primary">▶ RESUME</button>
+
+        <button id="btn-handler-ascend" class="btn-primary handler-ascend-btn">▲ ASCEND TO NEXT FLOOR</button>
       </div>
     </div>
 
