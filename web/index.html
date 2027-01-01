@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=21" />
+  <link rel="stylesheet" href="./styles.css?v=22" />
 </head>
 <body>
 
@@ -29,7 +29,7 @@
 
     <div class="title-block">
       <h1>SHADOW STEP</h1>
-      <div id="menu-subtitle" class="subtitle">影行者 · v21 · 5 BIOMES · 20 ELEMENTAL FORMS</div>
+      <div id="menu-subtitle" class="subtitle">影行者 · v22 · 5 BIOMES · 20 ELEMENTAL FORMS</div>
     </div>
 
     <div id="contract-picker" class="contract-picker">
@@ -157,39 +157,27 @@
       </div>
     </div>
 
-    <!-- TOP MINIMAL HUD (Persistent Pause || + Remaining Guards + Cash + Pinned Goal) -->
+    <!-- POOLED CLAMPED WORLD-SPACE DOM LABELS (Zero edge clipping or HUD/Boss overlap!) -->
+    <div id="world-label-layer" class="world-label-layer" aria-hidden="true">
+      <span class="world-label hidden"></span>
+      <span class="world-label hidden"></span>
+      <span class="world-label hidden"></span>
+      <span class="world-label hidden"></span>
+      <span class="world-label hidden"></span>
+      <span class="world-label hidden"></span>
+      <span class="world-label hidden"></span>
+      <span class="world-label hidden"></span>
+      <span class="world-label hidden"></span>
+      <span class="world-label hidden"></span>
+    </div>
+
+    <!-- COMPACT PORTRAIT TOP HUD (<=15% mobile height · Zero ellipsis truncation!) -->
     <header class="hud-top">
       <button id="btn-pause" class="hud-pill hud-left" aria-label="Pause Game">
         <span class="pause-glyph">❚❚</span>
-        <span id="hud-floor">FLOOR 1/5 - GLASS ATRIUM</span>
+        <span id="hud-floor">F1/5</span>
       </button>
 
-      <div class="hud-center-cluster">
-        <div id="hud-guards-pill" class="hud-pill guards-pill" aria-label="Remaining Guards">
-          <span class="guards-ico">💂</span>
-          <strong id="hud-guards">0</strong>
-        </div>
-        <div class="hud-pill hud-center cash-pill-gold">
-          <div class="cash-combo-row">
-            <span class="bill-icon">💵</span>
-            <span id="hud-cash" class="cash-val">$0</span>
-            <span id="hud-combo" class="combo-val hidden">x1.5</span>
-          </div>
-          <div id="hud-combo-bar" class="combo-track hidden">
-            <div id="hud-combo-fill" class="combo-fill"></div>
-          </div>
-        </div>
-      </div>
-
-      <button id="hud-goal" class="hud-pill hud-right hud-goal-btn" aria-expanded="false" aria-label="Mission Objective">
-        <span class="goal-pin">📋</span>
-        <span id="hud-goal-text">GOAL: KO COURIER</span>
-        <span id="hud-goal-caret" class="goal-caret">▾</span>
-      </button>
-    </header>
-
-    <!-- COMPACT VITALS + SPECIAL MISSION BADGES (No mid-floor healing!) -->
-    <div id="hud-vitals-row" class="hud-vitals-row">
       <div id="hud-hp-pill" class="hud-pill hp-pill">
         <span class="hp-heart">❤️</span>
         <div class="hp-bars-col">
@@ -199,6 +187,31 @@
         <span id="hud-hp-text" class="hp-text">100</span>
         <span id="hud-armor-badge" class="armor-badge hidden">🛡️50</span>
       </div>
+
+      <div id="hud-guards-pill" class="hud-pill guards-pill" aria-label="Remaining Guards">
+        <span class="guards-ico">💂</span>
+        <strong id="hud-guards">0</strong>
+      </div>
+
+      <div class="hud-pill hud-center cash-pill-gold">
+        <div class="cash-combo-row">
+          <span class="bill-icon">💵</span>
+          <span id="hud-cash" class="cash-val">$0</span>
+          <span id="hud-combo" class="combo-val hidden">x1.5</span>
+        </div>
+        <div id="hud-combo-bar" class="combo-track hidden">
+          <div id="hud-combo-fill" class="combo-fill"></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- SLIM 1-ROW OBJECTIVE TICKER + SPECIAL MISSION BADGES -->
+    <div id="hud-vitals-row" class="hud-ticker-row">
+      <button id="hud-goal" class="hud-pill hud-goal-btn" aria-expanded="false" aria-label="Mission Objective">
+        <span class="goal-pin">📋</span>
+        <span id="hud-goal-text">KO COURIER · MAINFRAME · INTEL</span>
+        <span id="hud-goal-caret" class="goal-caret">▾</span>
+      </button>
       <div id="hud-ghost-badge" class="hud-pill ghost-pill hidden">👻 NO KILLS</div>
       <div id="hud-speed-timer" class="hud-pill speed-pill hidden">⏱ 50.0s</div>
     </div>
@@ -215,27 +228,24 @@
       <ul id="mission-drawer-list" class="mission-checklist"></ul>
     </aside>
 
-    <!-- CONTEXTUAL SUB-BANNERS -->
+    <!-- SINGLE NON-STACKING STATUS SLOT + SLIM BOSS BAR (Never piles 5 horizontal bars!) -->
     <div class="hud-sub-stack">
-      <div id="hud-red-alert" class="hud-pill red-alert-pill hidden">
-        <span class="red-alert-dot"></span>
-        <span>🚨 RED ALERT <strong id="red-alert-sec">10.0s</strong></span>
-        <div class="red-alert-track"><div id="red-alert-fill" class="red-alert-fill"></div></div>
-      </div>
-      <div id="hud-body-alert" class="hud-pill body-alert-pill hidden">
-        <span class="body-alert-dot"></span>
-        <span>☠️ <span id="body-alert-label">BODY FOUND</span> <strong id="body-alert-sec">12.0s</strong></span>
-        <div class="body-alert-track"><div id="body-alert-fill" class="body-alert-fill"></div></div>
-      </div>
       <div id="hud-boss" class="hud-pill boss-pill hidden">
         <span id="boss-name-text" class="boss-name">OBSIDIAN WARDEN</span>
         <div id="boss-pips" class="boss-pips"></div>
+      </div>
+      <div id="hud-status-slot" class="hud-pill status-slot hidden">
+        <span id="status-slot-dot" class="status-slot-dot"></span>
+        <span id="status-slot-text" class="status-slot-text"></span>
+        <div id="status-slot-track" class="status-slot-track hidden"><div id="status-slot-fill" class="status-slot-fill"></div></div>
       </div>
       <div id="hud-hack" class="hud-pill hack-pill hidden">
         <span><span id="hack-label">💻 ACCESSING</span> <strong id="hack-pct">0%</strong></span>
         <div class="hack-track"><div id="hack-fill" class="hack-fill"></div></div>
       </div>
-      <div id="hud-banner" class="hud-pill banner-pill hidden"></div>
+      <div id="hud-red-alert" class="hidden" aria-hidden="true"><strong id="red-alert-sec"></strong><div id="red-alert-fill"></div></div>
+      <div id="hud-body-alert" class="hidden" aria-hidden="true"><span id="body-alert-label"></span><strong id="body-alert-sec"></strong><div id="body-alert-fill"></div></div>
+      <div id="hud-banner" class="hidden" aria-hidden="true"></div>
     </div>
 
     <!-- UNSTUCK FLOATING TRANSLUCENT JOYSTICK VISUAL -->
@@ -246,6 +256,7 @@
     <!-- BOTTOM CONTROLS: ELEMENTAL SKILL (LEFT) + FUSE-CUT / RECENTER (RIGHT) -->
     <footer class="hud-bottom">
       <button id="btn-skill" class="skill-btn" aria-label="Tap or hold to aim elemental skill">
+        <span id="skill-cue" class="skill-cue">HOLD AIM</span>
         <span id="skill-icon" class="skill-icon">🔥</span>
         <span id="skill-label" class="skill-label">FIREBALL</span>
         <span id="skill-sub" class="skill-sub">⚡3/3</span>
@@ -295,22 +306,25 @@
       </div>
     </div>
 
-    <!-- INTERACTIVE MINI-GAME 1B: MAINFRAME PATTERN / KEY-ROUTING MATRIX -->
+    <!-- INTERACTIVE MINI-GAME 1B: MAINFRAME MEMORY-RECALL KEY-ROUTING MATRIX -->
     <div id="modal-minigame-matrix" class="modal-backdrop hidden">
       <div class="modal-card mg-card matrix-card">
         <div class="mg-header-row">
           <span id="mg-matrix-kicker" class="mg-kicker">📡 MAINFRAME · KEY ROUTING</span>
-          <span id="mg-matrix-timer" class="mg-timer">12.0s</span>
+          <span id="mg-matrix-timer" class="mg-timer">14.0s</span>
         </div>
-        <h2 id="mg-matrix-title">TRACE KEY SEQUENCE</h2>
+        <h2 id="mg-matrix-title">MEMORIZE ROUTE (1.5s)</h2>
         <div id="mg-matrix-seq" class="matrix-seq-bar"></div>
         <div id="mg-matrix-lockout" class="matrix-lockout hidden">🛡️ FIREWALL HIT · LOCKED 0.9s</div>
         <div id="mg-matrix-board" class="matrix-board">
           <svg id="matrix-trace-svg" class="matrix-trace-svg" viewBox="0 0 300 300" preserveAspectRatio="none"></svg>
           <div id="mg-matrix-grid" class="matrix-grid"></div>
         </div>
-        <div class="matrix-legend">Tap numbered nodes 1→4 in order · Avoid crimson 🛡️ firewalls</div>
-        <button id="btn-matrix-abort" class="btn-subtle">↩ STEP BACK (ESC)</button>
+        <div class="matrix-legend">Memorize the 1.5s flash · Recall &amp; trace 1→4 · Avoid 🛡️ firewalls</div>
+        <div class="modal-btn-row">
+          <button id="btn-matrix-peek" class="btn-secondary">👁 PEEK (-1.5s)</button>
+          <button id="btn-matrix-abort" class="btn-subtle">↩ STEP BACK</button>
+        </div>
       </div>
     </div>
 
@@ -443,18 +457,20 @@
       </div>
     </div>
 
-    <!-- ZERO-HEALTH DOWNED MODAL -->
+    <!-- ZERO-HEALTH DOWNED MODAL (Reconciled Run Loot vs Banked Vault Ledger!) -->
     <div id="modal-downed" class="modal-backdrop hidden">
       <div class="modal-card downed-card">
         <div class="downed-icon">💀</div>
         <h2>AGENT DOWNED</h2>
         <p id="downed-sub" class="modal-sub">Health reached zero.</p>
-        <div class="downed-info-box">
-          <div>Funds: <strong id="downed-funds" class="gold">$450</strong></div>
-          <div class="downed-note">Pay to replay this floor and keep progress, or forfeit with $0.</div>
+        <div class="downed-info-box downed-ledger">
+          <div class="ledger-row"><span>Run Loot (At Risk)</span><strong id="downed-run-loot" class="amber">$0</strong></div>
+          <div class="ledger-row"><span>Banked Vault</span><strong id="downed-bank-funds" class="cyan">$0</strong></div>
+          <div class="ledger-row ledger-total"><span>Total Available</span><strong id="downed-funds" class="gold">$0</strong></div>
+          <div id="downed-note" class="downed-note">Forfeiting keeps your Banked Vault safe, but loses this run's loot and floor progress.</div>
         </div>
         <button id="btn-replay-floor" class="btn-primary btn-gold">💰 REPLAY FLOOR ($100)</button>
-        <button id="btn-forfeit-contract" class="btn-danger">✕ FORFEIT CONTRACT ($0)</button>
+        <button id="btn-forfeit-contract" class="btn-danger">✕ FORFEIT RUN LOOT ($0)</button>
       </div>
     </div>
 
@@ -507,6 +523,6 @@
     </div>
   </section>
 
-  <script type="module" src="./js/main.js?v=21"></script>
+  <script type="module" src="./js/main.js?v=22"></script>
 </body>
 </html>

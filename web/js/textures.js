@@ -132,20 +132,32 @@ export function biomeFloorMaterial(biome, repX, repZ, tintHex = 0x334155) {
     }
 
     if (biome === 'jungle') {
-      // Moonlit ancient flagstones with dark moss seams
-      ctx.fillStyle = '#16281d';
+      // Organic moonlit mossy flagstone courtyard (NO harsh black debug grid!)
+      ctx.fillStyle = '#24362a';
       ctx.fillRect(0, 0, w, h);
-      const ts = w / 2;
-      for (let row = 0; row < 2; row++) {
-        for (let col = 0; col < 2; col++) {
-          const d = ((row * 3 + col * 5) % 9) - 4;
-          ctx.fillStyle = `rgb(${Math.max(0, r + d)},${Math.max(0, g + d + 6)},${Math.max(0, b + d)})`;
-          ctx.fillRect(col * ts + 6, row * ts + 6, ts - 12, ts - 12);
-        }
+      const stones = [
+        [4, 4, 118, 76, 8], [128, 4, 124, 76, -4],
+        [4, 86, 76, 82, -6], [86, 86, 166, 82, 5],
+        [4, 174, 140, 78, 4], [150, 174, 102, 78, -5]
+      ];
+      for (const [sx, sy, sw, sh, dv] of stones) {
+        ctx.fillStyle = `rgb(${Math.max(24, r + dv - 10)},${Math.max(36, g + dv - 4)},${Math.max(28, b + dv - 8)})`;
+        ctx.fillRect(sx, sy, sw, sh);
+        ctx.fillStyle = 'rgba(220,245,220,0.06)';
+        ctx.fillRect(sx + 3, sy + 3, sw - 6, 8);
+        ctx.fillStyle = 'rgba(14,28,18,0.14)';
+        ctx.fillRect(sx, sy + sh - 5, sw, 5);
       }
-      ctx.fillStyle = 'rgba(64,168,104,0.34)';
-      ctx.fillRect(0, 122, w, 12);
-      ctx.fillRect(122, 0, 12, h);
+      // Soft mossy stone joints & tiny clover flecks
+      ctx.fillStyle = 'rgba(54,116,74,0.34)';
+      ctx.fillRect(0, 80, w, 6);
+      ctx.fillRect(0, 168, w, 6);
+      ctx.fillRect(122, 0, 6, 84);
+      ctx.fillRect(80, 84, 6, 88);
+      ctx.fillRect(144, 170, 6, 86);
+      ctx.fillStyle = 'rgba(82,158,98,0.28)';
+      ctx.fillRect(118, 76, 14, 12);
+      ctx.fillRect(76, 164, 14, 12);
       return;
     }
 
@@ -200,6 +212,29 @@ export function biomeFloorMaterial(biome, repX, repZ, tintHex = 0x334155) {
   return new THREE.MeshLambertMaterial({ map });
 }
 
+export function jungleStreamMaterial(repX = 1, repZ = 6) {
+  const map = makeCanvasTexture('jungle_brook_v22', 128, 256, (ctx, w, h) => {
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0, '#133b3b');
+    grad.addColorStop(0.25, '#1d5d63');
+    grad.addColorStop(0.5, '#24727a');
+    grad.addColorStop(0.75, '#1d5d63');
+    grad.addColorStop(1, '#133b3b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+    // Moonlit current ripples & river pebbles
+    ctx.fillStyle = 'rgba(138,245,232,0.22)';
+    for (let y = 12; y < h; y += 32) {
+      ctx.fillRect(24 + ((y * 7) % 36), y, 32, 3);
+      ctx.fillRect(58 + ((y * 5) % 24), y + 14, 22, 2);
+    }
+    ctx.fillStyle = 'rgba(16,36,28,0.45)';
+    ctx.fillRect(0, 0, 10, h);
+    ctx.fillRect(w - 10, 0, 10, h);
+  }, repX, repZ);
+  return new THREE.MeshLambertMaterial({ map });
+}
+
 export function modernFloorMaterial(repX, repZ, tintHex = 0x2a3444, biome = 'corporate') {
   return biomeFloorMaterial(biome, repX, repZ, tintHex);
 }
@@ -213,7 +248,28 @@ export function concreteWallMaterial(repX = 2, repY = 1, tintHex = 0x3a4658, bio
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(0, 0, w, h);
 
-    if (biome === 'alien') {
+    if (biome === 'jungle') {
+      // Woven Bamboo Palisade & Mossy Shrine Stone Plinth (ZERO white corporate blocks!)
+      ctx.fillStyle = '#243a2b';
+      ctx.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 24) {
+        ctx.fillStyle = (x / 24) % 2 === 0 ? '#32533c' : '#2b4934';
+        ctx.fillRect(x + 1, 0, 20, h - 54);
+        ctx.fillStyle = 'rgba(180,230,170,0.14)';
+        ctx.fillRect(x + 4, 0, 5, h - 54);
+        ctx.fillStyle = '#182b1e';
+        ctx.fillRect(x + 1, 56, 20, 4);
+        ctx.fillRect(x + 1, 128, 20, 4);
+      }
+      // Cedar shrine timber crossbar & mossy stone foundation base
+      ctx.fillStyle = '#4e3522';
+      ctx.fillRect(0, 14, w, 14);
+      ctx.fillRect(0, h - 62, w, 12);
+      ctx.fillStyle = '#3b4a42';
+      ctx.fillRect(0, h - 50, w, 50);
+      ctx.fillStyle = 'rgba(58,130,78,0.42)';
+      ctx.fillRect(0, h - 50, w, 8);
+    } else if (biome === 'alien') {
       // Obsidian curved hull ribs + glowing plasma accent trim
       ctx.fillStyle = '#120d26';
       ctx.fillRect(0, h - 30, w, 30);

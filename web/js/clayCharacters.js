@@ -935,45 +935,37 @@ export function makeNinjaRig(loadout) {
   // MAGNETIC / GRAVITY ELEMENT — 5 EXTRAVAGANT NON-HUMAN FORMS
   // =========================================================================
   } else if (form === 'mag_orb') {
-    // T1: Ferro-Core Orb — matching creatures_thunder_mag.png!
-    // Floating segmented dark-iron gyro-sphere, glowing violet singularity eye, dual gyro-rings & 6 orbiting magnetic shards!
+    // T1: Ferro-Core Orb — sleek floating dark-iron core with glowing violet singularity eye & sculpted levitating shoulder fins (NO spinning orbital ring cage!)
     isHovering = true;
-    torsoPivot.position.set(0, 0.76, 0);
-    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 1), metalMaterial(0x3a3f54, 0.30, 0.82));
+    torsoPivot.position.set(0, 0.72, 0);
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 1), metalMaterial(0x3a3f54, 0.30, 0.82));
     core.position.y = 0.24; core.castShadow = true;
-    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.036, 8, 22), accentMat);
+    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.032, 8, 20), accentMat);
     eyeRing.position.set(0, 0.24, -0.32);
     const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 14), glowMat);
     pupil.position.set(0, 0.24, -0.33);
-    const halo = makeEmissiveHaloSprite(0xc04dff, 1.6, 0.68);
+    const halo = makeEmissiveHaloSprite(0xc04dff, 1.35, 0.56);
     halo.position.set(0, 0.24, 0);
     torsoPivot.add(core, eyeRing, pupil, halo);
 
-    const orbitA = new THREE.Group();
-    orbitA.position.y = 0.24;
-    const rA = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.024, 8, 28), glowMat);
-    rA.rotation.x = Math.PI / 2 + 0.35;
-    const rB = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.018, 8, 28), altGlowMat);
-    rB.rotation.set(Math.PI / 2 - 0.38, 0.4, 0);
-    orbitA.add(rA, rB);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), secondaryMat);
-      shard.position.set(Math.cos(a) * 0.60, Math.sin(a * 2) * 0.16, Math.sin(a) * 0.60);
-      orbitA.add(shard);
+    // Compact sculpted emissive ferro-fins flanking the core (clean silhouette, zero spinning ring cage)
+    for (const s of [-1, 1]) {
+      const fin = new THREE.Mesh(makeCrystalShardGeo(0.085, 0.42), secondaryMat);
+      fin.position.set(s * 0.40, 0.32, 0.04);
+      fin.rotation.z = -s * 0.48;
+      const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), glowMat);
+      tip.position.set(s * 0.44, 0.44, 0.04);
+      torsoPivot.add(fin, tip);
     }
-    torsoPivot.add(orbitA);
-    orbiters.push({ group: orbitA, speed: 2.0 });
 
-    const rHand = new THREE.Group(); rHand.position.set(0.48, 0.20, -0.10);
-    const lHand = new THREE.Group(); lHand.position.set(-0.48, 0.20, -0.10);
+    const rHand = new THREE.Group(); rHand.position.set(0.46, 0.20, -0.10);
+    const lHand = new THREE.Group(); lHand.position.set(-0.46, 0.20, -0.10);
     torsoPivot.add(rHand, lHand);
     rightArm = rHand; leftArm = lHand;
     attachWeapon(rHand, [0, 0, -0.05], [0, 0, 0], lHand);
 
   } else if (form === 'mag_sentry') {
-    // T2: Lodestone Sentry — matching creatures_thunder_mag.png!
-    // Angular faceted dark-iron automaton with MAGNETICALLY DETACHED FLOATING ARMS & hovering violet plasma blades!
+    // T2: Lodestone Sentry — angular faceted dark-iron automaton with magnetically detached floating arms & glowing violet core
     isHovering = true;
     const ironMat = metalMaterial(0x3f4458, 0.28, 0.85);
     const lLeg = makeArticulatedLeg(ironMat, darkObsidian, glowMat, -0.14);
@@ -1002,7 +994,6 @@ export function makeNinjaRig(loadout) {
     head.add(facetHelm, visor);
     torsoPivot.add(head);
 
-    // Visibly detached magnetically floating arms!
     const lArm = makeArticulatedArm(ironMat, ironMat, glowMat, -1, 1.0, true);
     const rArm = makeArticulatedArm(ironMat, ironMat, glowMat, 1, 1.0, true);
     lArm.shoulder.position.set(-0.46, 0.56, 0);
@@ -1012,8 +1003,7 @@ export function makeNinjaRig(loadout) {
     attachWeapon(rArm.hand, [0, 0, -0.06], [0, 0, 0], lArm.hand);
 
   } else if (form === 'mag_golem') {
-    // T3: Lodestone-Golem Stalker — matching creatures_thunder_mag.png!
-    // Hulking mineral brute with MASSIVE LEVITATING MONOLITH BOULDER PAULDRONS, glowing violet seams & twin levitating rail-blades!
+    // T3: Lodestone-Golem Stalker — hulking mineral brute with levitating monolith boulder pauldrons & twin rail-blades
     bodyPivot.scale.setScalar(1.10);
     const stoneMat = clayMaterial(0x2e2a3d, 0.62, 0.42);
     const lLeg = makeArticulatedLeg(stoneMat, darkObsidian, glowMat, -0.20, 1.05);
@@ -1022,20 +1012,17 @@ export function makeNinjaRig(loadout) {
     leftLeg = lLeg.hip; rightLeg = rLeg.hip;
 
     const torso = new THREE.Mesh(makeSculptedTorsoGeo(1.36, 1.05), stoneMat);
-    const seamRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.032, 6, 16), glowMat);
-    seamRing.position.set(0, 0.44, -0.10);
-    torsoPivot.add(torso, seamRing);
+    const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), glowMat);
+    chestCore.position.set(0, 0.46, -0.22);
+    torsoPivot.add(torso, chestCore);
 
-    // Massive Levitating Monolith Boulders hovering over shoulders + floating rail-blades!
     for (const s of [-1, 1]) {
       const boulder = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 0), stoneMat);
       boulder.scale.set(1.0, 1.35, 0.9);
       boulder.position.set(s * 0.48, 0.78, 0.04);
-      const glowCrack = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.024, 6, 12), glowMat);
-      glowCrack.position.copy(boulder.position); glowCrack.rotation.x = Math.PI / 2;
       const railBlade = new THREE.Mesh(makeCrystalShardGeo(0.065, 0.62), glowMat);
       railBlade.position.set(s * 0.56, 0.24, -0.18); railBlade.rotation.x = -Math.PI / 2;
-      torsoPivot.add(boulder, glowCrack, railBlade);
+      torsoPivot.add(boulder, railBlade);
     }
     head = new THREE.Group();
     head.position.set(0, 0.88, -0.06);
@@ -1054,8 +1041,7 @@ export function makeNinjaRig(loadout) {
     attachWeapon(rArm.hand, [0, 0, -0.06], [0, 0, 0], lArm.hand);
 
   } else if (form === 'mag_vortex') {
-    // T4: Gravity Vortex Sentinel — matching creatures_thunder_mag.png!
-    // Armored cosmic sentinel with triple-crested gravity helm, MASSIVE CRUSHING GRAVITY GAUNTLETS & TWIN SWIRLING VIOLET-MAGENTA ORBIT RINGS around its chest!
+    // T4: Gravity Vortex Sentinel — armored cosmic sentinel with emissive shoulder prisms & crushing gravity gauntlets (NO bulky orbital ring cage!)
     bodyPivot.scale.setScalar(1.12);
     const steelMat = metalMaterial(0x3a3552, 0.26, 0.84);
     const lLeg = makeArticulatedLeg(steelMat, darkObsidian, glowMat, -0.18, 1.05);
@@ -1068,16 +1054,13 @@ export function makeNinjaRig(loadout) {
     chestCore.position.set(0, 0.48, -0.22);
     torsoPivot.add(torso, chestCore);
 
-    // Twin Wide Swirling Gravity Vortex Rings around chest!
-    const vortexGrp = new THREE.Group();
-    vortexGrp.position.set(0, 0.50, 0);
-    const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.036, 8, 30), glowMat);
-    ring1.rotation.set(Math.PI / 2 + 0.45, 0.25, 0);
-    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.82, 0.026, 8, 30), glowingMaterial(0x38e8ff, 0.92));
-    ring2.rotation.set(Math.PI / 2 - 0.42, -0.35, 0);
-    vortexGrp.add(ring1, ring2);
-    torsoPivot.add(vortexGrp);
-    orbiters.push({ group: vortexGrp, speed: 2.1 });
+    // Sleek sculpted back-mounted emissive gravity fins (clean silhouette!)
+    for (const s of [-1, 1]) {
+      const prism = new THREE.Mesh(makeCrystalShardGeo(0.09, 0.52), s < 0 ? glowMat : glowingMaterial(0x38e8ff, 0.92));
+      prism.position.set(s * 0.42, 0.72, 0.16);
+      prism.rotation.z = -s * 0.36;
+      torsoPivot.add(prism);
+    }
 
     head = new THREE.Group();
     head.position.set(0, 0.92, 0);
@@ -1098,8 +1081,7 @@ export function makeNinjaRig(loadout) {
     attachWeapon(rArm.hand, [0, 0, -0.06], [0, 0, 0], lArm.hand);
 
   } else {
-    // T5: Astral Singularity Titan — matching creatures_thunder_mag.png!
-    // FACELESS BLACK-HOLE VOID HEAD with glowing white-violet accretion ring, levitating asteroid-monolith shoulders, cosmic star chest, starry void cloak & 4 floating rail-blades!
+    // T5: Astral Singularity Titan — faceless black-hole helm, levitating monolith pauldrons, starry void cloak & crisp back crystal accents (NO wide orbital ring cage!)
     isHovering = true;
     torsoPivot.position.set(0, 0.66, 0);
     bodyPivot.scale.setScalar(1.16);
@@ -1121,48 +1103,28 @@ export function makeNinjaRig(loadout) {
     starChest.position.set(0, 0.48, -0.24);
     const voidCape = makeTatteredCape(clayMaterial(0x190e33, 0.45, 0.25), glowMat, 0.98, 1.10);
     voidCape.position.set(0, 0.70, 0.20);
-    const coreHalo = makeEmissiveHaloSprite(0xd46bff, 1.9, 0.65);
+    const coreHalo = makeEmissiveHaloSprite(0xd46bff, 1.55, 0.56);
     coreHalo.position.set(0, 0.50, 0);
     torsoPivot.add(torso, pelvis, starChest, voidCape, coreHalo);
 
-    // Levitating Asteroid-Shard Monolith Pauldrons!
+    // Levitating Asteroid-Shard Monolith Pauldrons + twin emissive back rail-blades
     for (const s of [-1, 1]) {
       const ast = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), voidPlate);
       ast.scale.set(0.95, 1.35, 0.9); ast.position.set(s * 0.46, 0.74, 0);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.022, 6, 16), glowMat);
-      ring.position.copy(ast.position); ring.rotation.x = Math.PI / 2;
-      torsoPivot.add(ast, ring);
+      const rb = new THREE.Mesh(makeCrystalShardGeo(0.065, 0.52), s < 0 ? glowMat : glowingMaterial(0x38e8ff));
+      rb.position.set(s * 0.36, 0.86, 0.22);
+      rb.rotation.z = -s * 0.32;
+      torsoPivot.add(ast, rb);
     }
 
-    // SIGNATURE FACELESS BLACK-HOLE EVENT-HORIZON HEAD!
+    // Faceless Black-Hole Event-Horizon Head (tight emissive corona without huge cage rings)
     head = new THREE.Group();
     head.position.set(0, 0.96, 0);
     const blackHole = new THREE.Mesh(new THREE.SphereGeometry(0.19, 18, 18), new THREE.MeshBasicMaterial({ color: 0x020105 }));
-    const accretionInner = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.036, 10, 28), glowingMaterial(0xffffff));
-    const accretionOuter = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.032, 10, 28), glowMat);
-    const tiltedDisk = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.020, 8, 28), glowingMaterial(0x38e8ff));
-    tiltedDisk.rotation.x = Math.PI / 2 - 0.22;
-    head.add(blackHole, accretionInner, accretionOuter, tiltedDisk);
-    orbiters.push({ group: tiltedDisk, speed: 2.2 });
+    const accretionInner = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.030, 8, 24), glowingMaterial(0xffffff));
+    const accretionOuter = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.022, 8, 24), glowMat);
+    head.add(blackHole, accretionInner, accretionOuter);
     torsoPivot.add(head);
-
-    // Orbiting Gravity Rings + 4 Telekinetically Aligned Rail-Blades!
-    const orbitGrp = new THREE.Group();
-    orbitGrp.position.set(0, 0.52, 0);
-    const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.026, 8, 30), glowMat);
-    r1.rotation.set(Math.PI / 2 + 0.36, 0.22, 0);
-    const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.020, 8, 30), glowingMaterial(0x38e8ff));
-    r2.rotation.set(Math.PI / 2 - 0.34, -0.32, 0);
-    orbitGrp.add(r1, r2);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2;
-      const rb = new THREE.Mesh(makeCrystalShardGeo(0.06, 0.48), i % 2 === 0 ? glowMat : glowingMaterial(0x38e8ff));
-      rb.position.set(Math.cos(a) * 0.78, 0.14, Math.sin(a) * 0.78);
-      rb.rotation.x = Math.PI / 2;
-      orbitGrp.add(rb);
-    }
-    torsoPivot.add(orbitGrp);
-    orbiters.push({ group: orbitGrp, speed: 1.5 });
 
     const lArm = makeArticulatedArm(voidPlate, darkObsidian, glowMat, -1, 1.05, true);
     const rArm = makeArticulatedArm(voidPlate, darkObsidian, glowMat, 1, 1.05, true);
@@ -1864,22 +1826,71 @@ function makeDroneArchetypeRig(biome) {
       }
     }
   } else if (biome === 'jungle') {
-    // Clockwork Mechanical Scout Falcon with Articulated Steel Wings & Twin Volumetric Spotlights!
-    torsoPivot.position.y = 1.46;
-    const steelMat = metalMaterial(0x94a3b8, 0.26, 0.85);
+    // Sculpted Mechanical Scout Falcon (aerodynamic chest, crest head, flapping feathered wings, fanned tail & brass talons!)
+    torsoPivot.position.y = 1.48;
+    const steelMat = metalMaterial(0x3a4e46, 0.28, 0.82);
+    const bronzeMat = metalMaterial(0xb8863b, 0.26, 0.86);
+    const featherMat = clayMaterial(0x1f3a2e, 0.52, 0.24);
     const goldGlow = glowingMaterial(0xffd647);
-    const body = new THREE.Mesh(makeSculptedTorsoGeo(0.82, 0.90), steelMat);
-    body.rotation.x = Math.PI / 2; body.position.z = 0.28;
-    const head = makeBeastHeadGroup(steelMat, goldGlow, goldGlow, 'bird');
-    head.position.set(0, 0.12, -0.38);
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.35, 14, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }));
-    beam.position.set(0, -0.62, -0.46); beam.rotation.x = 0.45;
-    torsoPivot.add(body, head, beam);
+
+    // Sleek sculpted aerodynamic raptor fuselage + armored bronze breastplate
+    const body = new THREE.Mesh(makeSculptedTorsoGeo(0.76, 1.05), steelMat);
+    body.rotation.x = Math.PI / 2 - 0.14;
+    body.position.set(0, 0.04, 0.16);
+    const chestPlate = new THREE.Mesh(makeBeveledBoxGeo(0.42, 0.28, 0.56, 0.08), bronzeMat);
+    chestPlate.position.set(0, -0.05, -0.02);
+
+    // Sculpted hawk head with brow crest, glowing optical visor eyes & hooked bronze beak
+    const head = new THREE.Group();
+    head.position.set(0, 0.18, -0.44);
+    const skull = new THREE.Mesh(makeSculptedHoodGeo(0.21), steelMat);
+    skull.scale.set(0.95, 0.88, 1.15);
+    const beak = new THREE.Mesh(makeCrystalShardGeo(0.075, 0.26), bronzeMat);
+    beak.rotation.x = -Math.PI / 2 + 0.26;
+    beak.position.set(0, -0.03, -0.22);
+    const crest = new THREE.Mesh(makeCrystalShardGeo(0.06, 0.26), goldGlow);
+    crest.rotation.x = 0.72;
+    crest.position.set(0, 0.16, 0.06);
     for (const s of [-1, 1]) {
-      const wing = makeSculptedWing(steelMat, goldGlow, s, 1.15, 'feathered');
-      wing.position.set(s * 0.18, 0.10, 0);
-      torsoPivot.add(wing);
+      const eye = new THREE.Mesh(makeBeveledBoxGeo(0.08, 0.045, 0.06, 0.01), goldGlow);
+      eye.position.set(s * 0.11, 0.03, -0.14);
+      eye.rotation.y = s * 0.35;
+      head.add(eye);
     }
+    head.add(skull, beak, crest);
+
+    // Layered multi-feather tail fan
+    const tailGrp = new THREE.Group();
+    tailGrp.position.set(0, 0.05, 0.44);
+    for (let i = -2; i <= 2; i++) {
+      const f = new THREE.Mesh(makeBeveledBoxGeo(0.11, 0.03, 0.48, 0.01), i % 2 === 0 ? featherMat : bronzeMat);
+      f.position.set(i * 0.075, -0.02, 0.20);
+      f.rotation.y = i * 0.18;
+      f.rotation.x = -0.12;
+      tailGrp.add(f);
+    }
+
+    // Tucked raptor talons beneath fuselage
+    for (const s of [-1, 1]) {
+      const claw = new THREE.Mesh(makeCurvedScytheGeo(0.20, 0.06, 0.04), bronzeMat);
+      claw.position.set(s * 0.14, -0.22, 0.06);
+      claw.rotation.x = 0.45;
+      torsoPivot.add(claw);
+    }
+
+    torsoPivot.add(body, chestPlate, head, tailGrp);
+    const droneWings = [];
+    for (const s of [-1, 1]) {
+      const wingPivot = new THREE.Group();
+      wingPivot.position.set(s * 0.22, 0.12, -0.04);
+      const wing = makeSculptedWing(featherMat, goldGlow, s, 1.24, 'feathered');
+      const wingTrim = new THREE.Mesh(makeBeveledBoxGeo(0.55, 0.045, 0.14, 0.015), bronzeMat);
+      wingTrim.position.set(s * 0.30, 0.04, -0.10);
+      wingPivot.add(wing, wingTrim);
+      torsoPivot.add(wingPivot);
+      droneWings.push({ mesh: wingPivot, side: s, speed: 7.2 });
+    }
+    torsoPivot.userData.droneWings = droneWings;
   } else {
     // Corporate Aero-Gyro Hover Surveillance Drone
     torsoPivot.position.y = 1.34;
@@ -1895,7 +1906,12 @@ function makeDroneArchetypeRig(biome) {
   alertBadge.position.set(0, 2.15, 0);
   bodyPivot.add(alertBadge);
 
-  return { root, bodyPivot, torsoPivot, head: torsoPivot, leftArm: dummy(), rightArm: dummy(), leftLeg: dummy(), rightLeg: dummy(), shieldMesh: null, alertBadge };
+  return {
+    root, bodyPivot, torsoPivot, head: torsoPivot,
+    leftArm: dummy(), rightArm: dummy(), leftLeg: dummy(), rightLeg: dummy(),
+    shieldMesh: null, alertBadge,
+    animatedWings: torsoPivot.userData.droneWings || []
+  };
 }
 
 // =========================================================================
@@ -1962,7 +1978,6 @@ function makeBossRig(biome, bossStyle) {
 
   // Unique Extravagant Boss Backpieces per Contract!
   if (isArchon) {
-    // THE ARCHON COMMANDER (enemies_archetypes.png): Celestial Star Halo + 4 Orbiting Ringed Mini-Planets + Cosmic Halberd!
     const starCrown = makeStarHaloCrown(glowingMaterial(0xffe066), coreMat, 0.46, 6);
     starCrown.position.set(0, 0.56, 0);
     head.add(starCrown);
@@ -1977,12 +1992,10 @@ function makeBossRig(biome, bossStyle) {
       torsoPivot.add(planet, pRing);
     }
   } else if (isClockwork) {
-    // Clockwork Dean Voss: Giant Spinning Brass Cogwheel Halo!
     const cog = makeStarHaloCrown(trimMat, coreMat, 0.62, 12);
     cog.position.set(0, 0.74, 0.28);
     torsoPivot.add(cog);
   } else if (isVulcan) {
-    // Overseer Vulcan: 4 Blazing Chimney Exhaust Stacks!
     for (const s of [-1, 1]) {
       for (const z of [0.10, 0.24]) {
         const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 0.62, 8), armorMat);
@@ -1993,12 +2006,10 @@ function makeBossRig(biome, bossStyle) {
       }
     }
   } else if (isJungle) {
-    // Warden Kage-Maru: Emerald Spirit Flame Crown & War Fan!
     const spiritHalo = makeStarHaloCrown(coreMat, trimMat, 0.58, 8);
     spiritHalo.position.set(0, 0.82, 0.28);
     torsoPivot.add(spiritHalo);
   } else {
-    // Obsidian Warden (C1): Cyber Shoulder Arc Pods!
     for (const s of [-1, 1]) {
       const pod = new THREE.Mesh(makeBeveledBoxGeo(0.22, 0.28, 0.30, 0.04), trimMat);
       pod.position.set(s * 0.44, 0.92, 0.08);
@@ -2019,30 +2030,41 @@ function makeBossRig(biome, bossStyle) {
   halberdBlade.position.set(0, 1.28, -0.22);
   rArm.hand.add(pole, halberdBlade);
 
-  let shieldMesh = null;
-  if (isArchon) {
-    const dome = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(1.12, 1),
-      new THREE.MeshBasicMaterial({ color: cfg.shield, transparent: true, opacity: 0.24, wireframe: true })
-    );
-    dome.position.set(0, 1.12, 0);
-    const domeCore = new THREE.Mesh(new THREE.IcosahedronGeometry(1.08, 1), glowingMaterial(cfg.shield, 0.14));
-    domeCore.position.set(0, 1.12, 0);
-    const domeGroup = new THREE.Group();
-    domeGroup.add(dome, domeCore);
-    bodyPivot.add(domeGroup);
-    shieldMesh = domeGroup;
-  } else {
-    shieldMesh = new THREE.Mesh(makeBeveledBoxGeo(0.96, 1.08, 0.09, 0.04), glowingMaterial(cfg.shield, 0.42));
-    shieldMesh.position.set(-0.22, 0.78, -0.64);
-    bodyPivot.add(shieldMesh);
-  }
+  // 2-Part Relay-Linked Translucent Energy Barrier Dome on EVERY Boss (cracks on Relay 1/2, shatters on Relay 2/2!)
+  const domeGroup = new THREE.Group();
+  domeGroup.position.set(0, 1.05, 0);
+  const wireMatA = new THREE.MeshBasicMaterial({ color: cfg.shield, transparent: true, opacity: 0.32, wireframe: true });
+  const shellMatA = new THREE.MeshBasicMaterial({ color: cfg.shield, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+  const wireMatB = new THREE.MeshBasicMaterial({ color: cfg.shield, transparent: true, opacity: 0.32, wireframe: true });
+  const shellMatB = new THREE.MeshBasicMaterial({ color: cfg.shield, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+
+  const barrierHalfA = new THREE.Group();
+  barrierHalfA.add(
+    new THREE.Mesh(new THREE.SphereGeometry(1.12, 12, 10, 0, Math.PI), wireMatA),
+    new THREE.Mesh(new THREE.SphereGeometry(1.08, 12, 10, 0, Math.PI), shellMatA)
+  );
+  const barrierHalfB = new THREE.Group();
+  barrierHalfB.add(
+    new THREE.Mesh(new THREE.SphereGeometry(1.12, 12, 10, Math.PI, Math.PI), wireMatB),
+    new THREE.Mesh(new THREE.SphereGeometry(1.08, 12, 10, Math.PI, Math.PI), shellMatB)
+  );
+  domeGroup.add(barrierHalfA, barrierHalfB);
+  bodyPivot.add(domeGroup);
 
   const alertBadge = makeAlertBadge();
   alertBadge.position.set(0, 2.24, 0);
   bodyPivot.add(alertBadge);
 
-  return { root, bodyPivot, torsoPivot, head, leftArm: lArm.shoulder, rightArm: rArm.shoulder, leftLeg: lLeg.hip, rightLeg: rLeg.hip, shieldMesh, isArchonDome: isArchon, alertBadge };
+  return {
+    root, bodyPivot, torsoPivot, head,
+    leftArm: lArm.shoulder, rightArm: rArm.shoulder,
+    leftLeg: lLeg.hip, rightLeg: rLeg.hip,
+    shieldMesh: domeGroup,
+    barrierHalfA,
+    barrierHalfB,
+    isArchonDome: true,
+    alertBadge
+  };
 }
 
 // =========================================================================

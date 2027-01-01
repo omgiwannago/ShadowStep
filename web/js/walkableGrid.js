@@ -143,25 +143,27 @@ export class WalkableGrid {
   }
 
   // Circle-vs-AABB iterative push + substepped slide resolution so guards & player NEVER snag/clip walls!
-  pushOutCircle(x, z, radius = 0.48, allowNorthExit = false) {
-    let rx = Math.max(-this.halfW + radius + 0.08, Math.min(this.halfW - radius - 0.08, x));
-    const minZBound = allowNorthExit ? -this.halfD - 1.8 : -this.halfD + radius + 0.08;
-    let rz = Math.max(minZBound, Math.min(this.halfD - radius - 0.08, z));
+  pushOutCircle(x, z, radius = 0.50, allowNorthExit = false) {
+    let rx = Math.max(-this.halfW + radius + 0.14, Math.min(this.halfW - radius - 0.14, x));
+    const minZBound = allowNorthExit ? -this.halfD - 1.8 : -this.halfD + radius + 0.14;
+    let rz = Math.max(minZBound, Math.min(this.halfD - radius - 0.14, z));
 
-    for (let iter = 0; iter < 5; iter++) {
+    for (let iter = 0; iter < 6; iter++) {
       let moved = false;
       for (const w of this.walls) {
         if (w.active === false) continue;
+        const skin = w.isSolidWall ? 0.055 : 0.02;
+        const effR = radius + skin;
         const cx = Math.max(w.minX, Math.min(rx, w.maxX));
         const cz = Math.max(w.minZ, Math.min(rz, w.maxZ));
         const dx = rx - cx;
         const dz = rz - cz;
         const dSq = dx * dx + dz * dz;
-        if (dSq < radius * radius) {
+        if (dSq < effR * effR) {
           moved = true;
           if (dSq > 1e-6) {
             const dist = Math.sqrt(dSq);
-            const push = radius - dist + 0.006;
+            const push = effR - dist + 0.008;
             rx += (dx / dist) * push;
             rz += (dz / dist) * push;
           } else {
@@ -170,15 +172,17 @@ export class WalkableGrid {
             const dt = Math.abs(rz - w.minZ);
             const db = Math.abs(w.maxZ - rz);
             const m = Math.min(dl, dr, dt, db);
-            if (m === dl) rx = w.minX - radius - 0.012;
-            else if (m === dr) rx = w.maxX + radius + 0.012;
-            else if (m === dt) rz = w.minZ - radius - 0.012;
-            else rz = w.maxZ + radius + 0.012;
+            if (m === dl) rx = w.minX - effR - 0.014;
+            else if (m === dr) rx = w.maxX + effR + 0.014;
+            else if (m === dt) rz = w.minZ - effR - 0.014;
+            else rz = w.maxZ + effR + 0.014;
           }
         }
       }
       if (!moved) break;
     }
+    rx = Math.max(-this.halfW + radius + 0.14, Math.min(this.halfW - radius - 0.14, rx));
+    rz = Math.max(minZBound, Math.min(this.halfD - radius - 0.14, rz));
     return { x: rx, z: rz };
   }
 

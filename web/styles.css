@@ -22,7 +22,8 @@
 
 html, body {
   width: 100%;
-  height: 100%;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg-deep);
   color: var(--text-main);
@@ -42,6 +43,8 @@ html, body {
 .screen {
   position: fixed;
   inset: 0;
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -2491,3 +2494,272 @@ html, body {
   font-weight: 700;
   color: #94a3b8;
 }
+
+/* ---------- V22: COMPACT PORTRAIT MOBILE HUD (<=15% HEIGHT), CLAMPED WORLD LABELS & MEMORY MATRIX ---------- */
+.hud-top {
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: calc(var(--safe-top) + 4px) 8px 0;
+}
+.hud-top .hud-pill {
+  padding: 4px 8px;
+  font-size: 11px;
+  line-height: 1.15;
+}
+.hud-left {
+  max-width: none;
+  flex-shrink: 0;
+  padding: 5px 9px !important;
+}
+.hud-top .hp-pill {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 146px;
+  padding: 4px 8px;
+  gap: 5px;
+}
+.hud-top .hp-bars-col {
+  flex: 1;
+  width: auto;
+  min-width: 44px;
+}
+.hud-top .guards-pill {
+  flex-shrink: 0;
+  padding: 4px 8px;
+}
+.hud-top .cash-pill-gold {
+  flex-shrink: 0;
+  padding: 4px 9px;
+}
+.hud-top .cash-combo-row {
+  font-size: 12px;
+}
+
+/* Slim 1-Row Objective Ticker (Zero ellipsis truncation!) */
+.hud-ticker-row {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 8px 0;
+  pointer-events: none;
+}
+.hud-ticker-row .hud-goal-btn {
+  max-width: calc(100vw - 16px);
+  padding: 4px 10px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  gap: 4px;
+}
+.hud-ticker-row #hud-goal-text {
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+}
+.hud-ticker-row .ghost-pill,
+.hud-ticker-row .speed-pill {
+  padding: 4px 8px;
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+/* Compact Sub-Stack (Boss HP Bar + Single Non-Stacking Status Slot) */
+.hud-sub-stack {
+  margin-top: 5px;
+  gap: 4px;
+  padding: 0 10px;
+}
+.boss-pill {
+  padding: 4px 10px;
+  gap: 7px;
+}
+.boss-pip {
+  width: 16px;
+  height: 5px;
+}
+
+/* Single Non-Stacking Status Slot (Replaces stacked RED ALERT + BODY FOUND + BANNER bars) */
+.status-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 11px;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  max-width: calc(100vw - 24px);
+  white-space: nowrap;
+}
+.status-slot-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.status-slot-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-slot-track {
+  width: 48px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.status-slot-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+}
+.status-slot.red {
+  background: rgba(78, 12, 22, 0.94);
+  border-color: rgba(255, 68, 86, 0.92);
+  color: #ffe4e8;
+}
+.status-slot.red .status-slot-dot {
+  background: #ff3044;
+  animation: redAlarmBlink 0.35s ease-in-out infinite alternate;
+}
+.status-slot.red .status-slot-fill { background: #ff4757; }
+.status-slot.amber {
+  background: rgba(70, 36, 8, 0.94);
+  border-color: rgba(255, 174, 48, 0.92);
+  color: #fff2d6;
+}
+.status-slot.amber .status-slot-dot {
+  background: #ffaa2b;
+  animation: redAlarmBlink 0.5s ease-in-out infinite alternate;
+}
+.status-slot.amber .status-slot-fill { background: linear-gradient(90deg, #ff922b, #ffd43b); }
+.status-slot.info {
+  background: rgba(12, 24, 44, 0.92);
+  border-color: rgba(77, 224, 255, 0.65);
+  color: #e6f7ff;
+}
+.status-slot.info .status-slot-dot { background: #38e8ff; }
+
+/* Pooled Clamped World-Space DOM Labels (Never clip screen edges or overlap Boss bar) */
+.world-label-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  overflow: hidden;
+}
+.world-label {
+  position: fixed;
+  left: 0;
+  top: 0;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(9, 15, 28, 0.88);
+  border: 1px solid rgba(56, 232, 255, 0.72);
+  color: #e8f9ff;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  will-change: transform;
+}
+.world-label.tone-safe {
+  border-color: rgba(76, 245, 166, 0.78);
+  color: #86efac;
+  background: rgba(8, 32, 22, 0.88);
+}
+.world-label.tone-done {
+  border-color: rgba(76, 245, 166, 0.88);
+  color: #bbf7d0;
+  background: rgba(8, 40, 26, 0.90);
+}
+.world-label.tone-gold {
+  border-color: rgba(255, 214, 71, 0.88);
+  color: #fef08a;
+  background: rgba(42, 30, 6, 0.90);
+}
+.world-label.tone-warn {
+  border-color: rgba(255, 92, 114, 0.88);
+  color: #fecdd3;
+  background: rgba(54, 12, 20, 0.90);
+}
+.world-label.tone-violet {
+  border-color: rgba(192, 132, 252, 0.85);
+  color: #e9d5ff;
+  background: rgba(34, 14, 58, 0.90);
+}
+
+/* HOLD AIM Cue + Pulse Highlight on Ready Skill Button */
+.skill-cue {
+  position: absolute;
+  top: -17px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(10, 18, 34, 0.94);
+  border: 1px solid rgba(56, 232, 255, 0.78);
+  color: #7dd3fc;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.skill-btn.ready-pulse {
+  animation: skillReadyPulse 1.6s ease-in-out infinite;
+}
+@keyframes skillReadyPulse {
+  0%, 100% { box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55), 0 0 0 0 rgba(56, 232, 255, 0.45); }
+  50% { box-shadow: 0 6px 22px rgba(0, 0, 0, 0.55), 0 0 18px 2px rgba(56, 232, 255, 0.55); }
+}
+
+/* Auto-Hide Bottom Joystick Hint */
+.joy-hint {
+  transition: opacity 0.35s ease;
+}
+.joy-hint.auto-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Memory-Recall Matrix Preview Highlight */
+.matrix-node.memorize {
+  border-color: #ffd647;
+  background: rgba(74, 52, 10, 0.92);
+  color: #fff8db;
+  box-shadow: 0 0 14px rgba(255, 214, 71, 0.45);
+}
+.matrix-node.memorize .node-step {
+  background: #ffd647;
+  color: #0b0e16;
+}
+.matrix-node .node-step.hidden {
+  display: none;
+}
+
+/* Reconciled Agent Downed Run Loot vs Banked Vault Ledger */
+.downed-ledger {
+  gap: 5px;
+  text-align: left;
+}
+.ledger-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #dbe7f5;
+}
+.ledger-row.ledger-total {
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+}
+

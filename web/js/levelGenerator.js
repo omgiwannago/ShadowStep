@@ -17,6 +17,7 @@ import {
   glowingMaterial,
   iceCrystalMaterial,
   biomeFloorMaterial,
+  jungleStreamMaterial,
   concreteWallMaterial,
   metalGrateMaterial,
   silentCarpetMaterial as carpetMaterial,
@@ -190,31 +191,43 @@ class FloorBuilder {
     this.addWallMesh(-doorGap / 2 - sideW / 2, northZ, sideW, wallH, t, true, false);
     this.addWallMesh(doorGap / 2 + sideW / 2, northZ, sideW, wallH, t, true, false);
 
-    // Subtle safe-zone floor mat & glowing threshold strip
+    // Subtle biome-matched safe-zone floor mat & threshold strip
+    const isJungle = this.biome === 'jungle';
     const safeStrip = new THREE.Mesh(
       new THREE.PlaneGeometry(foyerW - 0.8, foyerD - 0.8),
-      new THREE.MeshStandardMaterial({ color: 0x16293d, roughness: 0.72, metalness: 0.15 })
+      isJungle ? woodMaterial(2, 2) : clayMaterial(0x16293d, 0.72, 0.15)
     );
     safeStrip.rotation.x = -Math.PI / 2;
     safeStrip.position.set(0, 0.014, hd - foyerD / 2);
     safeStrip.receiveShadow = true;
-    const thresh = new THREE.Mesh(new THREE.BoxGeometry(doorGap + 0.2, 0.05, 0.18), glowingMaterial(0x4cf5a6, 0.85));
+    const thresh = new THREE.Mesh(new THREE.BoxGeometry(doorGap + 0.2, 0.05, 0.18), glowingMaterial(isJungle ? 0xffb703 : 0x4cf5a6, 0.78));
     thresh.position.set(0, 0.03, northZ);
 
-    // Automatic Sliding Entry Doors (slide open smoothly as player approaches!)
-    const doorMat = this.biome === 'alien' ? glowingMaterial(0xc04dff, 0.45) : this.glassMat;
-    const frameMat = metalMaterial(0x283548, 0.28, 0.82);
+    // Automatic Sliding Entry Doors (carved wooden shrine doors in Jungle, glass/plasma in tech biomes!)
+    const doorMat = isJungle
+      ? woodMaterial(1, 2)
+      : (this.biome === 'alien' ? glowingMaterial(0xc04dff, 0.45) : this.glassMat);
+    const frameMat = isJungle ? clayMaterial(0x4a3222, 0.78, 0.08) : metalMaterial(0x283548, 0.28, 0.82);
     const doorGrp = new THREE.Group();
     doorGrp.position.set(0, 0, northZ);
     const leftLeaf = new THREE.Mesh(makeBeveledBoxGeo(doorGap * 0.48, 2.28, 0.12, 0.02), doorMat);
     leftLeaf.position.set(-doorGap * 0.25, 1.14, 0);
     const rightLeaf = new THREE.Mesh(makeBeveledBoxGeo(doorGap * 0.48, 2.28, 0.12, 0.02), doorMat);
     rightLeaf.position.set(doorGap * 0.25, 1.14, 0);
-    const lintel = new THREE.Mesh(makeBeveledBoxGeo(doorGap + 0.6, 0.34, 0.56, 0.04), frameMat);
+    const lintel = new THREE.Mesh(makeBeveledBoxGeo(doorGap + 0.8, 0.34, 0.56, 0.04), frameMat);
     lintel.position.set(0, 2.42, 0);
+    if (isJungle) {
+      // Warm amber shrine lanterns flanking the wooden foyer doorway
+      for (const s of [-1, 1]) {
+        const lan = new THREE.Mesh(makeBeveledBoxGeo(0.24, 0.32, 0.24, 0.04), glowingMaterial(0xffc947, 0.92));
+        lan.position.set(s * (doorGap * 0.5 + 0.38), 2.15, 0.28);
+        doorGrp.add(lan);
+      }
+    }
     const lbl = makeFloatingLabel('🛡️ SAFE FOYER', 'rgba(8,28,22,0.92)', '#4cf5a6', '#4cf5a6');
     lbl.scale.set(1.95, 0.48, 1);
     lbl.position.set(0, 2.95, 0.15);
+    lbl.visible = false; // Rendered via clamped DOM world-label layer (auto-fades on exit!)
     doorGrp.add(leftLeaf, rightLeaf, lintel, lbl);
 
     this.root.add(safeStrip, thresh, doorGrp);
@@ -223,14 +236,14 @@ class FloorBuilder {
       minZ: northZ - 0.16, maxZ: northZ + 0.16,
       blocksVision: true, isSolidWall: false, active: true
     };
-    this.entryDoor = { x: 0, z: northZ, leftLeaf, rightLeaf, openRatio: 0, doorGap, wallCol: doorVisionCol };
+    this.entryDoor = { x: 0, z: northZ, leftLeaf, rightLeaf, openRatio: 0, doorGap, wallCol: doorVisionCol, label: lbl };
   }
 
   buildExitLift(x, z) {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
-    const frameMat = metalMaterial(this.biome === 'alien' ? 0x3f2975 : 0x3a4b63, 0.30, 0.78);
-    const doorMat = metalMaterial(this.biome === 'alien' ? 0x5c3da1 : 0x6c829e, 0.25, 0.84);
+    const frameMat = metalMaterial(this.biome === 'alien' ? 0x3f2975 : (this.biome === 'jungle' ? 0x3b4d3e : 0x3a4b63), 0.30, 0.78);
+    const doorMat = metalMaterial(this.biome === 'alien' ? 0x5c3da1 : (this.biome === 'jungle' ? 0x5c4733 : 0x6c829e), 0.25, 0.84);
     const cabinWallMat = metalMaterial(this.biome === 'alien' ? 0x2a1c4d : 0x273549, 0.38, 0.65);
     const accent = this.contract.accentHex;
 
@@ -277,6 +290,7 @@ class FloorBuilder {
 
     const lbl = makeFloatingLabel('EXIT LIFT', 'rgba(12,18,32,0.92)', '#ffffff', '#38e8ff');
     lbl.position.set(0, 3.16, 0.15);
+    lbl.visible = false; // Rendered via clamped DOM world-label layer!
     g.add(lbl);
 
     // Hard interior lift cabin collision bounds (prevents player & hostages from EVER clipping outside!)
@@ -416,13 +430,37 @@ class FloorBuilder {
 
   addJungleStream(cx, cz, w, d) {
     this.assertPropAllowed('stream');
+    const g = new THREE.Group();
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
-      new THREE.MeshStandardMaterial({ color: 0x1d7074, emissive: 0x0f4c5c, emissiveIntensity: 0.42, roughness: 0.12, metalness: 0.35 })
+      jungleStreamMaterial(1, Math.max(4, Math.round(d / 3.8)))
     );
     water.rotation.x = -Math.PI / 2;
-    water.position.set(cx, 0.025, cz);
-    this.root.add(water);
+    water.position.set(cx, 0.022, cz);
+    g.add(water);
+
+    // Mossy cobblestone embankment curbing along both sides of the brook
+    const bankMat = clayMaterial(0x3b4d42, 0.85, 0.06);
+    for (const s of [-1, 1]) {
+      const bank = new THREE.Mesh(makeBeveledBoxGeo(0.26, 0.14, d + 0.2, 0.04), bankMat);
+      bank.position.set(cx + s * (w * 0.5 + 0.08), 0.06, cz);
+      g.add(bank);
+    }
+
+    // Two warm wooden plank footbridges for natural stream crossings
+    const bridgeMat = woodMaterial(2, 1);
+    const railMat = clayMaterial(0x4a3222, 0.78, 0.08);
+    for (const bz of [4.2, -5.8]) {
+      const deck = new THREE.Mesh(makeBeveledBoxGeo(w + 0.72, 0.12, 2.1, 0.03), bridgeMat);
+      deck.position.set(cx, 0.09, bz);
+      g.add(deck);
+      for (const rz of [-0.95, 0.95]) {
+        const rail = new THREE.Mesh(makeBeveledBoxGeo(w + 0.66, 0.10, 0.10, 0.02), railMat);
+        rail.position.set(cx, 0.36, bz + rz);
+        g.add(rail);
+      }
+    }
+    this.root.add(g);
   }
 
   addFoliageBush(cx, cz, r = 1.1) {
@@ -631,11 +669,28 @@ class FloorBuilder {
 
   addTrapVine(cx, cz) {
     this.assertPropAllowed('trapVine');
-    const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.08, 6, 16), clayMaterial(0x4d7c0f, 0.82, 0.05));
-    mesh.rotation.x = Math.PI / 2;
-    mesh.position.set(cx, 0.06, cz);
-    this.root.add(mesh);
-    this.trapVines.push({ x: cx, z: cz, r: 0.95, mesh });
+    const g = new THREE.Group();
+    g.position.set(cx, 0, cz);
+    const mossMat = clayMaterial(0x1f4726, 0.88, 0.04);
+    const brambleMat = clayMaterial(0x3a5224, 0.82, 0.06);
+    const thornMat = clayMaterial(0xa16207, 0.65, 0.12);
+    // Organic moss patch + criss-crossed twisted thorn brambles (NO static hollow green donut!)
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI + 0.3;
+      const vine = new THREE.Mesh(makeBeveledBoxGeo(1.35, 0.09, 0.13, 0.03), i % 2 === 0 ? brambleMat : mossMat);
+      vine.position.set(0, 0.05 + (i % 2) * 0.03, 0);
+      vine.rotation.y = a;
+      g.add(vine);
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const thorn = new THREE.Mesh(makeCrystalShardGeo(0.05, 0.20), thornMat);
+      thorn.position.set(Math.cos(a) * 0.48, 0.08, Math.sin(a) * 0.48);
+      thorn.rotation.z = Math.cos(a) * 0.35;
+      g.add(thorn);
+    }
+    this.root.add(g);
+    this.trapVines.push({ x: cx, z: cz, r: 0.90, mesh: g });
   }
 
   addHideLocker(cx, cz, facingYaw = 0) {
@@ -759,41 +814,50 @@ class FloorBuilder {
 
   addFuseBox(rx, rz) {
     this.assertPropAllowed('fuseBox');
+    const hw = this.width * 0.5;
+    const isWestWall = rx < 0;
+    // Mount flush against perimeter side wall with conduit pipe running up the wall (never floating mid-room!)
+    const wallX = isWestWall ? (-hw + 0.54) : (hw - 0.54);
     const avoid = [...this.hideSpots, ...this.vents, ...this.fuseBoxes];
-    const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.62, avoid, 2.2);
+    const safeZPt = this.walkableGrid.nearestWalkable(isWestWall ? (-hw + 1.15) : (hw - 1.15), rz, 0.58, avoid, 2.2);
+    const pt = { x: wallX, z: safeZPt.z };
+
     const g = new THREE.Group();
     g.position.set(pt.x, 0, pt.z);
+    g.rotation.y = isWestWall ? (Math.PI / 2) : (-Math.PI / 2);
 
     const steelMat = metalMaterial(0x36465d, 0.34, 0.78);
     const darkCavityMat = clayMaterial(0x0d1422, 0.85, 0.15);
     const ceramicMat = clayMaterial(0xeef2f7, 0.35, 0.08);
     const brassMat = metalMaterial(0xd99b26, 0.24, 0.85);
 
-    // Pedestal conduit stand + recessed steel cabinet housing
-    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.14, 0.56, 10), metalMaterial(0x232f42, 0.4, 0.8));
-    stand.position.y = 0.28;
-    const cabinet = new THREE.Mesh(makeBeveledBoxGeo(0.92, 1.22, 0.44, 0.04), steelMat);
-    cabinet.position.y = 0.96;
+    // Wall-mounted steel conduit pipe + recessed cabinet bolted flush to the wall
+    const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 2.45, 8), metalMaterial(0x232f42, 0.4, 0.8));
+    conduit.position.set(0.24, 1.24, -0.14);
+    const mountPlate = new THREE.Mesh(makeBeveledBoxGeo(1.02, 1.32, 0.08, 0.02), metalMaterial(0x1f2937, 0.4, 0.78));
+    mountPlate.position.set(0, 1.16, -0.20);
+    const cabinet = new THREE.Mesh(makeBeveledBoxGeo(0.92, 1.22, 0.38, 0.04), steelMat);
+    cabinet.position.set(0, 1.16, 0);
 
     // Recessed interior cavity bay
     const cavity = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.86, 0.12), darkCavityMat);
-    cavity.position.set(0, 0.96, 0.19);
+    cavity.position.set(0, 1.16, 0.16);
 
     // 3 Cylindrical white ceramic cartridge fuses with gleaming brass end-caps inside the recess
     for (let i = -1; i <= 1; i++) {
       const fx = i * 0.20;
       const fuseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.34, 10), ceramicMat);
-      fuseBody.position.set(fx, 1.04, 0.24);
+      fuseBody.position.set(fx, 1.24, 0.21);
       const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.08, 10), brassMat);
-      capTop.position.set(fx, 1.22, 0.24);
+      capTop.position.set(fx, 1.42, 0.21);
       const capBot = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.08, 10), brassMat);
-      capBot.position.set(fx, 0.86, 0.24);
+      capBot.position.set(fx, 1.06, 0.21);
       g.add(fuseBody, capTop, capBot);
     }
 
     // Hinged left-side breaker door cracked open so ceramic fuses & LEDs are visible
     const doorPivot = new THREE.Group();
-    doorPivot.position.set(-0.44, 0.96, 0.22);
+    doorPivot.position.set(-0.44, 1.16, 0.19);
     doorPivot.rotation.y = -0.44;
     const doorLeaf = new THREE.Mesh(makeBeveledBoxGeo(0.42, 1.12, 0.05, 0.015), metalMaterial(0x475a75, 0.30, 0.78));
     doorLeaf.position.set(0.21, 0, 0);
@@ -803,22 +867,23 @@ class FloorBuilder {
 
     // Top indicator LEDs (green live + amber load -> flip to crimson tripped when snipped!)
     const ledA = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), glowingMaterial(0x4cf5a6));
-    ledA.position.set(-0.22, 1.48, 0.23);
+    ledA.position.set(-0.22, 1.68, 0.20);
     const ledB = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), glowingMaterial(0xffb703));
-    ledB.position.set(-0.04, 1.48, 0.23);
+    ledB.position.set(-0.04, 1.68, 0.20);
 
     const hitMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.95, 2.35, 1.95),
+      new THREE.BoxGeometry(2.15, 2.45, 2.15),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    hitMesh.position.y = 1.08;
+    hitMesh.position.y = 1.15;
 
     const lbl = makeFloatingLabel('✂️ BREAKER BOX', 'rgba(28,22,6,0.96)', '#ffe033', '#ffe033');
-    lbl.scale.set(2.25, 0.55, 1); lbl.position.set(0, 2.02, 0);
+    lbl.scale.set(2.25, 0.55, 1); lbl.position.set(0, 2.18, 0);
+    lbl.visible = false; // Clamped DOM world-label layer renders this cleanly!
 
-    g.add(stand, cabinet, cavity, doorPivot, ledA, ledB, hitMesh, lbl, makeContactShadow(0.62, 0.44, 0.42));
+    g.add(conduit, mountPlate, cabinet, cavity, doorPivot, ledA, ledB, hitMesh, lbl);
     this.root.add(g);
-    this.fuseBoxes.push({ x: pt.x, z: pt.z, mesh: g, hitMesh, sign, leds: [ledA, ledB], label: lbl, used: false, cooldown: 0 });
+    this.fuseBoxes.push({ x: safeZPt.x, z: safeZPt.z, wallX: pt.x, mesh: g, hitMesh, sign, leds: [ledA, ledB], label: lbl, used: false, cooldown: 0 });
   }
 
   // Enforces strict >= 3.0u separation from ALL lockers/hideSpots and other vents!
@@ -845,6 +910,7 @@ class FloorBuilder {
       }
       const lbl = makeFloatingLabel(isWarp ? '🌀 WARP' : '💨 VENT', 'rgba(8,16,30,0.95)', '#38e8ff', '#38e8ff');
       lbl.scale.set(1.92, 0.48, 1); lbl.position.set(0, 1.72, 0);
+      lbl.visible = false; // Clamped DOM world-label layer renders this cleanly!
       g.add(lbl);
       this.root.add(g);
       return { id, partnerId, x: pt.x, z: pt.z, mesh: g, isWarp };
@@ -858,32 +924,66 @@ class FloorBuilder {
     const pt = this.walkableGrid.nearestWalkable(rx, rz, 0.70, [this.spawn, ...this.terminals, ...this.hideSpots], 3.2);
     const g = new THREE.Group();
     g.position.set(pt.x, 0, pt.z);
-    const base = new THREE.Mesh(makeBeveledBoxGeo(1.05, 1.05, 0.72, 0.05), metalMaterial(this.biome === 'alien' ? 0x1e1538 : 0x26344a, 0.30, 0.80));
-    base.position.y = 0.52; base.castShadow = true;
-    const scrMat = computerScreenMaterial(false);
-    const screen = new THREE.Mesh(makeBeveledBoxGeo(0.84, 0.52, 0.08, 0.02), scrMat);
-    screen.position.set(0, 1.25, -0.06);
-    screen.rotation.x = -0.18;
-    const haloHex = isRelay ? 0xc04dff : (isOverwatchKillSwitch ? 0xff3b5c : (requiresKeycard ? 0xffd647 : 0x38e8ff));
-    const halo = makeEmissiveHaloSprite(haloHex, 1.85, 0.48);
-    halo.position.set(0, 1.22, 0);
+    const screens = [];
+    const haloHex = isRelay ? (this.biome === 'jungle' ? 0x4cf59e : 0xc04dff) : (isOverwatchKillSwitch ? 0xff3b5c : (requiresKeycard ? 0xffd647 : 0x38e8ff));
+
+    if (isRelay) {
+      // Upgraded Towering Sculpted POWER RELAY Pylon (armored plinth, twin energy coils, glowing core & crown!)
+      const isJungle = this.biome === 'jungle';
+      const bodyMat = isJungle ? clayMaterial(0x3a4a3f, 0.76, 0.14) : metalMaterial(this.biome === 'alien' ? 0x1e1538 : 0x26344a, 0.30, 0.80);
+      const trimMat = metalMaterial(isJungle ? 0xb8863b : 0x475569, 0.28, 0.84);
+      const coreMat = computerScreenMaterial(false);
+
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.82, 0.32, 8), bodyMat);
+      plinth.position.y = 0.16;
+      const column = new THREE.Mesh(makeBeveledBoxGeo(0.84, 1.55, 0.76, 0.06), bodyMat);
+      column.position.y = 1.08;
+      const cap = new THREE.Mesh(makeBeveledBoxGeo(1.06, 0.24, 0.96, 0.05), trimMat);
+      cap.position.y = 1.94;
+      const coreTube = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.15, 12), coreMat);
+      coreTube.position.set(0, 1.12, 0.34);
+      screens.push(coreTube);
+      for (const s of [-1, 1]) {
+        const coil = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.42, 10), trimMat);
+        coil.position.set(s * 0.52, 1.04, 0);
+        const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), glowingMaterial(haloHex, 0.94));
+        orb.position.set(s * 0.52, 1.86, 0);
+        g.add(coil, orb);
+      }
+      const fin = new THREE.Mesh(makeCrystalShardGeo(0.16, 0.56), glowingMaterial(haloHex, 0.92));
+      fin.position.set(0, 2.28, 0);
+      g.add(plinth, column, cap, coreTube, fin, makeContactShadow(0.86, 0.86, 0.50));
+    } else {
+      const base = new THREE.Mesh(makeBeveledBoxGeo(1.05, 1.05, 0.72, 0.05), metalMaterial(this.biome === 'alien' ? 0x1e1538 : 0x26344a, 0.30, 0.80));
+      base.position.y = 0.52; base.castShadow = true;
+      const scrMat = computerScreenMaterial(false);
+      const screen = new THREE.Mesh(makeBeveledBoxGeo(0.84, 0.52, 0.08, 0.02), scrMat);
+      screen.position.set(0, 1.25, -0.06);
+      screen.rotation.x = -0.18;
+      screens.push(screen);
+      g.add(base, screen, makeContactShadow(0.62, 0.48, 0.45));
+    }
+
+    const halo = makeEmissiveHaloSprite(haloHex, isRelay ? 2.2 : 1.85, 0.48);
+    halo.position.set(0, isRelay ? 1.55 : 1.22, 0);
     const tag = isRelay
       ? '⚡ POWER RELAY'
       : (isOverwatchKillSwitch
-        ? '🎯 OVERWATCH CTRL'
+        ? '🎯 OVERWATCH'
         : (requiresKeycard
-          ? '📡 ALARM MAINFRAME'
-          : (miniGameType === 'keypad' ? '🔐 KEYPAD' : (miniGameType === 'conduit' ? '🛸 CONDUIT' : '📡 ALARM TERMINAL'))));
+          ? '📡 MAINFRAME'
+          : (miniGameType === 'keypad' ? '🔐 KEYPAD' : (miniGameType === 'conduit' ? '🛸 CONDUIT' : '📡 TERMINAL'))));
     const fg = isOverwatchKillSwitch ? '#ff7a88' : (requiresKeycard ? '#ffe066' : '#38e8ff');
     const bd = isOverwatchKillSwitch ? '#ff3b5c' : (requiresKeycard ? '#ffd647' : '#38e8ff');
     const lbl = makeFloatingLabel(tag, 'rgba(6,18,32,0.95)', fg, bd);
-    lbl.position.set(0, 2.12, 0);
-    g.add(base, screen, halo, lbl, makeContactShadow(0.62, 0.48, 0.45));
+    lbl.position.set(0, isRelay ? 2.65 : 2.12, 0);
+    lbl.visible = false; // Clamped DOM world-label layer renders this cleanly!
+    g.add(halo, lbl);
     this.root.add(g);
     this.terminals.push({
       x: pt.x, z: pt.z, hacked: false, progress: 0,
       miniGame: miniGameType, passcode, isRelay, isOverwatchKillSwitch, requiresKeycard,
-      screens: [screen], halo, label: lbl, ring: null
+      screens, halo, label: lbl, domTag: tag, ring: null
     });
   }
 
@@ -900,6 +1000,7 @@ class FloorBuilder {
     const lbl = makeFloatingLabel(`🔑 CODE: ${code4}`, 'rgba(24,18,4,0.96)', '#ffe566', '#ffd647');
     lbl.scale.set(2.45, 0.62, 1);
     lbl.position.set(0, 2.05, 0);
+    lbl.visible = false;
     g.add(stand, note, lbl);
     this.root.add(g);
     this.passcodeNotes.push({ x: pt.x, z: pt.z, code4, discovered: false, label: lbl });
@@ -921,6 +1022,7 @@ class FloorBuilder {
     halo.position.y = 1.42;
     const lbl = makeFloatingLabel(this.biome === 'alien' ? '⭐ STAR CORE' : '💎 ARTIFACT', 'rgba(30,22,8,0.92)', '#ffd647', '#ffd647');
     lbl.position.set(0, 2.55, 0);
+    lbl.visible = false;
     g.add(ped, caseGlass, gem, halo, lbl, makeContactShadow(0.62, 0.62, 0.46));
     this.root.add(g);
     this.artifacts.push({ x: pt.x, z: pt.z, stolen: false, gem, caseGlass, halo, label: lbl, ring: null });
@@ -932,6 +1034,7 @@ class FloorBuilder {
     rig.root.position.set(pt.x, 0, pt.z);
     const lbl = makeFloatingLabel(this.biome === 'alien' ? '🛸 FREE CREW' : '🆘 RESCUE', 'rgba(8,36,24,0.90)', '#4cf5a6', '#38f59e');
     lbl.position.set(0, 2.10, 0);
+    lbl.visible = false;
     rig.root.add(lbl);
     this.root.add(rig.root);
     this.hostages.push({
@@ -957,6 +1060,7 @@ class FloorBuilder {
       const courierLbl = makeFloatingLabel('🔑 COURIER', 'rgba(38,24,4,0.96)', '#ffe066', '#ffd647');
       courierLbl.scale.set(1.85, 0.46, 1);
       courierLbl.position.set(0, 2.28, 0);
+      courierLbl.visible = false;
       rig.root.add(courierLbl);
       rig.courierLabel = courierLbl;
       const briefcase = new THREE.Mesh(makeBeveledBoxGeo(0.32, 0.24, 0.10, 0.02), metalMaterial(0xffc933, 0.22, 0.85));
@@ -984,7 +1088,8 @@ class FloorBuilder {
       for (let i = 1; i <= CONE_SEGMENTS; i++) indices.push(0, i, i + 1);
       visionGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
       visionGeo.setIndex(indices);
-      visionMat = makeSoftSightConeMaterial(coneColor, baseRange, halfAngle, 0.34);
+      // Soft, low-alpha directional sight cone (zero loud overlapping lime/yellow circles!)
+      visionMat = makeSoftSightConeMaterial(coneColor, baseRange, halfAngle, 0.21);
       visionMesh = new THREE.Mesh(visionGeo, visionMat);
       rig.root.add(visionMesh);
     }
@@ -1012,8 +1117,8 @@ class FloorBuilder {
       visionRange: baseRange,
       halfAngle,
       hearingRange: archetype === 'soundSensorGuard' ? 7.4 : 4.4,
-      hasFrontShield: archetype === 'shieldGuard' || (isBoss && !rig.isArchonDome),
-      archonShieldActive: isBoss && rig.isArchonDome,
+      hasFrontShield: archetype === 'shieldGuard',
+      archonShieldActive: isBoss,
       alive: true,
       health: hp,
       maxHealth: hp,
@@ -1150,13 +1255,14 @@ function buildRoomTemplate(b, templateName) {
     b.addWallMesh(0, -4.4, 0.55, 2.55, 6.2, true);
     b.addWallMesh(-5.8, 7.2, 4.6, 2.55, 0.55, true);
   } else {
-    // commandBridge (Boss Arena): Screening Anteroom Wall + 4 Tactical Sanctum Pillars (Boss hidden from spawn!)
-    b.addWallMesh(-5.4, 6.8, 6.2, 2.55, 0.55, true);
-    b.addWallMesh(5.4, 6.8, 6.2, 2.55, 0.55, true);
-    b.addWallMesh(0, 2.2, 4.8, 2.55, 0.55, true); // Central sight-blocker between Safe Foyer and Boss Sanctum!
+    // commandBridge (Boss Arena): Buffer Hallway + Sanctum Bulkhead at z=2.6 separating Safe Foyer from North Boss Sanctum!
+    b.addWallMesh(-6.2, 7.6, 5.4, 2.55, 0.55, true);
+    b.addWallMesh(6.2, 7.6, 5.4, 2.55, 0.55, true);
+    b.addWallMesh(-7.4, 2.6, 10.6, 2.55, 0.55, true);
+    b.addWallMesh(7.4, 2.6, 10.6, 2.55, 0.55, true);
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        b.addWallMesh(sx * 5.8, -5.8 + sz * 4.4, 1.65, 2.6, 1.65, true);
+        b.addWallMesh(sx * 5.8, -7.2 + sz * 3.8, 1.65, 2.6, 1.65, true);
       }
     }
   }
@@ -1369,12 +1475,12 @@ export function generateFloor(floorIndex, seed, contract = CONTRACTS[0]) {
   ];
 
   if (obj.type === 'boss') {
-    // Boss positioned deep in the Northern Sanctum (hidden from Safe Foyer until Boss Reveal pan!)
+    // Boss positioned deep in the Northern Sanctum behind the z=2.6 buffer bulkhead!
     b.addEnemy('bossWarden', [
-      { x: 0, z: -11.2 },
-      { x: -7.4, z: -9.8 },
-      { x: 7.4, z: -9.8 },
-      { x: 0, z: -6.8 }
+      { x: 0, z: -12.4 },
+      { x: -7.6, z: -10.8 },
+      { x: 7.6, z: -10.8 },
+      { x: 0, z: -8.6 }
     ]);
     b.addEnemy('patrolGuard', patrolRoutes[0]);
     b.addEnemy('shieldGuard', patrolRoutes[1]);

@@ -180,28 +180,76 @@ export class VFXPool {
       this.iceBlocks.push({ inUse: false, mesh: m });
     }
 
-    // 12. Pre-allocated Boss Hazard Pool (6 reusable Bomb / Toxic Gas groups — ZERO allocs during Boss fight!)
+    // 12. Pre-allocated Boss Hazard Pool (8 reusable Telegraphed Lob -> Rising Toxic Gas / Bomb groups — ZERO allocs!)
     this.bossHazards = [];
-    const hazOrbGeo = new THREE.OctahedronGeometry(0.32, 0);
-    const hazRingGeo = new THREE.RingGeometry(2.05, 2.35, 18);
-    const hazFillGeo = new THREE.CircleGeometry(2.20, 18);
-    for (let i = 0; i < 6; i++) {
+    const hazOrbGeo = new THREE.OctahedronGeometry(0.32, 1);
+    const hazWarnRingGeo = new THREE.RingGeometry(0.90, 1.0, 22);
+    const hazWarnFillGeo = new THREE.CircleGeometry(1.0, 22);
+    const hazPuddleGeo = new THREE.CircleGeometry(1.0, 18);
+    const gasPuffGeo = new THREE.IcosahedronGeometry(0.42, 0);
+    for (let i = 0; i < 8; i++) {
       const g = new THREE.Group();
-      const orbMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c });
-      const ringMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c, transparent: true, opacity: 0.78, depthWrite: false, side: THREE.DoubleSide });
-      const fillMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+      const orbMat = new THREE.MeshBasicMaterial({ color: 0x4cf59e });
+      const warnRingMat = new THREE.MeshBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide });
+      const warnFillMat = new THREE.MeshBasicMaterial({ color: 0xff4d6d, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+      const puddleMat = new THREE.MeshBasicMaterial({ color: 0x32d67c, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+      const puffMat = new THREE.MeshBasicMaterial({ color: 0x52ff9a, transparent: true, opacity: 0.34, depthWrite: false });
+
       const orb = new THREE.Mesh(hazOrbGeo, orbMat);
       orb.position.y = 0.35;
-      const ring = new THREE.Mesh(hazRingGeo, ringMat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.02;
-      const fill = new THREE.Mesh(hazFillGeo, fillMat);
-      fill.rotation.x = -Math.PI / 2;
-      g.add(orb, ring, fill);
+
+      const warnGroup = new THREE.Group();
+      const warnRing = new THREE.Mesh(hazWarnRingGeo, warnRingMat);
+      warnRing.rotation.x = -Math.PI / 2;
+      warnRing.position.y = 0.03;
+      const warnFill = new THREE.Mesh(hazWarnFillGeo, warnFillMat);
+      warnFill.rotation.x = -Math.PI / 2;
+      warnFill.position.y = 0.025;
+      warnGroup.add(warnRing, warnFill);
+
+      // Visible rising 3D toxic gas cloud (soft puddle + 4 billowing gas puffs — NO static hollow green donut!)
+      const gasGroup = new THREE.Group();
+      const puddle = new THREE.Mesh(hazPuddleGeo, puddleMat);
+      puddle.rotation.x = -Math.PI / 2;
+      puddle.position.y = 0.024;
+      gasGroup.add(puddle);
+      const puffs = [];
+      for (let p = 0; p < 4; p++) {
+        const a = (p / 4) * Math.PI * 2;
+        const puff = new THREE.Mesh(gasPuffGeo, puffMat);
+        puff.position.set(Math.cos(a) * 0.65, 0.35 + p * 0.22, Math.sin(a) * 0.65);
+        gasGroup.add(puff);
+        puffs.push({ mesh: puff, angle: a, phase: p * 1.57 });
+      }
+      gasGroup.visible = false;
+
+      g.add(orb, warnGroup, gasGroup);
       g.visible = false;
       this.parent.add(g);
-      this.bossHazards.push({ inUse: false, group: g, orb, orbMat, ringMat, fillMat });
+      this.bossHazards.push({
+        inUse: false, group: g, orb, orbMat,
+        warnGroup, warnRing, warnFill, warnRingMat, warnFillMat,
+        gasGroup, puddle, puddleMat, puffMat, puffs
+      });
     }
+
+    // 13. Pre-allocated Boss Bamboo Dash / Cleave Telegraph Lane (ZERO allocs during Boss fight!)
+    const laneGroup = new THREE.Group();
+    const laneFillMat = new THREE.MeshBasicMaterial({ color: 0xff3b5c, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide });
+    const laneEdgeMat = new THREE.MeshBasicMaterial({ color: 0xff6b78, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+    const laneFill = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.0), laneFillMat);
+    laneFill.rotation.x = -Math.PI / 2;
+    laneFill.position.y = 0.04;
+    const laneEdgeL = new THREE.Mesh(new THREE.PlaneGeometry(0.10, 1.0), laneEdgeMat);
+    laneEdgeL.rotation.x = -Math.PI / 2;
+    laneEdgeL.position.set(-0.78, 0.045, 0);
+    const laneEdgeR = new THREE.Mesh(new THREE.PlaneGeometry(0.10, 1.0), laneEdgeMat);
+    laneEdgeR.rotation.x = -Math.PI / 2;
+    laneEdgeR.position.set(0.78, 0.045, 0);
+    laneGroup.add(laneFill, laneEdgeL, laneEdgeR);
+    laneGroup.visible = false;
+    this.parent.add(laneGroup);
+    this.bossLane = { group: laneGroup, fillMat: laneFillMat, edgeMat: laneEdgeMat };
   }
 
   // Compile EVERY combat shader program ONCE at floor load so first attack has 0ms shader stall!
@@ -222,7 +270,8 @@ export class VFXPool {
       this.projSlots.kunai[0]?.mesh,
       this.liftDebris,
       this.iceBlocks[0]?.mesh,
-      this.bossHazards[0]?.group
+      this.bossHazards[0]?.group,
+      this.bossLane?.group
     ].filter(Boolean);
 
     const toggledBadges = [];
@@ -268,20 +317,30 @@ export class VFXPool {
       bh.inUse = false;
       bh.group.visible = false;
     }
+    if (this.bossLane) this.bossLane.group.visible = false;
   }
 
-  acquireBossHazard(kind, x, z, colorHex) {
+  acquireBossHazard(kind, x, z, colorHex, radius = 2.0) {
     let slot = this.bossHazards.find(h => !h.inUse);
     if (!slot) slot = this.bossHazards[0];
     slot.inUse = true;
-    slot.group.position.set(x, kind === 'gas' ? 0.08 : 0.06, z);
+    slot.group.position.set(x, 0.02, z);
     slot.group.rotation.set(0, 0, 0);
-    slot.orb.visible = (kind === 'bomb');
+    slot.orb.visible = true;
+    slot.orb.position.set(0, 0.45, 0);
     slot.orb.scale.setScalar(1);
     slot.orbMat.color.setHex(colorHex);
-    slot.ringMat.color.setHex(kind === 'gas' ? 0x84ff66 : colorHex);
-    slot.fillMat.color.setHex(colorHex);
-    slot.fillMat.opacity = kind === 'gas' ? 0.34 : 0.16;
+    slot.warnGroup.visible = true;
+    slot.warnRing.scale.set(radius, radius, 1);
+    slot.warnFill.scale.set(0.18 * radius, 0.18 * radius, 1);
+    slot.warnRingMat.color.setHex(kind === 'venomLob' ? 0x52ff9a : colorHex);
+    slot.warnFillMat.color.setHex(kind === 'venomLob' ? 0x4cf59e : colorHex);
+    slot.warnRingMat.opacity = 0.78;
+    slot.warnFillMat.opacity = 0.24;
+    slot.gasGroup.visible = false;
+    slot.puddle.scale.set(radius, radius, 1);
+    slot.puddleMat.color.setHex(colorHex);
+    slot.puffMat.color.setHex(colorHex);
     slot.group.visible = true;
     return slot;
   }
@@ -290,6 +349,25 @@ export class VFXPool {
     if (!slot) return;
     slot.inUse = false;
     slot.group.visible = false;
+  }
+
+  showBossLane(ax, az, bx, bz, colorHex = 0xff3b5c) {
+    if (!this.bossLane) return;
+    const dx = bx - ax, dz = bz - az;
+    const len = Math.max(0.5, Math.hypot(dx, dz));
+    const yaw = Math.atan2(dx, dz);
+    this.bossLane.group.position.set((ax + bx) * 0.5, 0, (az + bz) * 0.5);
+    this.bossLane.group.rotation.set(0, yaw, 0);
+    this.bossLane.group.scale.set(1, 1, len);
+    this.bossLane.fillMat.color.setHex(colorHex);
+    this.bossLane.edgeMat.color.setHex(colorHex);
+    this.bossLane.fillMat.opacity = 0.28;
+    this.bossLane.edgeMat.opacity = 0.88;
+    this.bossLane.group.visible = true;
+  }
+
+  hideBossLane() {
+    if (this.bossLane) this.bossLane.group.visible = false;
   }
 
   acquireProjectile(kind) {

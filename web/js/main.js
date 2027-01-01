@@ -40,13 +40,22 @@ function setMissionDrawerOpen(open) {
   missionDrawer.classList.toggle('hidden', !open);
   hudGoalBtn.classList.toggle('open', open);
   hudGoalBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open && lastHudSnapshot) renderMissionChecklist(lastHudSnapshot);
 }
 
+let activeBannerText = '';
+let activeBannerUntil = 0;
+
 function showBanner(text, ms = 1800) {
-  hudBanner.textContent = text;
-  hudBanner.classList.remove('hidden');
+  activeBannerText = text;
+  activeBannerUntil = performance.now() + ms;
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => hudBanner.classList.add('hidden'), ms);
+  bannerTimer = setTimeout(() => {
+    activeBannerText = '';
+    activeBannerUntil = 0;
+    if (lastHudSnapshot) renderStatusSlot(lastHudSnapshot);
+  }, ms);
+  if (lastHudSnapshot) renderStatusSlot(lastHudSnapshot);
 }
 
 // MARK: - Concise, Scannable, Pausable Mission Briefing Card (6s bar + Pause toggle + Start button)
@@ -88,8 +97,7 @@ function showFloorBriefing(data) {
   lastChecklistKey = '';
   missionDrawerTitle.textContent = data.title;
   hudGoalBtn.classList.remove('pulse');
-  void hudGoalBtn.offsetWidth;
-  hudGoalBtn.classList.add('pulse');
+  requestAnimationFrame(() => hudGoalBtn.classList.add('pulse'));
   renderMissionChecklist({ objectiveDone: false, freedHostages: 0, discoveredCode: null, hacksDone: 0, artifactsCollected: 0, relaysDisabled: 0, overwatchDisabled: false, snipersRemaining: 0, hasCourierKeycard: false });
 
   if (data.isReplay) { closeBriefingOverlay(false); return; }
@@ -207,7 +215,7 @@ function renderMissionChecklist(h) {
   }).join('');
 }
 
-// MARK: - Zero-Allocation Floating Combat Popups (4 Pre-Allocated DOM Nodes)
+// MARK: - Zero-Allocation Floating Combat Popups & Clamped World-Space DOM Labels
 
 const combatPopupNodes = Array.from(document.querySelectorAll('#combat-popup-layer .combat-popup'));
 let combatPopupCursor = 0;
@@ -221,11 +229,28 @@ function showCombatPopup({ x, y, text, color }) {
   el.style.setProperty('--px', `${Math.round(x - 24)}px`);
   el.style.setProperty('--py', `${Math.round(y - 12)}px`);
   el.classList.remove('hidden', 'pop-anim');
-  void el.offsetWidth;
-  el.classList.add('pop-anim');
+  requestAnimationFrame(() => el.classList.add('pop-anim'));
 }
 
-// MARK: - Interactive Breaker Box (Real Catenary/Verlet Cable Physics) & Key-Routing Matrix Mini-Games
+const worldLabelNodes = Array.from(document.querySelectorAll('#world-label-layer .world-label'));
+function renderWorldLabels(labels) {
+  const n = Math.min(worldLabelNodes.length, labels ? labels.length : 0);
+  for (let i = 0; i < worldLabelNodes.length; i++) {
+    const el = worldLabelNodes[i];
+    if (i < n) {
+      const item = labels[i];
+      if (el._txt !== item.text) { el._txt = item.text; el.textContent = item.text; }
+      const cls = `world-label tone-${item.tone || 'cyan'}`;
+      if (el._cls !== cls) { el._cls = cls; el.className = cls; }
+      el.style.transform = `translate3d(${item.x}px, ${item.y}px, 0) translate(-50%, -100%)`;
+    } else if (el._cls !== 'world-label hidden') {
+      el._cls = 'world-label hidden';
+      el.className = 'world-label hidden';
+    }
+  }
+}
+
+// MARK: - Interactive Breaker Box (Real Catenary/Verlet Cable Physics) & Memory Key-Routing Matrix Mini-Games
 
 const modalWire = document.getElementById('modal-minigame-wire');
 const modalMatrix = document.getElementById('modal-minigame-matrix');
@@ -234,16 +259,19 @@ const modalConduit = document.getElementById('modal-minigame-conduit');
 let miniGameInterval = null;
 let miniGameFinishTimer = null;
 let matrixLockoutTimer = null;
+let matrixFlashTimer = null;
 let breakerRaf = 0;
 
 function closeAllMiniGames() {
   clearInterval(miniGameInterval);
   clearTimeout(miniGameFinishTimer);
   clearTimeout(matrixLockoutTimer);
+  clearTimeout(matrixFlashTimer);
   if (breakerRaf) { cancelAnimationFrame(breakerRaf); breakerRaf = 0; }
   miniGameInterval = null;
   miniGameFinishTimer = null;
   matrixLockoutTimer = null;
+  matrixFlashTimer = null;
   modalWire.classList.add('hidden');
   if (modalMatrix) modalMatrix.classList.add('hidden');
   modalKeypad.classList.add('hidden');
@@ -652,7 +680,7 @@ function openBreakerCableMiniGame(cfg = {}) {
   }, 100);
 }
 
-// Mainframe Pattern / Key-Routing Matrix Mini-Game (Distinct from Breaker Wire-Cut & Alien Conduit)
+// Mainframe Memory-Recall Key-Routing Matrix Mini-Game (1.5s Flash -> Recall & Trace 1->4)
 function openMatrixMiniGame(cfg = {}) {
   const labels = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'];
   const indices = [0, 1, 2, 3, 4, 5, 6, 7, 8].sort(() => Math.random() - 0.5);
@@ -660,7 +688,8 @@ function openMatrixMiniGame(cfg = {}) {
   const firewalls = new Set(indices.slice(4, 6));
   const routed = [];
   let stepIdx = 0;
-  let timeLeft = 13.0;
+  let timeLeft = 14.0;
+  let memorizing = true;
   let boardLocked = false;
   let finished = false;
 
@@ -672,24 +701,42 @@ function openMatrixMiniGame(cfg = {}) {
   const boardEl = document.getElementById('mg-matrix-board');
   const svgEl = document.getElementById('matrix-trace-svg');
   const gridEl = document.getElementById('mg-matrix-grid');
+  const peekBtn = document.getElementById('btn-matrix-peek');
 
-  if (kickerEl) kickerEl.textContent = '📡 MAINFRAME · KEY ROUTING MATRIX';
-  if (titleEl) titleEl.textContent = 'TRACE 4-NODE KEY ROUTE';
+  if (kickerEl) kickerEl.textContent = '📡 MAINFRAME · KEY ROUTING';
+  if (titleEl) titleEl.textContent = 'MEMORIZE ROUTE (1.5s)';
   timerEl.textContent = `${timeLeft.toFixed(1)}s`;
   lockEl.classList.add('hidden');
   boardEl.classList.remove('locked');
+  if (peekBtn) peekBtn.disabled = true;
 
   function nodeCenter(idx) {
     const col = idx % 3;
     const row = Math.floor(idx / 3);
-    // Matches 3x3 grid inside 300x300 SVG coordinate space
     return { x: 54 + col * 96, y: 54 + row * 96 };
   }
 
   function renderTraceSvg() {
     svgEl.innerHTML = '';
     const ns = 'http://www.w3.org/2000/svg';
-    // Faint guide dashed path for remaining route
+    // During memorize/peek flash, show full dashed preview route
+    if (memorizing) {
+      for (let i = 0; i < seq.length - 1; i++) {
+        const a = nodeCenter(seq[i]);
+        const b = nodeCenter(seq[i + 1]);
+        const line = document.createElementNS(ns, 'line');
+        line.setAttribute('x1', String(a.x));
+        line.setAttribute('y1', String(a.y));
+        line.setAttribute('x2', String(b.x));
+        line.setAttribute('y2', String(b.y));
+        line.setAttribute('stroke', 'rgba(255, 214, 71, 0.78)');
+        line.setAttribute('stroke-width', '5');
+        line.setAttribute('stroke-dasharray', '9 7');
+        line.setAttribute('stroke-linecap', 'round');
+        svgEl.appendChild(line);
+      }
+    }
+    // Solid completed segments
     for (let i = 0; i < routed.length - 1; i++) {
       const a = nodeCenter(routed[i]);
       const b = nodeCenter(routed[i + 1]);
@@ -709,8 +756,9 @@ function openMatrixMiniGame(cfg = {}) {
     seqEl.innerHTML = '';
     seq.forEach((cellIdx, i) => {
       const chip = document.createElement('span');
-      chip.className = 'matrix-seq-chip' + (i < stepIdx ? ' done' : i === stepIdx ? ' active' : '');
-      chip.textContent = `${i + 1}:${labels[cellIdx]}`;
+      const revealed = memorizing || i < stepIdx;
+      chip.className = 'matrix-seq-chip' + (i < stepIdx ? ' done' : (i === stepIdx && !memorizing ? ' active' : ''));
+      chip.textContent = revealed ? `${i + 1}:${labels[cellIdx]}` : `${i + 1}:?`;
       seqEl.appendChild(chip);
     });
   }
@@ -721,22 +769,44 @@ function openMatrixMiniGame(cfg = {}) {
       const seqPos = seq.indexOf(idx);
       const isFirewall = firewalls.has(idx);
       const isRouted = routed.includes(idx);
-      const isNext = !finished && seqPos === stepIdx;
+      const showStep = seqPos >= 0 && (memorizing || isRouted);
       btn.className = 'matrix-node'
         + (isFirewall ? ' firewall' : '')
-        + (seqPos >= 0 ? ' target' : '')
-        + (isRouted ? ' routed' : '')
-        + (isNext ? ' next' : '');
+        + (showStep ? ' target' : '')
+        + (memorizing && seqPos >= 0 ? ' memorize' : '')
+        + (isRouted ? ' routed' : '');
+      const stepEl = btn.querySelector('.node-step');
+      if (stepEl) stepEl.classList.toggle('hidden', !showStep);
     });
+  }
+
+  function beginMemorizeFlash(durationMs, label) {
+    memorizing = true;
+    if (titleEl) titleEl.textContent = label;
+    if (peekBtn) peekBtn.disabled = true;
+    renderSequenceBar();
+    refreshNodeClasses();
+    renderTraceSvg();
+    clearTimeout(matrixFlashTimer);
+    matrixFlashTimer = setTimeout(() => {
+      memorizing = false;
+      if (!finished) {
+        if (titleEl) titleEl.textContent = 'RECALL & TRACE 1→4';
+        if (peekBtn) peekBtn.disabled = false;
+        renderSequenceBar();
+        refreshNodeClasses();
+        renderTraceSvg();
+      }
+    }, durationMs);
   }
 
   function triggerLockout(btn, isFirewall) {
     boardLocked = true;
-    timeLeft = Math.max(0.5, timeLeft - 0.8);
+    timeLeft = Math.max(0.5, timeLeft - 0.9);
     timerEl.textContent = `${timeLeft.toFixed(1)}s`;
     btn.classList.add('wrong');
     boardEl.classList.add('locked');
-    lockEl.textContent = isFirewall ? '🛡️ FIREWALL HIT · LOCKED 0.9s' : '⚠ OUT OF ORDER · LOCKED 0.9s';
+    lockEl.textContent = isFirewall ? '🛡️ FIREWALL HIT · LOCKED 0.9s' : '⚠ WRONG NODE · LOCKED 0.9s';
     lockEl.classList.remove('hidden');
     soundEngine.play('keypadError', 0.85);
     clearTimeout(matrixLockoutTimer);
@@ -768,7 +838,7 @@ function openMatrixMiniGame(cfg = {}) {
     }
 
     btn.addEventListener('click', () => {
-      if (finished || boardLocked) return;
+      if (finished || boardLocked || memorizing) return;
       if (idx === seq[stepIdx]) {
         routed.push(idx);
         stepIdx += 1;
@@ -779,7 +849,9 @@ function openMatrixMiniGame(cfg = {}) {
         if (stepIdx >= seq.length) {
           finished = true;
           clearInterval(miniGameInterval);
-          miniGameFinishTimer = setTimeout(() => finishMiniGame(true), 280);
+          clearTimeout(matrixFlashTimer);
+          if (peekBtn) peekBtn.disabled = true;
+          miniGameFinishTimer = setTimeout(() => finishMiniGame(true), 260);
         }
       } else if (!routed.includes(idx)) {
         triggerLockout(btn, isFirewall);
@@ -790,12 +862,21 @@ function openMatrixMiniGame(cfg = {}) {
     gridEl.appendChild(btn);
   }
 
-  renderSequenceBar();
-  refreshNodeClasses();
-  renderTraceSvg();
+  if (peekBtn) {
+    peekBtn.onclick = () => {
+      if (finished || boardLocked || memorizing || timeLeft <= 2.2) return;
+      timeLeft = Math.max(0.6, timeLeft - 1.5);
+      timerEl.textContent = `${timeLeft.toFixed(1)}s`;
+      soundEngine.play('keypadBeep', 0.6);
+      beginMemorizeFlash(900, 'PEEKING ROUTE (0.9s)');
+    };
+  }
+
   modalMatrix.classList.remove('hidden');
+  beginMemorizeFlash(1500, 'MEMORIZE ROUTE (1.5s)');
 
   miniGameInterval = setInterval(() => {
+    if (memorizing) return; // Don't drain timer during the initial 1.5s memorize preview!
     timeLeft = Math.max(0, timeLeft - 0.1);
     timerEl.textContent = `${timeLeft.toFixed(1)}s`;
     if (timeLeft <= 0) finishMiniGame(false);
@@ -880,6 +961,7 @@ const engine = new GameEngine(document.getElementById('game-canvas'), {
   onMiniGameOpen: (cfg) => openMiniGameModal(cfg),
   onRecenterVisible: (show) => document.getElementById('btn-recenter').classList.toggle('hidden', !show),
   onHUD: (h) => renderHUD(h),
+  onWorldLabels: (labels) => renderWorldLabels(labels),
   onPopup: (p) => showCombatPopup(p),
   onHandlerShopOpen: (info) => openHandlerShopModal(info),
   onPerkOffer: (floorCleared, perks) => showPerkModal(floorCleared, perks),
@@ -1157,7 +1239,7 @@ document.getElementById('btn-pc-buy').addEventListener('click', () => {
   }
 });
 
-// MARK: - HUD Rendering
+// MARK: - HUD Rendering (Compact Portrait <=15% Height · Single Non-Stacking Status Slot)
 
 const hudFloor = document.getElementById('hud-floor');
 const hudGuards = document.getElementById('hud-guards');
@@ -1173,16 +1255,14 @@ const hudHackLabel = document.getElementById('hack-label');
 const hudHackPct = document.getElementById('hack-pct');
 const hudHackFill = document.getElementById('hack-fill');
 const hudSubStatus = document.getElementById('hud-sub-status');
+const joyHint = document.getElementById('joy-hint');
 const suspicionVignette = document.getElementById('suspicion-vignette');
 const slowmoVignette = document.getElementById('slowmo-vignette');
 const redAlertOverlay = document.getElementById('red-alert-overlay');
-const hudRedAlert = document.getElementById('hud-red-alert');
-const hudRedAlertSec = document.getElementById('red-alert-sec');
-const hudRedAlertFill = document.getElementById('red-alert-fill');
-const hudBodyAlert = document.getElementById('hud-body-alert');
-const hudBodyAlertLabel = document.getElementById('body-alert-label');
-const hudBodyAlertSec = document.getElementById('body-alert-sec');
-const hudBodyAlertFill = document.getElementById('body-alert-fill');
+const hudStatusSlot = document.getElementById('hud-status-slot');
+const statusSlotText = document.getElementById('status-slot-text');
+const statusSlotTrack = document.getElementById('status-slot-track');
+const statusSlotFill = document.getElementById('status-slot-fill');
 const hudHpPill = document.getElementById('hud-hp-pill');
 const hudHpFill = document.getElementById('hud-hp-fill');
 const hudHpText = document.getElementById('hud-hp-text');
@@ -1193,17 +1273,64 @@ const hudGhostBadge = document.getElementById('hud-ghost-badge');
 const hudSpeedTimer = document.getElementById('hud-speed-timer');
 const btnFuseCut = document.getElementById('btn-fuse-cut');
 const btnSkill = document.getElementById('btn-skill');
+const skillCue = document.getElementById('skill-cue');
 const skillIcon = document.getElementById('skill-icon');
 const skillLabel = document.getElementById('skill-label');
 const skillSub = document.getElementById('skill-sub');
 
+let lastHudSnapshot = null;
+
 const hudCache = {
   floor: '', guards: -1, cash: -1, goal: '', hpText: '', hpPct: -1,
-  suspOp: '-1', redSec: '', bodySec: ''
+  suspOp: '-1', statusKey: '', subText: ''
 };
 
+function renderStatusSlot(h) {
+  if (!hudStatusSlot) return;
+  const now = performance.now();
+  const redOn = (h.redAlertRem || 0) > 0.05;
+  const bodyOn = !redOn && (h.bodyAlertRem || 0) > 0.05;
+  const bannerOn = !redOn && !bodyOn && activeBannerText && now < activeBannerUntil;
+
+  if (redOn) {
+    const sec = h.redAlertRem.toFixed(1);
+    const key = `red:${sec}`;
+    if (hudCache.statusKey !== key) {
+      hudCache.statusKey = key;
+      hudStatusSlot.className = 'hud-pill status-slot red';
+      statusSlotText.textContent = `🚨 RED ALERT · ${sec}s`;
+      statusSlotTrack.classList.remove('hidden');
+      statusSlotFill.style.width = `${Math.min(100, (h.redAlertRem / 11.5) * 100)}%`;
+    }
+  } else if (bodyOn) {
+    const sec = h.bodyAlertRem.toFixed(1);
+    const lbl = h.bodyAlertLabel || 'BODY FOUND';
+    const key = `body:${lbl}:${sec}`;
+    if (hudCache.statusKey !== key) {
+      hudCache.statusKey = key;
+      hudStatusSlot.className = 'hud-pill status-slot amber';
+      statusSlotText.textContent = `⚠ ${lbl} · ${sec}s`;
+      statusSlotTrack.classList.remove('hidden');
+      statusSlotFill.style.width = `${Math.min(100, (h.bodyAlertRem / Math.max(1, h.bodyAlertMax || 12)) * 100)}%`;
+    }
+  } else if (bannerOn) {
+    const key = `info:${activeBannerText}`;
+    if (hudCache.statusKey !== key) {
+      hudCache.statusKey = key;
+      hudStatusSlot.className = 'hud-pill status-slot info';
+      statusSlotText.textContent = activeBannerText;
+      statusSlotTrack.classList.add('hidden');
+    }
+  } else if (hudCache.statusKey !== 'hidden') {
+    hudCache.statusKey = 'hidden';
+    hudStatusSlot.className = 'hud-pill status-slot hidden';
+  }
+}
+
 function renderHUD(h) {
-  if (hudCache.floor !== h.floorHeader) { hudCache.floor = h.floorHeader; hudFloor.textContent = h.floorHeader; }
+  lastHudSnapshot = h;
+  const floorLabel = h.floorShort || h.floorHeader;
+  if (hudCache.floor !== floorLabel) { hudCache.floor = floorLabel; hudFloor.textContent = floorLabel; }
   if (hudCache.guards !== h.guardsRemaining) { hudCache.guards = h.guardsRemaining; hudGuards.textContent = String(h.guardsRemaining ?? 0); }
   if (hudCache.cash !== h.cash) { hudCache.cash = h.cash; hudCash.textContent = `$${h.cash.toLocaleString()}`; }
 
@@ -1217,10 +1344,10 @@ function renderHUD(h) {
     hudComboBar.classList.add('hidden');
   }
 
-  const goalStr = `GOAL: ${h.objectiveText}`;
+  const goalStr = h.objectiveText || 'COMPLETE OBJECTIVE';
   if (hudCache.goal !== goalStr) { hudCache.goal = goalStr; hudGoalText.textContent = goalStr; }
   hudGoalBtn.classList.toggle('goal-ready', h.objectiveDone);
-  renderMissionChecklist(h);
+  if (missionDrawerOpen) renderMissionChecklist(h);
 
   const hpPct = Math.round(Math.max(0, Math.min(100, (h.hp / Math.max(1, h.maxHp)) * 100)));
   if (hudCache.hpPct !== hpPct) {
@@ -1250,29 +1377,9 @@ function renderHUD(h) {
   }
   btnFuseCut.classList.toggle('hidden', !(h.nearbyFuseBox && h.state === 'PLAYING'));
 
-  const redAlertOn = h.redAlertRem > 0.05;
+  const redAlertOn = (h.redAlertRem || 0) > 0.05;
   redAlertOverlay.classList.toggle('hidden', !redAlertOn);
-  hudRedAlert.classList.toggle('hidden', !redAlertOn);
-  if (redAlertOn) {
-    const rs = `${h.redAlertRem.toFixed(1)}s`;
-    if (hudCache.redSec !== rs) {
-      hudCache.redSec = rs;
-      hudRedAlertSec.textContent = rs;
-      hudRedAlertFill.style.width = `${Math.min(100, (h.redAlertRem / 11.5) * 100)}%`;
-    }
-  }
-
-  const bodyAlertOn = h.bodyAlertRem > 0.05;
-  hudBodyAlert.classList.toggle('hidden', !bodyAlertOn);
-  if (bodyAlertOn) {
-    const bs = `${h.bodyAlertRem.toFixed(1)}s`;
-    if (hudCache.bodySec !== bs) {
-      hudCache.bodySec = bs;
-      hudBodyAlertLabel.textContent = h.bodyAlertLabel || 'BODY FOUND';
-      hudBodyAlertSec.textContent = bs;
-      hudBodyAlertFill.style.width = `${Math.min(100, (h.bodyAlertRem / Math.max(1, h.bodyAlertMax || 12)) * 100)}%`;
-    }
-  }
+  renderStatusSlot(h);
 
   const dmgOpacity = h.damageFlashRem > 0.01 ? Math.min(0.85, h.damageFlashRem * 2.4) : 0;
   const suspOp = Math.max(dmgOpacity, h.suspicion > 0.12 ? Math.min(0.68, h.suspicion * 0.72) : 0).toFixed(2);
@@ -1303,7 +1410,7 @@ function renderHUD(h) {
     hudHack.classList.add('hidden');
   }
 
-  // Rebalanced Elemental Skill Button (shows remaining charges 3/3 + hold-to-aim ground-arc state!)
+  // Rebalanced Elemental Skill Button (HOLD AIM cue + pulse highlight when charges ready!)
   const charges = h.skillCharges ?? 3;
   const maxCharges = h.skillMaxCharges ?? 3;
   const ready = !h.isGhostHeist && charges > 0 && h.skillRem <= 0.05;
@@ -1311,7 +1418,11 @@ function renderHUD(h) {
   btnSkill.classList.toggle('aiming', Boolean(h.skillAiming) && !h.skillCancelled);
   btnSkill.classList.toggle('cancelled', Boolean(h.skillAiming) && Boolean(h.skillCancelled));
   btnSkill.classList.toggle('ghost-disabled', h.isGhostHeist);
+  btnSkill.classList.toggle('ready-pulse', ready && !h.skillAiming);
   btnSkill.disabled = !ready && !h.skillAiming;
+  if (skillCue) {
+    skillCue.classList.toggle('hidden', !ready || Boolean(h.skillAiming));
+  }
 
   if (h.isGhostHeist) {
     skillIcon.textContent = '👻'; skillLabel.textContent = 'LOCKED'; skillSub.textContent = 'GHOST';
@@ -1333,41 +1444,50 @@ function renderHUD(h) {
     skillSub.textContent = `⚡${charges}/${maxCharges}`;
   }
 
+  let subTxt = '';
+  let subCol = '#ffffff';
   if (h.state === 'BOSS_REVEAL') {
-    hudSubStatus.textContent = `👑 ${(h.bossName || 'BOSS').toUpperCase()} AWAKENING · TAP/SPACE TO SKIP`;
-    hudSubStatus.style.color = '#ff6b78';
+    subTxt = `👑 ${(h.bossName || 'BOSS').toUpperCase()} · TAP TO SKIP`;
+    subCol = '#ff6b78';
   } else if (h.state === 'EXITING') {
-    hudSubStatus.textContent = '▲ BOARDING EXIT LIFT...';
-    hudSubStatus.style.color = '#4cf5a6';
+    subTxt = '▲ BOARDING EXIT LIFT...';
+    subCol = '#4cf5a6';
   } else if (h.state === 'EXIT_ASCEND') {
-    hudSubStatus.textContent = '▲ LIFT ASCENDING TO NEXT FLOOR...';
-    hudSubStatus.style.color = '#38e8ff';
+    subTxt = '▲ LIFT ASCENDING...';
+    subCol = '#38e8ff';
   } else if (h.skillAiming) {
-    hudSubStatus.textContent = h.skillCancelled ? '✕ RELEASE TO CANCEL' : `🎯 0.3× AIM · ${h.element.skillName.toUpperCase()} (DRAG CENTER TO CANCEL)`;
-    hudSubStatus.style.color = h.skillCancelled ? '#ff6b78' : h.element.color;
+    subTxt = h.skillCancelled ? '✕ RELEASE TO CANCEL' : `🎯 0.3× AIM · DRAG CENTER TO CANCEL`;
+    subCol = h.skillCancelled ? '#ff6b78' : h.element.color;
   } else if (h.lockerInside) {
-    hudSubStatus.textContent = '🚪 INSIDE LOCKER · MOVE TO EXIT';
-    hudSubStatus.style.color = '#4cf5a6';
+    subTxt = '🚪 HIDDEN · MOVE TO EXIT';
+    subCol = '#4cf5a6';
   } else if (h.nearbyFuseBox) {
-    hudSubStatus.textContent = '✂️ TAP FUSE BOX OR PRESS CUT FUSE TO SNIP WIRES';
-    hudSubStatus.style.color = '#ffe866';
+    subTxt = '✂️ TAP CUT FUSE TO SNIP CABLES';
+    subCol = '#ffe866';
   } else if (h.nearbyInteractPrompt) {
-    hudSubStatus.textContent = h.nearbyInteractPrompt;
-    hudSubStatus.style.color = '#38e8ff';
+    subTxt = h.nearbyInteractPrompt;
+    subCol = '#38e8ff';
   } else if (h.inSafeZone) {
-    hudSubStatus.textContent = '🛡️ SAFE FOYER · ENEMIES CANNOT SPOT YOU HERE';
-    hudSubStatus.style.color = '#4cf5a6';
+    subTxt = '🛡️ SAFE FOYER';
+    subCol = '#4cf5a6';
   } else if (h.inBush) {
-    hudSubStatus.textContent = '🌿 HIDDEN IN FOLIAGE';
-    hudSubStatus.style.color = '#4cf5a6';
+    subTxt = '🌿 HIDDEN IN FOLIAGE';
+    subCol = '#4cf5a6';
   } else if (h.lowGrav) {
-    hudSubStatus.textContent = '🪐 LOW-G · SILENT STEPS';
-    hudSubStatus.style.color = '#c084fc';
+    subTxt = '🪐 LOW-G · SILENT STEPS';
+    subCol = '#c084fc';
   } else if (h.blackoutRem > 0.1) {
-    hudSubStatus.textContent = `⚡ ROOM DIMMED · VISION SHRUNK (${h.blackoutRem.toFixed(1)}s)`;
-    hudSubStatus.style.color = '#ffe033';
-  } else {
-    hudSubStatus.textContent = '';
+    subTxt = `⚡ DIMMED · VISION SHRUNK (${h.blackoutRem.toFixed(1)}s)`;
+    subCol = '#ffe033';
+  }
+  if (hudCache.subText !== subTxt) {
+    hudCache.subText = subTxt;
+    hudSubStatus.textContent = subTxt;
+    hudSubStatus.style.color = subCol;
+  }
+  // Auto-hide bottom joystick hint after 3 seconds of movement OR while an active action status is showing
+  if (joyHint) {
+    joyHint.classList.toggle('auto-hidden', (h.playerMoveSeconds || 0) >= 3.0 || Boolean(subTxt));
   }
 }
 
@@ -1461,15 +1581,37 @@ btnFuseCut.addEventListener('click', (e) => {
 
 let lastDownedInfo = null;
 function openDownedModal(info) {
-  lastDownedInfo = info;
   setMissionDrawerOpen(false);
   closeAllMiniGames();
-  const funds = totalAvailableFunds(), cost = info.replayCost;
-  document.getElementById('downed-sub').textContent = `Downed on Floor ${info.floorIndex} (${info.source}).`;
-  document.getElementById('downed-funds').textContent = `$${funds.toLocaleString()}`;
+  const banked = Math.max(0, Math.round(progression.profile.cash || 0));
+  const runLoot = Math.max(0, Math.round(info.runCash ?? engine.run?.cash ?? 0));
+  const totalFunds = banked + runLoot;
+  const cost = engine.getReplayCost ? engine.getReplayCost(banked) : (info.replayCost || 100);
+  lastDownedInfo = { ...info, replayCost: cost, runLoot, banked };
+
+  document.getElementById('downed-sub').textContent = `Downed on Floor ${info.floorIndex} by ${info.source}.`;
+  const runLootEl = document.getElementById('downed-run-loot');
+  const bankEl = document.getElementById('downed-bank-funds');
+  const noteEl = document.getElementById('downed-note');
+  if (runLootEl) runLootEl.textContent = `$${runLoot.toLocaleString()}`;
+  if (bankEl) bankEl.textContent = `$${banked.toLocaleString()}`;
+  document.getElementById('downed-funds').textContent = `$${totalFunds.toLocaleString()}`;
+  if (noteEl) {
+    noteEl.textContent = runLoot > 0
+      ? `Forfeiting loses $${runLoot.toLocaleString()} unbanked run loot & Floor ${info.floorIndex} progress. Your $${banked.toLocaleString()} Banked Vault stays safe.`
+      : `Forfeiting resets Floor ${info.floorIndex} progress. Your $${banked.toLocaleString()} Banked Vault stays safe.`;
+  }
+
   const btn = document.getElementById('btn-replay-floor');
-  btn.textContent = funds >= cost ? `💰 REPLAY FLOOR ($${cost})` : `💰 NEED $${cost}`;
-  btn.disabled = funds < cost;
+  btn.textContent = totalFunds >= cost
+    ? `💰 REPLAY FLOOR ($${cost.toLocaleString()})`
+    : `💰 NEED $${cost.toLocaleString()}`;
+  btn.disabled = totalFunds < cost;
+
+  const forfeitBtn = document.getElementById('btn-forfeit-contract');
+  if (forfeitBtn) {
+    forfeitBtn.textContent = `✕ FORFEIT RUN LOOT ($${runLoot.toLocaleString()})`;
+  }
   modalDowned.classList.remove('hidden');
 }
 
@@ -1988,7 +2130,7 @@ if ('serviceWorker' in navigator) {
     }
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=21')
+    navigator.serviceWorker.register('./sw.js?v=22')
       .then((reg) => { reg.update().catch(() => {}); })
       .catch(() => {});
   });

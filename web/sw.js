@@ -1,8 +1,8 @@
-const CACHE_NAME = 'shadow-step-pwa-v21';
+const CACHE_NAME = 'shadow-step-pwa-v22';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=21',
+  './styles.css?v=22',
   './manifest.webmanifest',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
@@ -25,7 +25,7 @@ const ASSETS = [
   './js/levelGenerator.js',
   './js/missionController.js',
   './js/gameEngine.js',
-  './js/main.js?v=21'
+  './js/main.js?v=22'
 ];
 
 self.addEventListener('install', (e) => {

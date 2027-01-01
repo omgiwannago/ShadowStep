@@ -1,11 +1,11 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { ENEMY_STATS, PERKS } from './gameData.js';
+import { ENEMY_STATS, PERKS, getBiomeEnemyLabel } from './gameData.js';
 import { soundEngine } from './soundEngine.js';
-import { makeNinjaRig, setAlertBadgeState } from './clayCharacters.js';
+import { makeNinjaRig, makeEnemyRig, setAlertBadgeState } from './clayCharacters.js';
 import { CameraController } from './cameraController.js';
 import { generateFloor, CONE_SEGMENTS } from './levelGenerator.js';
 import { MissionController } from './missionController.js';
-import { EffectComposer } from './postFX.js';
+import { EffectComposer, makeSoftSightConeMaterial } from './postFX.js';
 import { VFXPool } from './vfxPool.js';
 import { makeBeveledBoxGeo, makeEmissiveHaloSprite, makeCrystalShardGeo } from './sculptedMeshes.js';
 import {
@@ -17,7 +17,7 @@ import {
   fuseWarningSignMaterial
 } from './textures.js';
 
-const PLAYER_RADIUS = 0.50;
+const PLAYER_RADIUS = 0.54;
 
 export class GameEngine {
   constructor(canvas, callbacks) {
@@ -33,7 +33,7 @@ export class GameEngine {
     this.frameCounter = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.4 : 1.75));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 1.75));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // On mobile, grounded contact shadows under every character/prop avoid jagged BasicShadowMap stripes & save fragment GPU cost!
     // On desktop, bake PCFSoftShadowMap ONCE per floor load (0ms/frame runtime shadow pass!).
@@ -90,7 +90,7 @@ export class GameEngine {
     this.vfxPool = new VFXPool(this.poolContainer);
 
     // Clean decoupled state machine & explicit inputLocked flag!
-    this.state = 'IDLE'; // 'IDLE' | 'BRIEFING' | 'BOSS_REVEAL' | 'PLAYING' | 'EXITING' | 'EXIT_SHOP' | 'EXIT_ASCEND' | 'PAUSED' | 'MINIGAME' | 'PERK' | 'DOWNED' | 'FINISHED'
+    this.state = 'IDLE'; // 'IDLE' | 'BRIEFING' | 'BOSS_REVEAL' | 'PLAYING' | 'DYING' | 'EXITING' | 'EXIT_SHOP' | 'EXIT_ASCEND' | 'PAUSED' | 'MINIGAME' | 'PERK' | 'DOWNED' | 'FINISHED'
     this.inputLocked = false;
     this.run = null;
     this.loadout = null;
@@ -111,16 +111,22 @@ export class GameEngine {
     // Cinematic transition states
     this.bossRevealAnim = null;
     this.bossRevealDone = false;
+    this.dyingAnim = null;
     this.exitAnim = null;
     this.postVentBlockRem = 0;
     this.ventRequireRelease = false;
     this.nearbyInteractPrompt = '';
+    this.playerMoveSeconds = 0;
+    this.bodyAlertActive = false;
+    this._aimVisualCache = null;
+    this._worldLabelTimer = 0;
+    this._worldLabelsOut = [];
 
     this.vfx = [];
     this.projectiles = []; // 3D Fireballs, Frost Shards, Thrown Kunai!
     this.shards = [];
     this.cashOrbs = [];
-    this.bossHazards = []; // Armed boss bombs, toxic gas clouds & molten pools!
+    this.bossHazards = []; // Telegraphed spore lobs, rising toxic gas clouds & bombs!
     this.pendingFollowups = []; // Delayed followups (Dual Daggers / Magnetic slam)
     this.footprints = [];
     this.footprintTimer = 0;
@@ -229,12 +235,8 @@ export class GameEngine {
   finishBriefing() {
     if (this.state === 'BRIEFING') {
       this.cameraCtrl.skipBriefingSweep();
-      const boss = this.floor?.enemies?.find(e => e.archetype === 'bossWarden' && e.alive);
-      if (this.floor?.objective?.type === 'boss' && boss && !this.bossRevealDone) {
-        this.startBossReveal(boss);
-      } else {
-        this.restorePlayingCleanly();
-      }
+      // Boss Reveal triggers cleanly when crossing from the Anteroom into the North Boss Sanctum!
+      this.restorePlayingCleanly();
     }
   }
 
@@ -243,7 +245,7 @@ export class GameEngine {
     this.setPlayState('BOSS_REVEAL');
     this.bossRevealAnim = {
       timer: 0,
-      total: 2.9,
+      total: 2.2,
       boss,
       spotlightFired: false,
       startX: this.player.x,
@@ -268,9 +270,14 @@ export class GameEngine {
     this.loadFloor(this.run.floorIndex, false);
   }
 
-  getReplayCost() {
+  getReplayCost(bankedCash = 0) {
     const fi = this.run?.floorIndex || 1;
-    return 100 + (fi - 1) * 35 + (this.run?.replayCount || 0) * 40;
+    const cn = this.run?.contractNumber || 1;
+    const replays = this.run?.replayCount || 0;
+    const totalFunds = Math.max(0, (bankedCash || 0) + (this.run?.cash || 0));
+    const base = 100 + (cn - 1) * 65 + (fi - 1) * 45 + replays * 60;
+    const wealthScale = Math.min(2400, Math.floor(totalFunds * 0.025));
+    return Math.max(100, Math.round((base + wealthScale) / 10) * 10);
   }
 
   applyBandage() {
@@ -470,7 +477,8 @@ export class GameEngine {
     this.lastAlertBroadcastTime = -99;
     this.bodyAlertRem = 0;
     this.bodyAlertMax = 12.0;
-    this.bodyAlertLabel = 'BODY ALERT';
+    this.bodyAlertLabel = 'BODY FOUND';
+    this.bodyAlertActive = false;
     this.alarmPulseTimer = 0;
     this.laserHitCD = 0;
     this.damageFlashRem = 0;
@@ -478,9 +486,11 @@ export class GameEngine {
     this.exitUnlocked = false;
     this.transitioning = false;
     this.exitAnim = null;
+    this.dyingAnim = null;
     this.bossRevealAnim = null;
     this.bossRevealDone = isReplay;
     this.reinforcementsSpawned = false;
+    this.playerMoveSeconds = 0;
     this.input.wasHeld = false;
     this.nearbyInteractPrompt = '';
     this.nearbyFuseBox = null;
@@ -928,10 +938,7 @@ export class GameEngine {
 
   cancelSkillAim() {
     this.releaseLiftedEnemy();
-    if (this.skillAim.visualGroup) {
-      this.vfxContainer.remove(this.skillAim.visualGroup);
-      this.skillAim.visualGroup = null;
-    }
+    if (this.skillAim.visualGroup) this.skillAim.visualGroup.visible = false;
     this.skillAim.active = false;
     this.skillAim.cancelled = false;
   }
@@ -939,10 +946,7 @@ export class GameEngine {
   releaseSkillAim() {
     if (!this.skillAim.active) return;
     const { cancelled, dirX, dirZ, yaw, liftedEnemy } = this.skillAim;
-    if (this.skillAim.visualGroup) {
-      this.vfxContainer.remove(this.skillAim.visualGroup);
-      this.skillAim.visualGroup = null;
-    }
+    if (this.skillAim.visualGroup) this.skillAim.visualGroup.visible = false;
     this.skillAim.active = false;
     this.skillAim.cancelled = false;
     this.skillAim.liftedEnemy = null;
@@ -955,33 +959,37 @@ export class GameEngine {
   }
 
   buildSkillAimVisual() {
-    if (this.skillAim.visualGroup) this.vfxContainer.remove(this.skillAim.visualGroup);
     const elem = this.loadout.element;
     const range = this.getEffectiveSkillRange();
-    const g = new THREE.Group();
-    g.position.set(this.player.x, 0.09, this.player.z);
-    g.rotation.y = this.skillAim.yaw;
-
-    // Ground range boundary circle + directional arc
-    const outerRing = new THREE.Mesh(new THREE.RingGeometry(range - 0.09, range, 36), glowingMaterial(elem.glowHex, 0.52));
-    outerRing.rotation.x = -Math.PI / 2;
-
-    const arcGeo = new THREE.RingGeometry(0.45, range, 20, 1, -elem.arcHalfAngle - Math.PI / 2, elem.arcHalfAngle * 2);
-    const arcMesh = new THREE.Mesh(arcGeo, glowingMaterial(elem.hex, 0.24));
-    arcMesh.rotation.x = -Math.PI / 2;
-    arcMesh.rotation.z = Math.PI;
-
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, range), glowingMaterial(elem.glowHex, 0.88));
-    line.rotation.x = -Math.PI / 2;
-    line.position.set(0, 0.02, -range / 2);
-
-    const tip = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.44, 20), glowingMaterial(elem.glowHex, 0.92));
-    tip.rotation.x = -Math.PI / 2;
-    tip.position.set(0, 0.03, -range * 0.90);
-
-    g.add(outerRing, arcMesh, line, tip);
-    this.vfxContainer.add(g);
-    this.skillAim.visualGroup = g;
+    if (!this._aimVisualCache) {
+      const g = new THREE.Group();
+      const ringMat = new THREE.MeshBasicMaterial({ color: elem.glowHex, transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide });
+      const lineMat = new THREE.MeshBasicMaterial({ color: elem.glowHex, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
+      const tipMat = new THREE.MeshBasicMaterial({ color: elem.glowHex, transparent: true, opacity: 0.90, depthWrite: false, side: THREE.DoubleSide });
+      const outerRing = new THREE.Mesh(new THREE.RingGeometry(0.96, 1.0, 32), ringMat);
+      outerRing.rotation.x = -Math.PI / 2;
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 1.0), lineMat);
+      line.rotation.x = -Math.PI / 2;
+      line.position.set(0, 0.02, -0.5);
+      const tip = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.44, 18), tipMat);
+      tip.rotation.x = -Math.PI / 2;
+      tip.position.set(0, 0.03, -0.90);
+      g.add(outerRing, line, tip);
+      this.poolContainer.add(g);
+      this._aimVisualCache = { g, outerRing, line, tip, ringMat, lineMat, tipMat };
+    }
+    const c = this._aimVisualCache;
+    c.ringMat.color.setHex(elem.glowHex);
+    c.lineMat.color.setHex(elem.glowHex);
+    c.tipMat.color.setHex(elem.glowHex);
+    c.outerRing.scale.set(range, range, 1);
+    c.line.scale.set(1, range, 1);
+    c.line.position.set(0, 0.02, -range * 0.5);
+    c.tip.position.set(0, 0.03, -range * 0.90);
+    c.g.position.set(this.player.x, 0.09, this.player.z);
+    c.g.rotation.y = this.skillAim.yaw;
+    c.g.visible = true;
+    this.skillAim.visualGroup = c.g;
   }
 
   clearEnemyLiftVisual(e) {
@@ -1318,6 +1326,9 @@ export class GameEngine {
       } else if (this.state === 'BOSS_REVEAL') {
         this.floorTime += rawDt;
         this.stepBossReveal(rawDt);
+      } else if (this.state === 'DYING') {
+        this.floorTime += rawDt;
+        this.stepDying(rawDt);
       } else if (this.state === 'EXITING') {
         this.floorTime += rawDt;
         this.stepExitBoarding(rawDt);
@@ -1339,12 +1350,60 @@ export class GameEngine {
     }
     this.composer.render();
 
+    // Update clamped DOM world-space labels at ~20Hz (zero 3D sprite edge-clipping or HUD overlap!)
+    this._worldLabelTimer += rawDt;
+    if (this._worldLabelTimer >= 0.05) {
+      this._worldLabelTimer = 0;
+      if (this.cb.onWorldLabels) {
+        this.cb.onWorldLabels(this.state === 'PLAYING' ? this.computeProjectedWorldLabels() : []);
+      }
+    }
+
     const frameMs = performance.now() - frameStart;
     this.perfStats.frames += 1;
     if (frameMs > this.perfStats.maxFrameMs) this.perfStats.maxFrameMs = frameMs;
     if (frameMs > 28) {
       this.perfStats.spikesOver28ms += 1;
       if (this.debugPerf) console.warn(`[ShadowStep Perf] Frame spike: ${frameMs.toFixed(1)}ms (state=${this.state})`);
+    }
+  }
+
+  // 0.65s Hit-Stop + Knockdown Slump Fade Sequence before showing AGENT DOWNED modal!
+  stepDying(dt) {
+    const anim = this.dyingAnim;
+    if (!anim) {
+      this.setPlayState('DOWNED');
+      return;
+    }
+    anim.timer += dt;
+    this.vfxPool.update(dt, this.floor, this.player, 'none', () => {});
+    this.cameraCtrl.update(dt, this.player, false);
+
+    if (anim.timer > 0.14 && this.ninja?.bodyPivot) {
+      const p = Math.min(1, (anim.timer - 0.14) / 0.48);
+      const ease = 1 - Math.pow(1 - p, 3);
+      this.ninja.bodyPivot.rotation.x = (Math.PI / 2.2) * ease;
+      this.ninja.bodyPivot.rotation.z = 0.28 * ease;
+      this.ninja.bodyPivot.position.y = Math.max(0.16, 0.52 * (1 - ease * 0.68));
+    }
+    this.damageFlashRem = Math.max(0.28, 0.85 * Math.min(1, anim.timer / 0.55));
+    this.hudTimer = (this.hudTimer || 0) + dt;
+    if (this.hudTimer >= 0.08) {
+      this.hudTimer = 0;
+      this.pushHUD(false);
+    }
+
+    if (anim.timer >= anim.dur) {
+      const source = anim.source;
+      this.dyingAnim = null;
+      this.setPlayState('DOWNED');
+      this.cb.onPlayerDowned?.({
+        source,
+        floorIndex: this.run.floorIndex,
+        contractNumber: this.run.contractNumber,
+        runCash: this.run.cash
+      });
+      this.pushHUD(true);
     }
   }
 
@@ -1613,7 +1672,13 @@ export class GameEngine {
         this.cb.onBanner?.('✅ ALERT CLEARED', 1400);
       }
     }
-    if (this.bodyAlertRem > 0) this.bodyAlertRem = Math.max(0, this.bodyAlertRem - dt);
+    if (this.bodyAlertRem > 0) {
+      this.bodyAlertRem = Math.max(0, this.bodyAlertRem - dt);
+      if (this.bodyAlertRem <= 0.01 && this.bodyAlertActive) {
+        this.bodyAlertActive = false;
+        this.spawnBodyAlertReinforcements();
+      }
+    }
     if (this.run.comboTimer > 0) {
       this.run.comboTimer = Math.max(0, this.run.comboTimer - dt);
       if (this.run.comboTimer <= 0.01) this.run.combo = 1.0;
@@ -1624,6 +1689,19 @@ export class GameEngine {
 
     this.updateEntryDoor(dt, false);
     this.updatePlayerMovement(dt);
+    if (this.input.held && Math.hypot(this.input.dx, this.input.dy) > 0.12) {
+      this.playerMoveSeconds += dt;
+    }
+
+    // Trigger short Boss Reveal Pan when player crosses from Anteroom into the Boss Sanctum!
+    if (this.floor.objective?.type === 'boss' && !this.bossRevealDone && this.player.z < 2.2) {
+      const boss = this.floor.enemies.find(e => e.archetype === 'bossWarden' && e.alive);
+      if (boss) {
+        this.startBossReveal(boss);
+        return;
+      }
+    }
+
     this.updateBiomeHazards(dt);
     this.updateLockersAndVents(dt);
     this.updateTerminalsAndFuseBoxes(dt);
@@ -1662,8 +1740,9 @@ export class GameEngine {
     this.checkExitLift(dt);
 
     if (this.fillLight) this.fillLight.position.set(this.player.x, 3.6, this.player.z);
+    // Throttle HUD DOM pushes to 10 Hz (0.10s) to eliminate mobile layout/paint pressure
     this.hudTimer = (this.hudTimer || 0) + dt;
-    if (this.hudTimer >= 0.085) {
+    if (this.hudTimer >= 0.10) {
       this.hudTimer = 0;
       this.pushHUD(false);
     }
@@ -1682,6 +1761,7 @@ export class GameEngine {
     const slide = ed.doorGap * 0.46 * ed.openRatio;
     ed.leftLeaf.position.x = -ed.doorGap * 0.25 - slide;
     ed.rightLeaf.position.x = ed.doorGap * 0.25 + slide;
+    if (ed.label) ed.label.visible = false;
   }
 
   updatePlayerMovement(dt) {
@@ -2153,31 +2233,23 @@ export class GameEngine {
 
     for (const t of this.floor.terminals) {
       if (t.hacked || t.stepBackCooldown > 0) continue;
-      if (Math.hypot(this.player.x - t.x, this.player.z - t.z) <= 1.90 && this.lockerState.mode === 'none' && this.ventAnim.mode === 'none') {
+      if (Math.hypot(this.player.x - t.x, this.player.z - t.z) <= 1.85 && this.lockerState.mode === 'none' && this.ventAnim.mode === 'none') {
         if (t.requiresKeycard && !this.missionCtrl.hasCourierKeycard) {
-          this.floorState.isHacking = true;
-          this.floorState.hackProgress = 0.08;
-          this.floorState.interactLabel = '🔑 KO COURIER FOR KEYCARD';
+          this.nearbyInteractPrompt = '🔑 KO GOLD COURIER FOR KEYCARD';
           continue;
         }
-        t.progress = Math.min(1, t.progress + dt / 0.70);
-        this.floorState.isHacking = true;
-        this.floorState.hackProgress = t.progress;
-        this.floorState.interactLabel = t.isRelay
-          ? '⚡ RELAY'
-          : (t.isOverwatchKillSwitch ? '🎯 OVERWATCH CTRL' : (t.requiresKeycard ? '📡 ALARM MAINFRAME' : '💻 ACCESSING'));
-        if (t.progress >= 1) {
-          this.missionCtrl.openMiniGame(t);
-          return;
-        }
+        // Open the interactive puzzle directly (no redundant RELAY 52% wait bar!)
+        t.progress = 1;
+        this.missionCtrl.openMiniGame(t);
+        return;
       } else if (t.progress > 0) {
-        t.progress = Math.max(0, t.progress - dt * 0.25);
+        t.progress = 0;
       }
     }
   }
 
   // =========================================================================
-  // ENEMY AI + DIRECTIONAL KNOCKBACK / LAUNCH-TUMBLE KO PHYSICS + MULTI-PHASE BOSS AI!
+  // ENEMY AI + DIRECTIONAL KNOCKBACK / LAUNCH-TUMBLE KO PHYSICS + 3-ATTACK BOSS AI!
   // =========================================================================
 
   updateEnemyDeathAnim(e, dt) {
@@ -2247,63 +2319,74 @@ export class GameEngine {
     da.vx *= drag;
     da.vz *= drag;
 
-    // Tumble rotation towards final wall-safe supine/sideways resting pose
+    // Eased tumble into 3 natural curled/slumped resting poses (NO stiff T-pose sticks!)
     const p = Math.min(1, da.t / da.dur);
-    const tumbleEase = 1 - Math.pow(1 - Math.min(1, p / 0.72), 2);
-    const targetRotX = Math.PI / 2.06;
-    const targetRotZ = da.pose === 2 ? 0.46 : (da.pose === 1 ? -0.34 : 0.20);
+    const tumbleEase = 1 - Math.pow(1 - Math.min(1, p / 0.72), 3);
+    const targetRotX = da.pose === 2 ? Math.PI / 2.25 : Math.PI / 2.02;
+    const targetRotZ = da.pose === 2 ? 0.64 : (da.pose === 1 ? -0.52 : 0.26);
     const spinExtra = (1 - tumbleEase) * da.airSpin;
 
     e.yaw = this.lerpAngle(da.startYaw, da.fallYaw, Math.min(1, p / 0.55));
     e.rig.root.position.set(e.x, da.y, e.z);
     e.rig.root.rotation.y = e.yaw;
-    e.rig.bodyPivot.position.y = 0.22 * tumbleEase;
-    e.rig.bodyPivot.rotation.x = targetRotX * tumbleEase + spinExtra * 0.35;
-    e.rig.bodyPivot.rotation.z = targetRotZ * tumbleEase + Math.sin(p * Math.PI) * 0.22;
+    e.rig.bodyPivot.position.y = 0.20 * tumbleEase;
+    e.rig.bodyPivot.rotation.x = targetRotX * tumbleEase + spinExtra * 0.30;
+    e.rig.bodyPivot.rotation.z = targetRotZ * tumbleEase + Math.sin(p * Math.PI) * 0.18;
+    if (e.rig.torsoPivot) {
+      e.rig.torsoPivot.rotation.x = (da.pose === 2 ? 0.34 : -0.18) * tumbleEase;
+      e.rig.torsoPivot.rotation.y = (da.pose === 1 ? 0.38 : -0.24) * tumbleEase;
+    }
 
-    // Flail limbs mid-air, then sprawl naturally on impact!
-    const airFactor = Math.max(0, 1 - p * 1.4);
+    // Fold & relax arms/legs naturally into slumped poses instead of splayed T-pose!
+    const airFactor = Math.max(0, 1 - p * 1.45);
+    const settle = 1 - airFactor;
     if (e.rig.leftArm) {
-      e.rig.leftArm.rotation.z = -0.95 - 0.35 * airFactor;
-      e.rig.leftArm.rotation.x = -0.65 * airFactor;
+      e.rig.leftArm.rotation.z = (-0.52 - 0.28 * airFactor) * (da.pose === 1 ? 0.6 : 1.0);
+      e.rig.leftArm.rotation.x = -0.85 * airFactor + (da.pose === 2 ? 0.95 : 0.45) * settle;
     }
     if (e.rig.rightArm) {
-      e.rig.rightArm.rotation.z = 0.95 + 0.35 * airFactor;
-      e.rig.rightArm.rotation.x = -0.65 * airFactor;
+      e.rig.rightArm.rotation.z = (0.48 + 0.26 * airFactor) * (da.pose === 2 ? 0.5 : 1.0);
+      e.rig.rightArm.rotation.x = -0.75 * airFactor + (da.pose === 1 ? 1.10 : -0.32) * settle;
     }
-    if (e.rig.leftLeg) e.rig.leftLeg.rotation.x = 0.52 * airFactor + 0.26 * (1 - airFactor);
-    if (e.rig.rightLeg) e.rig.rightLeg.rotation.x = -0.45 * airFactor - 0.18 * (1 - airFactor);
+    if (e.rig.leftLeg) {
+      e.rig.leftLeg.rotation.x = 0.42 * airFactor + (da.pose === 2 ? 0.68 : 0.32) * settle;
+      e.rig.leftLeg.rotation.z = 0.16 * settle;
+    }
+    if (e.rig.rightLeg) {
+      e.rig.rightLeg.rotation.x = -0.36 * airFactor + (da.pose === 1 ? 0.52 : -0.22) * settle;
+      e.rig.rightLeg.rotation.z = -0.18 * settle;
+    }
 
     const speed2d = Math.hypot(da.vx, da.vz);
     if (da.t >= da.dur && da.y <= 0.01 && speed2d < 0.25) {
-      // Final wall clearance clamp so settled corpse limbs never poke into walls!
       const safe = grid.pushOutCircle(e.x, e.z, 0.72, false);
       e.x = safe.x; e.z = safe.z;
       e.rig.root.position.set(e.x, 0, e.z);
-      e.rig.bodyPivot.position.y = 0.22;
+      e.rig.bodyPivot.position.y = 0.20;
       e.rig.bodyPivot.rotation.x = targetRotX;
       e.rig.bodyPivot.rotation.z = targetRotZ;
       da.done = true;
     }
   }
 
+  // Real 3-Attack Dodgeable Boss Kit (Venom Barrage Lob, Bamboo Dash/Cleave, Escape Smoke Reposition)
   updateBossStateMachine(e, dt) {
     const pdx = this.player.x - e.x, pdz = this.player.z - e.z;
     const pDist = Math.hypot(pdx, pdz);
     const inSafe = this.isInSafeZone(this.player.x, this.player.z);
-    const canSeePlayer = !inSafe && this.lockerState.mode === 'none' && !this.isStealthed && pDist <= 12.0 && this.hasLOS(e.x, e.z, this.player.x, this.player.z);
+    const canSeePlayer = !inSafe && this.lockerState.mode === 'none' && !this.isStealthed && pDist <= 12.5 && this.hasLOS(e.x, e.z, this.player.x, this.player.z);
 
     if (canSeePlayer) {
       e.bossEngaged = true;
       e.highAlertTimer = Math.max(e.highAlertTimer, 9.0);
     }
 
-    // 1. STAGGER PHASE (0.28s recoil after hit -> launch Escape dash/warp!)
+    // 1. STAGGER PHASE (0.30s hit recoil -> Escape Smoke reposition!)
     if (e.bossPhase === 'stagger') {
+      this.vfxPool.hideBossLane();
       e.bossPhaseTimer -= dt;
-      e.rig.torsoPivot.rotation.x = -0.42 * Math.max(0, e.bossPhaseTimer / 0.28);
+      e.rig.torsoPivot.rotation.x = -0.45 * Math.max(0, e.bossPhaseTimer / 0.30);
       if (e.bossPhaseTimer <= 0) {
-        // Choose farthest cover/relay waypoint from the player for Escape!
         let dest = e.waypoints[0] || { x: e.x, z: e.z };
         let bestDist = -1;
         for (let i = 0; i < e.waypoints.length; i++) {
@@ -2314,39 +2397,101 @@ export class GameEngine {
         e.bossEscapeStart = { x: e.x, z: e.z };
         e.bossEscapeDest = this.floor.walkableGrid.nearestWalkable(dest.x, dest.z, e.radius);
         e.bossPhase = 'escape';
-        e.bossPhaseTimer = 0.55;
-        e.bossEscapeTotal = 0.55;
+        e.bossPhaseTimer = 0.56;
+        e.bossEscapeTotal = 0.56;
         soundEngine.play(this.floor.biome === 'alien' ? 'warpWhoosh' : 'ventWhoosh', 0.95);
-        this.spawnBurst(e.x, 1.0, e.z, 0xc04dff, 1.4, 0.35);
+        // Escape smoke puff at departure point (zero invisible damage!)
+        this.spawnBurst(e.x, 1.0, e.z, 0xb8c7da, 1.8, 0.42);
+        this.spawnRipple(e.x, e.z, 2.8, this.floor.contract.accentHex || 0x4cf59e, 0.65);
       }
       return true;
     }
 
-    // 2. ESCAPE / REPOSITION PHASE (smooth 0.55s dash/warp with glowing trail — NEVER freezes!)
+    // 2. ESCAPE SMOKE / REPOSITION PHASE (vanishes in smoke & reappears at far arena node)
     if (e.bossPhase === 'escape' && e.bossEscapeDest) {
       e.bossPhaseTimer -= dt;
-      const u = Math.min(1, 1 - e.bossPhaseTimer / (e.bossEscapeTotal || 0.55));
+      const u = Math.min(1, 1 - e.bossPhaseTimer / (e.bossEscapeTotal || 0.56));
       const ease = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
       e.x = e.bossEscapeStart.x + (e.bossEscapeDest.x - e.bossEscapeStart.x) * ease;
       e.z = e.bossEscapeStart.z + (e.bossEscapeDest.z - e.bossEscapeStart.z) * ease;
       e.yaw = Math.atan2(-(this.player.x - e.x), -(this.player.z - e.z));
-      e.rig.root.position.set(e.x, Math.sin(u * Math.PI) * 0.45, e.z);
+      e.rig.root.position.set(e.x, Math.sin(u * Math.PI) * 0.42, e.z);
       e.rig.root.rotation.y = e.yaw;
-      if (Math.random() < 0.45) this.spawnBurst(e.x, 0.95, e.z, this.floor.contract.accentHex || 0xc04dff, 0.55, 0.22);
+      e.rig.root.visible = (u < 0.22 || u > 0.78);
 
       if (e.bossPhaseTimer <= 0) {
         e.x = e.bossEscapeDest.x;
         e.z = e.bossEscapeDest.z;
         e.rig.root.position.set(e.x, 0, e.z);
-        e.bossPhase = 'retaliate';
-        e.bossPhaseTimer = 0.48; // brief telegraphed wind-up with pulsing ring!
-        e.bossTelegraphed = false;
-        this.spawnBurst(e.x, 1.1, e.z, 0xff3b5c, 1.5, 0.38);
+        e.rig.root.visible = true;
+        this.spawnBurst(e.x, 1.0, e.z, 0xb8c7da, 1.6, 0.38);
+        // Immediately follow up with a telegraphed Venom Barrage or Dash!
+        e.bossAttackStep = (e.bossAttackStep || 0) + 1;
+        if (e.bossAttackStep % 2 === 0 && !inSafe && pDist <= 11.5) {
+          this.beginBossDashWindup(e);
+        } else {
+          e.bossPhase = 'retaliate';
+          e.bossPhaseTimer = 0.48;
+          e.bossTelegraphed = false;
+        }
       }
       return true;
     }
 
-    // 3. RETALIATE PHASE (telegraphed biome counter-attack: spread volley + bomb / toxic venom!)
+    // 3A. BAMBOO DASH / CLEAVE — TELEGRAPHED LANE WIND-UP (0.75s red/emerald floor lane!)
+    if (e.bossPhase === 'dashWindup' && e.bossDashDest) {
+      e.bossPhaseTimer -= dt;
+      e.yaw = Math.atan2(-(e.bossDashDest.x - e.x), -(e.bossDashDest.z - e.z));
+      e.rig.root.rotation.y = e.yaw;
+      e.rig.torsoPivot.rotation.x = 0.28;
+      if (this.vfxPool.bossLane?.fillMat) {
+        this.vfxPool.bossLane.fillMat.opacity = 0.22 + 0.16 * Math.sin(this.floorTime * 24);
+      }
+      if (e.bossPhaseTimer <= 0) {
+        e.bossDashStart = { x: e.x, z: e.z };
+        e.bossDashHit = false;
+        e.bossPhase = 'dashExecute';
+        e.bossPhaseTimer = 0.34;
+        e.bossDashTotal = 0.34;
+        this.vfxPool.hideBossLane();
+        soundEngine.play('fireLash', 0.95);
+        this.spawnSlashArc(e.x, e.z, e.yaw, this.floor.contract.accentHex || 0x4cf59e, 1.9);
+      }
+      return true;
+    }
+
+    // 3B. BAMBOO DASH / CLEAVE — HIGH-SPEED WALL-CLAMPED LUNGE -> VULNERABLE RECOVERY!
+    if (e.bossPhase === 'dashExecute' && e.bossDashDest) {
+      e.bossPhaseTimer -= dt;
+      const u = Math.min(1, 1 - e.bossPhaseTimer / (e.bossDashTotal || 0.34));
+      const tx = e.bossDashStart.x + (e.bossDashDest.x - e.bossDashStart.x) * u;
+      const tz = e.bossDashStart.z + (e.bossDashDest.z - e.bossDashStart.z) * u;
+      const clamped = this.floor.walkableGrid.slideCircle(e.x, e.z, tx - e.x, tz - e.z, e.radius, false);
+      if (!this.isInSafeZone(clamped.x, clamped.z)) {
+        e.x = clamped.x;
+        e.z = clamped.z;
+      }
+      e.rig.root.position.set(e.x, 0, e.z);
+      e.rig.root.rotation.y = e.yaw;
+      e.rig.torsoPivot.rotation.x = 0.36;
+
+      if (!e.bossDashHit && !inSafe && this.lockerState.mode === 'none' && Math.hypot(this.player.x - e.x, this.player.z - e.z) <= 1.38) {
+        e.bossDashHit = true;
+        this.applyPlayerDamage(20, `${e.label} Cleave`);
+        this.spawnBurst(this.player.x, 0.95, this.player.z, 0xff4d6d, 1.3, 0.30);
+      }
+
+      if (e.bossPhaseTimer <= 0) {
+        e.rig.torsoPivot.rotation.x = 0;
+        this.spawnSlashArc(e.x, e.z, e.yaw, this.floor.contract.accentHex || 0xff4d6d, 1.8);
+        e.bossPhase = 'vulnerable';
+        e.bossPhaseTimer = 1.45; // Clear counterattack window after Bamboo Dash!
+        e.bossAttackCD = 2.8;
+      }
+      return true;
+    }
+
+    // 4. TELEGRAPHED VENOM BARRAGE / BOMB VOLLEY (lobs visible parabolic spore globes with 1.0s ground warning!)
     if (e.bossPhase === 'retaliate') {
       e.bossPhaseTimer -= dt;
       e.yaw = this.lerpAngle(e.yaw, Math.atan2(-pdx, -pdz), Math.min(1, dt * 10));
@@ -2354,25 +2499,23 @@ export class GameEngine {
       setAlertBadgeState(e.rig.alertBadge, 'alert');
       if (!e.bossTelegraphed) {
         e.bossTelegraphed = true;
-        this.spawnRipple(e.x, e.z, 4.4, 0xff3b5c, 0.88);
+        this.spawnBurst(e.x, 1.35, e.z, this.floor.biome === 'jungle' ? 0x4cf59e : 0xff4d6d, 1.1, 0.30);
       }
       if (e.bossPhaseTimer <= 0) {
-        e.bossAttackStep = (e.bossAttackStep || 0) + 1;
-        if (!inSafe && this.lockerState.mode === 'none') {
-          this.fireBossSpreadVolley(e, e.health <= 2 ? 5 : 3);
-          this.spawnBossHazard(e, this.player.x, this.player.z);
+        if (!inSafe && this.lockerState.mode === 'none' && pDist <= 14.5) {
+          this.launchBossLobBarrage(e, e.health <= 2 ? 3 : 2);
         }
         e.bossPhase = 'vulnerable';
-        e.bossPhaseTimer = 1.65; // tactical vulnerable opening!
-        e.bossAttackCD = 2.6;
+        e.bossPhaseTimer = 1.55;
+        e.bossAttackCD = 3.1;
       }
       return true;
     }
 
-    // 4. VULNERABLE / RECOVERY PHASE (brief opening before resuming active pursuit)
+    // 5. VULNERABLE / RECOVERY PHASE (clear counterattack opening!)
     if (e.bossPhase === 'vulnerable') {
       e.bossPhaseTimer -= dt;
-      e.yaw = this.lerpAngle(e.yaw, Math.atan2(-pdx, -pdz), Math.min(1, dt * 4.5));
+      e.yaw = this.lerpAngle(e.yaw, Math.atan2(-pdx, -pdz), Math.min(1, dt * 4.0));
       e.rig.root.rotation.y = e.yaw;
       if (e.bossPhaseTimer <= 0) {
         e.bossPhase = 'patrol';
@@ -2380,19 +2523,41 @@ export class GameEngine {
       return false;
     }
 
-    // 5. ENGAGED PATROL PHASE: periodic telegraphed retaliation attacks while patrolling
+    // 6. ENGAGED PATROL PHASE: alternates cleanly between Telegraphed Venom Barrage & Bamboo Dash/Cleave
     if (e.bossEngaged && !inSafe && this.lockerState.mode === 'none' && !this.isStealthed) {
       e.yaw = this.lerpAngle(e.yaw, Math.atan2(-pdx, -pdz), Math.min(1, dt * 6.0));
       setAlertBadgeState(e.rig.alertBadge, 'alert');
-      e.bossAttackCD = (e.bossAttackCD ?? 1.8) - dt;
-      if (e.bossAttackCD <= 0 && pDist <= 13.0 && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
-        e.bossPhase = 'retaliate';
-        e.bossPhaseTimer = 0.45;
-        e.bossTelegraphed = false;
+      e.bossAttackCD = (e.bossAttackCD ?? 2.0) - dt;
+      if (e.bossAttackCD <= 0 && pDist <= 12.5 && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
+        e.bossAttackStep = (e.bossAttackStep || 0) + 1;
+        if (e.bossAttackStep % 2 === 0 && pDist >= 3.2 && pDist <= 10.5) {
+          this.beginBossDashWindup(e);
+        } else {
+          e.bossPhase = 'retaliate';
+          e.bossPhaseTimer = 0.45;
+          e.bossTelegraphed = false;
+        }
         return true;
       }
     }
     return false;
+  }
+
+  beginBossDashWindup(e) {
+    const dx = this.player.x - e.x, dz = this.player.z - e.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const ux = dx / d, uz = dz / d;
+    const maxLen = Math.min(7.8, d + 1.6);
+    const hitDist = Math.max(2.0, this.raycastSolidWalls(e.x, e.z, ux, uz, maxLen) - 0.75);
+    const rawX = e.x + ux * hitDist;
+    const rawZ = Math.min(this.floor.safeZone.minZ - 1.4, e.z + uz * hitDist);
+    const dest = this.floor.walkableGrid.nearestWalkable(rawX, rawZ, e.radius);
+    e.bossDashDest = dest;
+    e.bossPhase = 'dashWindup';
+    e.bossPhaseTimer = 0.75;
+    this.vfxPool.showBossLane(e.x, e.z, dest.x, dest.z, 0xff3b5c);
+    soundEngine.play('alarm', 0.48);
+    this.cb.onBanner?.(this.floor.biome === 'jungle' ? '⚔️ BAMBOO CLEAVE · DODGE LANE!' : '⚔️ BOSS LUNGE · DODGE LANE!', 1100);
   }
 
   updateEnemies(dt) {
@@ -2652,10 +2817,11 @@ export class GameEngine {
             dead.discovered = true;
             this.bodyAlertRem = this.bodyAlertMax;
             this.bodyAlertLabel = 'BODY FOUND';
+            this.bodyAlertActive = true;
             e.highAlertTimer = this.bodyAlertMax;
             e.investigateTarget = { x: dead.x, z: dead.z };
             soundEngine.play('alarm', 0.8);
-            this.cb.onBanner?.('☠️ BODY FOUND! GUARDS ALERTED!', 2000);
+            this.cb.onBanner?.('☠️ BODY FOUND · REINFORCEMENTS IN 12s!', 1800);
           }
         }
       }
@@ -2664,7 +2830,7 @@ export class GameEngine {
       maxSusp = Math.max(maxSusp, e.suspicion);
       this.updateConeColor(e);
 
-      // Smooth enemy limb walk animation (feet firmly anchored to single root!)
+      // Smooth enemy limb walk animation + Scout Falcon flapping wings!
       if (movedNow) {
         e.walkPhase += dt * 9.5;
         const sw = Math.sin(e.walkPhase) * 0.52;
@@ -2673,11 +2839,17 @@ export class GameEngine {
       } else {
         e.rig.leftLeg.rotation.x *= 0.8; e.rig.rightLeg.rotation.x *= 0.8;
       }
+      if (e.rig.animatedWings && e.rig.animatedWings.length) {
+        for (let wi = 0; wi < e.rig.animatedWings.length; wi++) {
+          const w = e.rig.animatedWings[wi];
+          w.mesh.rotation.z = w.side * (0.14 + Math.sin(this.floorTime * w.speed + (e._slotIdx || 0)) * 0.34);
+        }
+      }
       if (e.rig.glbInstance?.mixer) {
         e.rig.glbInstance.playClip(movedNow ? ['walk', 'run', 'gallop', 'fly'] : ['idle', 'survey', 'standing']);
         e.rig.glbInstance.mixer.update(dt);
       }
-      if (e.rig.isArchonDome && e.rig.shieldMesh) e.rig.shieldMesh.rotation.y += dt * 1.4;
+      if (e.rig.isArchonDome && e.rig.shieldMesh && e.rig.shieldMesh.visible) e.rig.shieldMesh.rotation.y += dt * 1.4;
       if (!bossOverride) {
         e.rig.root.position.set(e.x, e.y || 0, e.z);
         e.rig.root.rotation.y = e.yaw;
@@ -2685,6 +2857,77 @@ export class GameEngine {
     }
 
     this.floorState.suspicion = maxSusp;
+  }
+
+  // Meaningful BODY FOUND Timer Expiry: Spawns 1-2 Biome-Whitelisted Reinforcement Guards + Alarm Pulse!
+  spawnBodyAlertReinforcements() {
+    if (!this.floor || this.state !== 'PLAYING') return;
+    const aliveCount = this.floor.enemies.filter(e => e.alive).length;
+    const spawnCount = aliveCount >= 10 ? 1 : 2;
+    const grid = this.floor.walkableGrid;
+    const spawnSpots = [
+      { x: -8.8, z: -11.8 },
+      { x: 8.8, z: -11.8 }
+    ];
+    const coneColor = this.floor.biome === 'alien' ? 0x38f2ff : 0xffe566;
+
+    for (let i = 0; i < spawnCount; i++) {
+      const raw = spawnSpots[i % spawnSpots.length];
+      const pt = grid.nearestWalkable(raw.x, raw.z, 0.52);
+      const wp2 = grid.nearestWalkable(-raw.x * 0.5, -2.5, 0.52);
+      const rig = makeEnemyRig('patrolGuard', this.floor.biome, this.floor.contract.bossStyle);
+      rig.root.position.set(pt.x, 0, pt.z);
+      this.floor.root.add(rig.root);
+
+      const visionGeo = new THREE.BufferGeometry();
+      const verts = new Float32Array((CONE_SEGMENTS + 2) * 3);
+      const indices = [];
+      for (let s = 1; s <= CONE_SEGMENTS; s++) indices.push(0, s, s + 1);
+      visionGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+      visionGeo.setIndex(indices);
+      const baseRange = 6.8 * this.floor.diff.visionRangeMul;
+      const visionMat = makeSoftSightConeMaterial(coneColor, baseRange, 0.50, 0.24);
+      const visionMesh = new THREE.Mesh(visionGeo, visionMat);
+      rig.root.add(visionMesh);
+
+      const reinf = {
+        id: `reinf_${this.floor.enemies.length}`,
+        _slotIdx: this.floor.enemies.length,
+        archetype: 'patrolGuard',
+        label: `${getBiomeEnemyLabel('patrolGuard', this.floor.biome)} (Reinforcement)`,
+        isOverwatchSniper: false,
+        isKeycardCourier: false,
+        escortingHostage: null,
+        x: pt.x, z: pt.z, y: 0, radius: 0.48,
+        yaw: 0, baseYaw: 0,
+        waypoints: [pt, wp2], wpIndex: 1, patrolPath: [],
+        speed: 2.85 * this.floor.diff.patrolSpeedMul,
+        sweepSpeed: 1.2 * this.floor.diff.sweepSpeedMul,
+        sweepArc: 0.72,
+        visionRange: baseRange, halfAngle: 0.50, hearingRange: 5.0,
+        hasFrontShield: false, archonShieldActive: false,
+        alive: true, health: 1, maxHealth: 1,
+        suspicion: 0, stunRemaining: 0, frozenRem: 0, iceBlockMesh: null,
+        burnRem: 0, burnTick: 0, ashRem: 0,
+        highAlertTimer: 8.5,
+        investigateTarget: this.isInSafeZone(this.player.x, this.player.z) ? wp2 : grid.nearestWalkable(this.player.x, this.player.z, 0.5),
+        lifted: false, liftDebris: null, walkPhase: 0, sonarTimer: 2, shootCD: 0.5,
+        hitStaggerRem: 0, deathAnim: null, bossPhase: null, bossPhaseTimer: 0,
+        bossEscapeDest: null, bossEngaged: false,
+        stuckTimer: 0, stuckCheckX: pt.x, stuckCheckZ: pt.z,
+        rig, visionGeo, visionMat, visionMesh, laserBeam: null
+      };
+      this.floor.enemies.push(reinf);
+      this.updateClippedVisionVisual(reinf, baseRange, true);
+      this.spawnBurst(pt.x, 1.0, pt.z, 0xff4d6d, 1.6, 0.42);
+      this.spawnRipple(pt.x, pt.z, 3.6, 0xff4d6d, 0.72);
+    }
+
+    this.redAlertRem = Math.max(this.redAlertRem, 6.5);
+    soundEngine.play('alarm', 1.0);
+    this.cameraCtrl.triggerShake(0.22);
+    this.cb.onBanner?.(`🚨 REINFORCEMENTS DEPLOYED (+${spawnCount})!`, 2200);
+    this.pushHUD(true);
   }
 
   alertHearingGuards(x, z, radius) {
@@ -2742,53 +2985,119 @@ export class GameEngine {
     this.spawnBurst(e.x, 1.15, e.z, col, 1.1, 0.28);
   }
 
-  // Zero-Allocation Pooled Boss Hazards!
-  spawnBossHazard(e, tx, tz) {
-    const safe = this.floor.walkableGrid.nearestWalkable(tx, tz, 0.6);
+  // Telegraphed Parabolic Venom Barrage / Bomb Lob (NEVER invisible or instant damage!)
+  launchBossLobBarrage(e, count = 2) {
     const biome = this.floor.biome;
-    if (biome === 'jungle') {
-      const slot = this.vfxPool.acquireBossHazard('gas', safe.x, safe.z, 0x4cf59e);
-      this.bossHazards.push({ kind: 'gas', x: safe.x, z: safe.z, r: 2.15, rem: 5.5, tick: 0.2, poolSlot: slot, mesh: slot.group, source: e.label });
-      this.cb.onBanner?.('☣️ TOXIC VENOM CLOUD!', 1300);
-    } else {
-      const col = biome === 'alien' ? 0xc04dff : (biome === 'industrial' ? 0xff6b26 : 0xff3b5c);
-      const slot = this.vfxPool.acquireBossHazard('bomb', safe.x, safe.z, col);
-      soundEngine.play('alarm', 0.55);
-      this.bossHazards.push({ kind: 'bomb', x: safe.x, z: safe.z, r: 2.40, rem: 1.35, maxRem: 1.35, color: col, poolSlot: slot, orb: slot.orb, mesh: slot.group, source: e.label });
-      this.cb.onBanner?.(biome === 'industrial' ? '💣 MOLTEN BOMB ARMED!' : '💣 SHOCK BOMB ARMED!', 1200);
+    const isJungle = biome === 'jungle';
+    const col = isJungle ? 0x4cf59e : (biome === 'alien' ? 0xc04dff : (biome === 'industrial' ? 0xff6b26 : 0xff3b5c));
+    const offsets = count >= 3 ? [[0, 0], [-2.5, 1.4], [2.5, -1.4]] : [[0, 0], [2.4, 1.2]];
+    soundEngine.play(isJungle ? 'ventWhoosh' : 'alarm', 0.65);
+
+    for (let i = 0; i < Math.min(count, offsets.length); i++) {
+      const [ox, oz] = offsets[i];
+      const rawX = this.player.x + ox;
+      const rawZ = Math.min(this.floor.safeZone.minZ - 1.4, this.player.z + oz);
+      const safe = this.floor.walkableGrid.nearestWalkable(rawX, rawZ, 0.6);
+      const radius = isJungle ? 2.05 : 2.25;
+      const slot = this.vfxPool.acquireBossHazard(isJungle ? 'venomLob' : 'bombLob', safe.x, safe.z, col, radius);
+      this.bossHazards.push({
+        kind: isJungle ? 'venomLob' : 'bombLob',
+        phase: 'telegraph',
+        sx: e.x, sz: e.z,
+        x: safe.x, z: safe.z,
+        r: radius,
+        telegraphDur: 1.05,
+        telegraphRem: 1.05,
+        gasRem: 4.4,
+        tick: 0.35,
+        color: col,
+        poolSlot: slot,
+        source: e.label
+      });
     }
+    this.cb.onBanner?.(isJungle ? '☣️ VENOM SPORES INCOMING · DODGE!' : '💣 BOMBS INCOMING · DODGE!', 1300);
+  }
+
+  // Legacy wrapper redirected cleanly into telegraphed lob so NO untelegraphed puddle can ever spawn!
+  spawnBossHazard(e, tx, tz) {
+    this.launchBossLobBarrage(e, 2);
   }
 
   updateBossHazards(dt) {
     for (const h of this.bossHazards) {
-      h.rem -= dt;
-      if (h.kind === 'bomb') {
-        const pulse = 1 + Math.sin(this.floorTime * 22) * 0.25;
-        if (h.orb) h.orb.scale.setScalar(pulse);
-        if (h.rem <= 0) {
-          h.done = true;
-          this.vfxPool.releaseBossHazard(h.poolSlot);
-          soundEngine.play('fireLash', 1.0);
-          this.cameraCtrl.triggerShake(0.35);
-          this.spawnBurst(h.x, 0.8, h.z, h.color, 2.4, 0.46);
-          this.spawnRipple(h.x, h.z, h.r + 0.8, h.color, 0.88);
-          this.spawnScorchDecal(h.x, h.z, 1.45, 0x1a1414);
-          if (this.lockerState.mode === 'none' && !this.isInSafeZone(this.player.x, this.player.z) && Math.hypot(this.player.x - h.x, this.player.z - h.z) <= h.r) {
-            this.applyPlayerDamage(24, h.source);
+      const slot = h.poolSlot;
+      if (h.phase === 'telegraph') {
+        h.telegraphRem -= dt;
+        const u = Math.max(0, Math.min(1, 1 - h.telegraphRem / (h.telegraphDur || 1.05)));
+        // Parabolic 3D globe arc from Boss -> target ground spot (local coords relative to slot.group at (h.x, 0.02, h.z))
+        const lx = (h.sx - h.x) * (1 - u);
+        const lz = (h.sz - h.z) * (1 - u);
+        const ly = 1.35 * (1 - u) + Math.sin(u * Math.PI) * 3.1 + 0.18;
+        if (slot?.orb) {
+          slot.orb.visible = true;
+          slot.orb.position.set(lx, ly, lz);
+          slot.orb.rotation.y += dt * 7;
+          slot.orb.scale.setScalar(0.85 + u * 0.35);
+        }
+        // Expanding inner telegraph fill decal (exact 1.0s warning before impact!)
+        if (slot?.warnFill) {
+          const s = (0.18 + 0.82 * u) * h.r;
+          slot.warnFill.scale.set(s, s, 1);
+          slot.warnFillMat.opacity = 0.16 + 0.24 * u;
+        }
+        if (h.telegraphRem <= 0) {
+          if (slot?.orb) slot.orb.visible = false;
+          if (slot?.warnGroup) slot.warnGroup.visible = false;
+          this.spawnBurst(h.x, 0.55, h.z, h.color, 1.8, 0.38);
+
+          if (h.kind === 'venomLob') {
+            // Burst into visible rising 3D toxic gas cloud puddle!
+            h.phase = 'gas';
+            h.tick = 0.28;
+            if (slot?.gasGroup) slot.gasGroup.visible = true;
+            soundEngine.play('ashHiss', 0.72);
+          } else {
+            // Detonate bomb cleanly after full 1.05s visual arc + ground warning
+            h.done = true;
+            this.vfxPool.releaseBossHazard(slot);
+            soundEngine.play('fireLash', 0.95);
+            this.cameraCtrl.triggerShake(0.28);
+            this.spawnRipple(h.x, h.z, h.r + 0.5, h.color, 0.78);
+            this.spawnScorchDecal(h.x, h.z, 1.35, 0x1a1414);
+            if (this.lockerState.mode === 'none' && !this.isInSafeZone(this.player.x, this.player.z) && Math.hypot(this.player.x - h.x, this.player.z - h.z) <= h.r) {
+              this.applyPlayerDamage(22, h.source);
+            }
           }
         }
-      } else if (h.kind === 'gas') {
+      } else if (h.phase === 'gas') {
+        h.gasRem -= dt;
         h.tick -= dt;
-        h.mesh.rotation.y += dt * 1.4;
+        const fade = Math.min(1, h.gasRem / 0.8);
+        if (slot?.gasGroup) {
+          slot.gasGroup.rotation.y += dt * 0.9;
+          slot.puddleMat.opacity = 0.22 * fade;
+          slot.puffMat.opacity = 0.34 * fade;
+          for (let i = 0; i < slot.puffs.length; i++) {
+            const pf = slot.puffs[i];
+            const cycle = ((this.floorTime * 1.15 + pf.phase) % 1.0);
+            const rOff = (0.35 + cycle * 0.55) * (h.r * 0.52);
+            pf.mesh.position.set(
+              Math.cos(pf.angle + cycle * 0.8) * rOff,
+              0.24 + cycle * 1.25,
+              Math.sin(pf.angle + cycle * 0.8) * rOff
+            );
+            pf.mesh.scale.setScalar((0.65 + Math.sin(cycle * Math.PI) * 0.55) * fade);
+          }
+        }
         if (h.tick <= 0) {
           h.tick = 0.85;
           if (this.lockerState.mode === 'none' && !this.isInSafeZone(this.player.x, this.player.z) && Math.hypot(this.player.x - h.x, this.player.z - h.z) <= h.r) {
-            this.applyPlayerDamage(12, `${h.source} Venom`);
+            this.applyPlayerDamage(11, `${h.source} Venom`);
           }
         }
-        if (h.rem <= 0) {
+        if (h.gasRem <= 0) {
           h.done = true;
-          this.vfxPool.releaseBossHazard(h.poolSlot);
+          this.vfxPool.releaseBossHazard(slot);
         }
       }
     }
@@ -2810,10 +3119,11 @@ export class GameEngine {
     soundEngine.play('hurt', 0.9);
     this.spawnCombatPopup(this.player.x, 1.85, this.player.z, `-${Math.round(amount)}`, '#ff4d6d');
 
-    // Healing & protective gear are ONLY offered in the post-floor Lift Handler Suitcase Shop!
+    // Brief 0.65s hit-stop + knockdown slump fade before displaying AGENT DOWNED modal!
     if (this.run.hp <= 0) {
-      this.setPlayState('DOWNED');
-      this.cb.onPlayerDowned?.({ source, floorIndex: this.run.floorIndex, replayCost: this.getReplayCost(), runCash: this.run.cash });
+      this.vfxPool.hideBossLane();
+      this.dyingAnim = { timer: 0, dur: 0.65, source };
+      this.setPlayState('DYING');
     }
     this.pushHUD(true);
   }
@@ -2830,7 +3140,8 @@ export class GameEngine {
     if (!e.alive) return;
     if (e.archonShieldActive) {
       soundEngine.play('shieldBlock', 0.9);
-      this.cb.onBanner?.('⚡ DISABLE 2 DECK RELAYS TO DROP SHIELD!', 1600);
+      const remRelays = Math.max(0, 2 - (this.missionCtrl?.relaysDisabled || 0));
+      this.cb.onBanner?.(`⚡ DISABLE ${remRelays} MORE RELAY${remRelays === 1 ? '' : 'S'} TO BREAK SHIELD!`, 1600);
       return;
     }
     e.health -= 1;
@@ -2849,14 +3160,13 @@ export class GameEngine {
       e.investigateTarget = { x: this.player.x, z: this.player.z };
       setAlertBadgeState(e.rig.alertBadge, 'alert');
 
-      // Multi-Phase Boss Loop: Stagger -> Escape Dash/Warp -> Telegraphed Retaliation -> Vulnerable Window!
+      // Multi-Phase Boss Loop: Hit Stagger -> Escape Smoke Reposition -> Telegraphed Retaliation!
       if (e.archetype === 'bossWarden') {
         e.bossEngaged = true;
         e.bossPhase = 'stagger';
-        e.bossPhaseTimer = 0.28;
+        e.bossPhaseTimer = 0.30;
         this.triggerRedAlert(this.floorState.bossName, this.player.x, this.player.z);
-        this.spawnBossHazard(e, e.x, e.z);
-        this.cb.onBanner?.(`⚡ ${this.floorState.bossName.toUpperCase()} EVADING & COUNTER-ATTACKING! (${e.health}/${e.maxHealth} HP)`, 1800);
+        this.cb.onBanner?.(`💨 ${this.floorState.bossName.toUpperCase()} VANISHING IN SMOKE! (${e.health}/${e.maxHealth} HP)`, 1600);
       }
     }
   }
@@ -3154,6 +3464,83 @@ export class GameEngine {
     return a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
   }
 
+  // Zero-alloc screen-space projection for crisp clamped DOM world labels (never clips edges or overlaps Boss HP / top HUD!)
+  computeProjectedWorldLabels() {
+    const f = this.floor;
+    if (!f || !this.cameraCtrl?.camera) return [];
+    if (!this._projVec) this._projVec = new THREE.Vector3();
+    const cam = this.cameraCtrl.camera;
+    const w = this._canvasRect?.width || window.innerWidth || 390;
+    const h = this._canvasRect?.height || window.innerHeight || 844;
+    const topGuard = (this.floorState?.bossMaxHp > 0 && this.floorState?.bossHp > 0) ? 132 : 104;
+    const botGuard = h - 106;
+    const out = this._worldLabelsOut;
+    out.length = 0;
+
+    const push = (wx, wy, wz, text, tone, maxDist = 13.5, alwaysShow = false) => {
+      if (out.length >= 10) return;
+      const dist = Math.hypot(wx - this.player.x, wz - this.player.z);
+      if (!alwaysShow && dist > maxDist) return;
+      this._projVec.set(wx, wy, wz).project(cam);
+      if (this._projVec.z < -1 || this._projVec.z > 1) return;
+      const rawX = (this._projVec.x * 0.5 + 0.5) * w;
+      const rawY = (-this._projVec.y * 0.5 + 0.5) * h;
+      // Drop far off-screen props so only relevant nearby labels appear cleanly inside safe bounds
+      if (rawX < -24 || rawX > w + 24 || rawY < topGuard - 26 || rawY > botGuard + 24) return;
+      const sx = Math.max(58, Math.min(w - 58, rawX));
+      const sy = Math.max(topGuard, Math.min(botGuard, rawY));
+      out.push({ x: Math.round(sx), y: Math.round(sy), text, tone });
+    };
+
+    // SAFE FOYER label fades away automatically once exited!
+    if (this.floorState.inSafeZone && f.entryDoor) {
+      push(f.entryDoor.x, 2.7, f.entryDoor.z, '🛡️ SAFE FOYER', 'safe', 12, true);
+    }
+
+    if (f.exitLift) {
+      push(f.exit.x, 3.0, f.exit.z, this.exitUnlocked ? '▲ EXIT LIFT' : '🔒 EXIT LIFT', this.exitUnlocked ? 'done' : 'cyan', 14.5, this.exitUnlocked);
+    }
+
+    for (const t of f.terminals) {
+      if (t.hacked) continue; // Hide bypassed clutter cleanly once completed
+      const tag = t.domTag || (t.isRelay ? '⚡ POWER RELAY' : (t.isOverwatchKillSwitch ? '🎯 OVERWATCH' : (t.requiresKeycard ? '📡 MAINFRAME' : (t.miniGame === 'keypad' ? '🔐 KEYPAD' : (t.miniGame === 'conduit' ? '🛸 CONDUIT' : '📡 TERMINAL')))));
+      push(t.x, 2.2, t.z, tag, t.requiresKeycard ? 'gold' : (t.isRelay ? 'violet' : 'cyan'), 14.0);
+    }
+
+    for (const fb of f.fuseBoxes) {
+      if (fb.cooldown > 0) continue;
+      push(fb.x, 1.95, fb.z, '✂️ BREAKER BOX', 'gold', 11.5);
+    }
+
+    for (const v of f.vents) {
+      push(v.x, 1.55, v.z, v.isWarp ? '🌀 WARP' : '💨 VENT', 'cyan', 9.5);
+    }
+
+    for (const a of f.artifacts) {
+      if (a.stolen) continue;
+      push(a.x, 2.4, a.z, f.biome === 'alien' ? '⭐ STAR CORE' : '💎 INTEL', 'gold', 14.5);
+    }
+
+    for (const n of f.passcodeNotes) {
+      if (n.discovered) continue;
+      push(n.x, 1.95, n.z, `🔑 PIN ${n.code4}`, 'gold', 12.5);
+    }
+
+    for (const hs of f.hostages) {
+      if (hs.state === 'extracted') continue;
+      const tag = hs.domTag || (hs.state === 'following' ? '✓ ESCORTING' : (f.biome === 'alien' ? '🛸 FREE CREW' : '🆘 RESCUE'));
+      push(hs.x, 2.1, hs.z, tag, hs.state === 'following' ? 'done' : 'warn', 13.5);
+    }
+
+    for (const e of f.enemies) {
+      if (e.alive && e.isKeycardCourier) {
+        push(e.x, 2.25, e.z, '🔑 COURIER', 'gold', 13.5);
+      }
+    }
+
+    return out;
+  }
+
   pushHUD(force) {
     if (!this.run || !this.floor) return;
     let guardsRemaining = 0;
@@ -3165,6 +3552,8 @@ export class GameEngine {
       state: this.state,
       inputLocked: this.inputLocked,
       floorHeader: `FLOOR ${this.run.floorIndex}/${this.run.totalFloors} - ${this.floor.zone.name}`,
+      floorShort: `F${this.run.floorIndex}/${this.run.totalFloors}`,
+      zoneName: this.floor.zone.name,
       contractName: this.floor.contract.name,
       cash: this.run.cash,
       guardsRemaining,
@@ -3214,7 +3603,8 @@ export class GameEngine {
       bossHp: this.floorState.bossHp,
       bossMaxHp: this.floorState.bossMaxHp,
       bossName: this.floorState.bossName,
-      blackoutRem: this.blackoutRem
+      blackoutRem: this.blackoutRem,
+      playerMoveSeconds: this.playerMoveSeconds
     }, force);
   }
 }

@@ -165,12 +165,9 @@ export class MissionController {
   }
 
   setHostageLabel(h, text, bg, fg, border) {
-    const lbl = makeFloatingLabel(text, bg, fg, border);
-    lbl.scale.set(1.65, 0.42, 1);
-    lbl.position.set(0, 2.08, 0);
-    if (h.label) h.rig.root.remove(h.label);
-    h.rig.root.add(lbl);
-    h.label = lbl;
+    if (h.label) h.label.visible = false;
+    h.domTag = text;
+    h.domTone = text.includes('✓') ? 'done' : 'warn';
   }
 
   updateHostageEscort(dt, isPlayerMoving) {
@@ -395,25 +392,37 @@ export class MissionController {
       t.progress = 1;
       const okMat = computerScreenMaterial(true);
       t.screens.forEach(s => s.material = okMat);
-      if (t.label) {
-        const done = makeFloatingLabel('✓ BYPASSED', 'rgba(8,36,24,0.92)', '#4cf5a6', '#38f58f');
-        done.position.copy(t.label.position);
-        t.label.parent.add(done);
-        t.label.parent.remove(t.label);
-        t.label = done;
-      }
+      if (t.label) t.label.visible = false;
+      t.domTag = '✓ BYPASSED';
+      t.domTone = 'done';
       soundEngine.play('hackComplete', 1.0);
       if (t.isRelay) {
         this.relaysDisabled += 1;
+        const boss = this.engine.floor.enemies.find(e => e.archetype === 'bossWarden' && e.alive);
         if (this.relaysDisabled >= 2) {
-          const boss = this.engine.floor.enemies.find(e => e.archetype === 'bossWarden');
           if (boss) {
             boss.archonShieldActive = false;
+            boss.hasFrontShield = false;
+            if (boss.rig.barrierHalfA) boss.rig.barrierHalfA.visible = false;
+            if (boss.rig.barrierHalfB) boss.rig.barrierHalfB.visible = false;
             if (boss.rig.shieldMesh) boss.rig.shieldMesh.visible = false;
-            this.engine.cb.onBanner?.(`⚡ ${this.engine.floorState.bossName.toUpperCase()} SHIELD DOWN!`, 2200);
+            boss.stunRemaining = Math.max(boss.stunRemaining, 1.8);
+            boss.hitStaggerRem = 0.65;
+            this.engine.spawnBurst(boss.x, 1.25, boss.z, 0x38f59e, 2.2, 0.48);
+            this.engine.spawnRipple(boss.x, boss.z, 4.6, 0x38f59e, 0.85);
+            this.engine.cb.onBanner?.(`💥 SHIELD SHATTERED · STRIKE ${this.engine.floorState.bossName.toUpperCase()}!`, 2200);
           }
         } else {
-          this.engine.cb.onBanner?.(`⚡ DECK RELAY ${this.relaysDisabled}/2 DISABLED!`, 1900);
+          if (boss) {
+            if (boss.rig.barrierHalfA) boss.rig.barrierHalfA.visible = false;
+            boss.stunRemaining = Math.max(boss.stunRemaining, 1.15);
+            boss.hitStaggerRem = 0.50;
+            this.engine.spawnBurst(boss.x, 1.25, boss.z, 0xffd647, 1.7, 0.42);
+            this.engine.spawnRipple(boss.x, boss.z, 3.4, 0xffd647, 0.78);
+            this.engine.cb.onBanner?.(`⚡ RELAY 1/2 DOWN · BOSS SHIELD CRACKED!`, 2000);
+          } else {
+            this.engine.cb.onBanner?.(`⚡ RELAY ${this.relaysDisabled}/2 DISABLED!`, 1900);
+          }
         }
       } else if (t.isOverwatchKillSwitch) {
         this.overwatchDisabled = true;
