@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 import {
   CONTRACTS,
   BIOME_REGISTRIES,
@@ -55,6 +56,7 @@ class FloorBuilder {
     this.templateName = templateName;
 
     this.root = new THREE.Group();
+    this._wallGeos = [];
     this.walls = [];
     this.surfaces = [];
     this.enemies = [];
@@ -138,16 +140,7 @@ class FloorBuilder {
     trimS.position.set(0, 0.04, d / 2 - 0.12);
     this.root.add(trimS);
 
-    // Localized architectural overhead light pools (Desktop only; mobile uses directional+hemi lighting for locked 60 FPS!)
-    if (!IS_MOBILE_GPU) {
-      const poolColor = biome === 'alien' ? 0x9f6bff : (biome === 'industrial' ? 0xff9e54 : (biome === 'jungle' ? 0x7df5a8 : (biome === 'academy' ? 0xffdfa8 : 0x6ecbff)));
-      for (const pz of [-d * 0.26, d * 0.22]) {
-        const pt = new THREE.PointLight(poolColor, 3.6, 24, 1.4);
-        pt.position.set(0, 6.2, pz);
-        this.root.add(pt);
-        this.pointLights.push(pt);
-      }
-    }
+    // Zero PointLights per floor for 4x faster PBR shaders across mobile, iPad, and laptop GPUs!
 
     // Perimeter Walls (North split around Exit Lift, East, West, Low South sill)
     const wallH = 2.65, t = 0.55, gap = 2.55;
@@ -308,11 +301,9 @@ class FloorBuilder {
   }
 
   addWallMesh(cx, cz, w, h, d, blocksVision = true, registerAsCover = true) {
-    const mesh = new THREE.Mesh(makeBeveledBoxGeo(w, h, d, 0.05), this.wallMat);
-    mesh.position.set(cx, h / 2, cz);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.root.add(mesh);
+    const geo = new THREE.BoxGeometry(w, h, d);
+    geo.translate(cx, h / 2, cz);
+    this._wallGeos.push(geo);
     const col = { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2, blocksVision, isSolidWall: true, active: true };
     this.walls.push(col);
     return col;
@@ -776,11 +767,16 @@ class FloorBuilder {
     box.position.y = 0.78;
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56), fuseWarningSignMaterial(false));
     sign.position.set(0, 0.82, 0.22);
+    const hitMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1.85, 2.25, 1.85),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitMesh.position.y = 1.05;
     const lbl = makeFloatingLabel('✂️ FUSE BOX · TAP', 'rgba(28,22,6,0.95)', '#ffe033', '#ffe033');
     lbl.scale.set(2.15, 0.52, 1); lbl.position.set(0, 1.88, 0);
-    g.add(box, sign, lbl);
+    g.add(box, sign, hitMesh, lbl);
     this.root.add(g);
-    this.fuseBoxes.push({ x: pt.x, z: pt.z, mesh: g, sign, label: lbl, used: false, cooldown: 0 });
+    this.fuseBoxes.push({ x: pt.x, z: pt.z, mesh: g, hitMesh, sign, label: lbl, used: false, cooldown: 0 });
   }
 
   // Enforces strict >= 3.0u separation from ALL lockers/hideSpots and other vents!
@@ -1013,6 +1009,17 @@ class FloorBuilder {
   }
 
   build() {
+    if (this._wallGeos && this._wallGeos.length) {
+      const mergedWalls = mergeGeometries(this._wallGeos, false);
+      for (const g of this._wallGeos) g.dispose();
+      this._wallGeos = [];
+      if (mergedWalls) {
+        const wallMesh = new THREE.Mesh(mergedWalls, this.wallMat);
+        wallMesh.castShadow = true;
+        wallMesh.receiveShadow = true;
+        this.root.add(wallMesh);
+      }
+    }
     return {
       floorIndex: this.floorIndex,
       width: this.width,

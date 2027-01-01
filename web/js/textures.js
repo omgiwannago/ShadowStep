@@ -53,12 +53,10 @@ function fabricMicroBump() {
 const matCache = new Map();
 
 export function clayMaterial(color, roughness = 0.68, metalness = 0.08, emissiveHex = 0x000000, emissiveIntensity = 0) {
-  const key = `clay_${color}_${roughness.toFixed(2)}_${metalness.toFixed(2)}_${emissiveHex}_${emissiveIntensity.toFixed(2)}`;
+  const key = `clay_${color}_${emissiveHex}_${emissiveIntensity.toFixed(2)}`;
   if (matCache.has(key)) return matCache.get(key);
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshLambertMaterial({
     color,
-    roughness,
-    metalness,
     emissive: emissiveHex,
     emissiveIntensity
   });
@@ -67,12 +65,12 @@ export function clayMaterial(color, roughness = 0.68, metalness = 0.08, emissive
 }
 
 export function metalMaterial(color, roughness = 0.28, metalness = 0.80) {
-  const key = `metal_${color}_${roughness.toFixed(2)}_${metalness.toFixed(2)}`;
+  const key = `metal_${color}_${roughness.toFixed(2)}`;
   if (matCache.has(key)) return matCache.get(key);
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshPhongMaterial({
     color,
-    roughness,
-    metalness
+    specular: 0x94a8c4,
+    shininess: Math.round((1 - Math.min(0.9, roughness)) * 55)
   });
   matCache.set(key, mat);
   return mat;
@@ -90,12 +88,10 @@ export function glowingMaterial(color, opacity = 1.0) {
 export function iceCrystalMaterial(color = 0x7dd3fc) {
   const key = `ice_${color}`;
   if (matCache.has(key)) return matCache.get(key);
-  const mat = new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshLambertMaterial({
     color,
     emissive: 0x0ea5e9,
     emissiveIntensity: 0.48,
-    roughness: 0.14,
-    metalness: 0.28,
     transparent: true,
     opacity: 0.86
   });
@@ -201,11 +197,7 @@ export function biomeFloorMaterial(biome, repX, repZ, tintHex = 0x334155) {
       }
     }
   }, repX, repZ);
-  return new THREE.MeshStandardMaterial({
-    map,
-    roughness: biome === 'alien' ? 0.30 : (biome === 'jungle' ? 0.78 : 0.42),
-    metalness: biome === 'alien' || biome === 'industrial' ? 0.38 : 0.14
-  });
+  return new THREE.MeshLambertMaterial({ map });
 }
 
 export function modernFloorMaterial(repX, repZ, tintHex = 0x2a3444, biome = 'corporate') {
@@ -248,18 +240,12 @@ export function concreteWallMaterial(repX = 2, repY = 1, tintHex = 0x3a4658, bio
       ctx.fillRect(0, h - 26, w, 2);
     }
   }, repX, repY);
-  return new THREE.MeshStandardMaterial({
-    map,
-    roughness: biome === 'alien' ? 0.35 : 0.65,
-    metalness: biome === 'alien' || biome === 'industrial' ? 0.45 : 0.10
-  });
+  return new THREE.MeshLambertMaterial({ map });
 }
 
 export function glassPartitionMaterial(tintHex = 0x56b4f5) {
-  return new THREE.MeshStandardMaterial({
+  return new THREE.MeshLambertMaterial({
     color: tintHex,
-    roughness: 0.14,
-    metalness: 0.12,
     transparent: true,
     opacity: 0.34,
     depthWrite: false,
@@ -282,7 +268,7 @@ export function metalGrateMaterial(repX = 2, repZ = 2, biome = 'corporate') {
     ctx.lineWidth = 5;
     ctx.strokeRect(3, 3, w - 6, h - 6);
   }, repX, repZ);
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.32, metalness: 0.78 });
+  return new THREE.MeshLambertMaterial({ map });
 }
 
 export function silentCarpetMaterial(repX = 2, repZ = 2, biome = 'corporate') {
@@ -298,7 +284,7 @@ export function silentCarpetMaterial(repX = 2, repZ = 2, biome = 'corporate') {
     ctx.lineWidth = 3;
     ctx.strokeRect(4, 4, w - 8, h - 8);
   }, repX, repZ);
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.92, metalness: 0.02 });
+  return new THREE.MeshLambertMaterial({ map });
 }
 
 export function walnutWoodMaterial() {
@@ -308,7 +294,7 @@ export function walnutWoodMaterial() {
     ctx.fillStyle = 'rgba(22,12,8,0.34)';
     for (let y = 0; y < h; y += 8) ctx.fillRect(0, y, w, 2);
   });
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.56, metalness: 0.08 });
+  return new THREE.MeshLambertMaterial({ map });
 }
 
 export function serverRackFrontMaterial(biome = 'corporate') {
@@ -325,7 +311,7 @@ export function serverRackFrontMaterial(biome = 'corporate') {
       ctx.fillRect(32, y + 5, 6, 4);
     }
   });
-  return new THREE.MeshStandardMaterial({ map, roughness: 0.36, metalness: 0.65, emissive: 0x0b1628, emissiveIntensity: 0.4 });
+  return new THREE.MeshLambertMaterial({ map, emissive: 0x0b1628, emissiveIntensity: 0.4 });
 }
 
 export function computerScreenMaterial(hacked = false) {

@@ -1,8 +1,8 @@
-const CACHE_NAME = 'shadow-step-pwa-v19';
+const CACHE_NAME = 'shadow-step-pwa-v20';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css',
+  './styles.css?v=20',
   './manifest.webmanifest',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
@@ -25,11 +25,15 @@ const ASSETS = [
   './js/levelGenerator.js',
   './js/missionController.js',
   './js/gameEngine.js',
-  './js/main.js'
+  './js/main.js?v=20'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((c) => Promise.all(ASSETS.map((url) => fetch(url, { cache: 'no-cache' }).then((res) => res.ok ? c.put(url, res) : null).catch(() => null))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -40,11 +44,14 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then((res) => {
-        const clone = res.clone();
-        caches.open(CACHE_NAME).then((c) => c.put(e.request, clone));
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(e.request, clone));
+        }
         return res;
       })
       .catch(() => caches.match(e.request))

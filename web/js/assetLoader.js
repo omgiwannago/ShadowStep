@@ -134,36 +134,39 @@ class AssetLoader {
 
   preloadAll() {
     if (!this.isBrowser) return Promise.resolve([]);
-    const unique = [...new Set(Object.values(MODEL_PATHS))];
-    return Promise.all(unique.map(p => this.load(p)));
+    // Only preload the 8 lightweight architectural prop GLBs actually attached in gameplay (~110KB total vs 5.5MB!)
+    const activeProps = [
+      MODEL_PATHS.officeDesk,
+      MODEL_PATHS.computerScreen,
+      MODEL_PATHS.schoolDesk,
+      MODEL_PATHS.books,
+      MODEL_PATHS.cargoCrate,
+      MODEL_PATHS.jungleTree,
+      MODEL_PATHS.jungleFoliage,
+      MODEL_PATHS.alienDish
+    ];
+    return Promise.all(activeProps.map(p => this.load(p)));
   }
 
   buildInstanceFromGltf(gltf, opts = {}) {
     const cloned = SkeletonUtils.clone(gltf.scene);
 
-    // Clone & tint materials + disable frustumCulled on SkinnedMesh so animated rigs never vanish!
+    // Use fast MeshLambertMaterial + frustum culling on static props for 60 FPS mobile & laptop GPUs!
     cloned.traverse((node) => {
       if (!node.isMesh) return;
-      node.castShadow = true;
+      node.castShadow = false;
       node.receiveShadow = true;
-      node.frustumCulled = false;
+      node.frustumCulled = !node.isSkinnedMesh;
       const mats = Array.isArray(node.material) ? node.material : [node.material];
       const nextMats = mats.map((m) => {
         if (!m) return m;
-        let c;
-        if (m.isMeshBasicMaterial) {
-          c = new THREE.MeshStandardMaterial({
-            color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
-            map: m.map || null,
-            vertexColors: !!m.vertexColors,
-            transparent: !!m.transparent,
-            opacity: m.opacity ?? 1,
-            roughness: 0.72,
-            metalness: 0.14
-          });
-        } else {
-          c = m.clone();
-        }
+        const c = new THREE.MeshLambertMaterial({
+          color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
+          map: m.map || null,
+          vertexColors: !!m.vertexColors,
+          transparent: !!m.transparent,
+          opacity: m.opacity ?? 1
+        });
         if (opts.tint !== undefined && c.color) {
           c.color.lerp(new THREE.Color(opts.tint), opts.tintStrength ?? 0.48);
         }

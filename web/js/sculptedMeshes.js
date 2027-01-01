@@ -102,7 +102,7 @@ export function makeBeveledBoxGeo(w, h, d, bevel = 0.06) {
       bevelThickness: b,
       bevelSize: b,
       bevelSegments: 1,
-      curveSegments: 2
+      curveSegments: 1
     });
     g.center();
     g.computeVertexNormals();

@@ -1239,7 +1239,7 @@ const joyKnob = document.getElementById('joy-knob');
 const JOY_MAX_R = 46;
 
 let joyTouchId = null, joyOrigin = { x: 0, y: 0 }, joyMaxDrag = 0, joyStartMs = 0;
-let camTouches = new Map(), twoFingerPrev = null;
+let camTouches = new Map(), twoFingerPrev = null, wasTwoFingerCam = false, lastTouchTime = 0;
 
 function resetJoystickVisual() {
   joyBase.classList.remove('active');
@@ -1263,6 +1263,7 @@ function forceResetControls() {
   joyTouchId = null;
   camTouches.clear();
   twoFingerPrev = null;
+  wasTwoFingerCam = false;
   mouseMode = null;
   if (skillMouseDown) { skillMouseDown = false; engine.cancelSkillAim(); }
   if (keyAiming) { keyAiming = false; engine.cancelSkillAim(); }
@@ -1281,6 +1282,7 @@ function twoFingerMetrics() {
 }
 
 gameCanvas.addEventListener('touchstart', (e) => {
+  lastTouchTime = performance.now();
   if (currentScreen !== 'game') return;
   if (engine.state === 'BOSS_REVEAL') { e.preventDefault(); engine.skipBossReveal(); return; }
   if (engine.state !== 'PLAYING') return;
@@ -1288,6 +1290,7 @@ gameCanvas.addEventListener('touchstart', (e) => {
 
   // Strictly enforce 2-finger camera: if >=2 touches exist on canvas, cancel floating joystick and switch to 2-finger orbit/pan/zoom!
   if (e.touches.length >= 2) {
+    wasTwoFingerCam = true;
     if (joyTouchId !== null) {
       joyTouchId = null;
       resetJoystickVisual();
@@ -1302,7 +1305,8 @@ gameCanvas.addEventListener('touchstart', (e) => {
     return;
   }
 
-  // Single-finger touch: unstuck floating joystick centered right where touched (NEVER rotates/pans camera!)
+  // Single-finger touch: ONLY unstuck floating movement joystick (NEVER rotates or pans camera on 1 finger!)
+  if (wasTwoFingerCam) return;
   const t = e.changedTouches[0];
   if (t && joyTouchId === null && camTouches.size === 0) {
     joyTouchId = t.identifier;
@@ -1315,10 +1319,12 @@ gameCanvas.addEventListener('touchstart', (e) => {
 }, { passive: false });
 
 gameCanvas.addEventListener('touchmove', (e) => {
+  lastTouchTime = performance.now();
   if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
   e.preventDefault();
 
-  if (camTouches.size >= 2) {
+  // Strictly require >= 2 active touches for any camera orbit/zoom/pan!
+  if (e.touches.length >= 2 && camTouches.size >= 2) {
     for (const t of Array.from(e.changedTouches)) {
       if (camTouches.has(t.identifier)) camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
     }
@@ -1335,6 +1341,9 @@ gameCanvas.addEventListener('touchmove', (e) => {
     return;
   }
 
+  // If 1 finger remains from a 2-finger gesture, ignore until all fingers lift (NEVER 1-finger pan!)
+  if (wasTwoFingerCam) return;
+
   for (const t of Array.from(e.changedTouches)) {
     if (t.identifier === joyTouchId) {
       let dx = t.clientX - joyOrigin.x, dy = t.clientY - joyOrigin.y;
@@ -1348,9 +1357,11 @@ gameCanvas.addEventListener('touchmove', (e) => {
 }, { passive: false });
 
 function handleTouchEnd(e) {
+  lastTouchTime = performance.now();
   for (const t of Array.from(e.changedTouches)) {
     if (t.identifier === joyTouchId) {
-      const wasShortTap = joyMaxDrag < 12 && (performance.now() - joyStartMs) < 320;
+      // Generous mobile thumb tap window (<28px drag, <480ms) so tapping 3D Fuse Boxes always works!
+      const wasShortTap = joyMaxDrag < 28 && (performance.now() - joyStartMs) < 480;
       joyTouchId = null;
       resetJoystickVisual();
       engine.setJoystick(0, 0, false);
@@ -1366,11 +1377,13 @@ function handleTouchEnd(e) {
     joyTouchId = null;
     camTouches.clear();
     twoFingerPrev = null;
+    wasTwoFingerCam = false;
     resetJoystickVisual();
     engine.setJoystick(0, 0, false);
     engine.cameraCtrl.isPanning = false;
   } else if (camTouches.size < 2) {
     twoFingerPrev = null;
+    engine.cameraCtrl.isPanning = false;
   }
 }
 gameCanvas.addEventListener('touchend', handleTouchEnd, { passive: false });
@@ -1454,13 +1467,14 @@ window.addEventListener('keyup', (e) => {
 let mouseMode = null, mouseLast = { x: 0, y: 0 };
 gameCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 gameCanvas.addEventListener('mousedown', (e) => {
+  if (performance.now() - lastTouchTime < 700) return; // Ignore synthetic mouse events fired after touch!
   if (currentScreen !== 'game') return;
   if (engine.state === 'BOSS_REVEAL') { engine.skipBossReveal(); return; }
   if (engine.state !== 'PLAYING') return;
   soundEngine.unlock();
   if (e.button === 2) mouseMode = 'orbit';
-  else if (e.button === 1 || (e.button === 0 && e.altKey)) { mouseMode = 'pan'; engine.cameraCtrl.isPanning = true; }
-  else if (e.button === 0 && !e.altKey) {
+  else if (e.button === 1) { mouseMode = 'pan'; engine.cameraCtrl.isPanning = true; }
+  else if (e.button === 0) {
     // Clicking a Fuse Box opens the animated wire-cutting mini-game!
     if (!engine.tryTapFuseBox(e.clientX, e.clientY)) {
       engine.triggerWeaponAttack();
@@ -1470,6 +1484,7 @@ gameCanvas.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('mousemove', (e) => {
+  if (performance.now() - lastTouchTime < 700) return;
   lastMouse = { x: e.clientX, y: e.clientY };
   if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
   if (skillMouseDown) {
@@ -1497,7 +1512,18 @@ gameCanvas.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!swReloaded) {
+      swReloaded = true;
+      window.location.reload();
+    }
+  });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js?v=20')
+      .then((reg) => { reg.update().catch(() => {}); })
+      .catch(() => {});
+  });
 }
 
 setScreen('menu');

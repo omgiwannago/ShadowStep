@@ -24,18 +24,21 @@ export class GameEngine {
     this.canvas = canvas;
     this.cb = callbacks;
 
-    this.isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || window.innerWidth <= 900;
+    this.isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
+      || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1)
+      || window.innerWidth <= 900;
     this.debugPerf = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('debug') === '1';
     this.perfStats = { maxFrameMs: 0, spikesOver28ms: 0, frames: 0 };
     this.frameCounter = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.25 : 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.15 : 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = this.isMobile ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
-    // On mobile, bake architectural wall/furniture shadows ONCE per floor load (0ms/frame during walking & combat!)
-    this.renderer.shadowMap.autoUpdate = !this.isMobile;
+    // On mobile, grounded contact shadows under every character/prop avoid jagged BasicShadowMap stripes & save fragment GPU cost!
+    // On desktop, bake PCFSoftShadowMap ONCE per floor load (0ms/frame runtime shadow pass!).
+    this.renderer.shadowMap.enabled = !this.isMobile;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.18;
 
@@ -46,11 +49,11 @@ export class GameEngine {
     this.cameraCtrl = new CameraController(window.innerWidth / Math.max(1, window.innerHeight));
     this.cameraCtrl.onOffsetChange = (isOffset) => this.cb.onRecenterVisible?.(isOffset);
     this.composer = new EffectComposer(this.renderer, this.scene, this.cameraCtrl.camera);
-    // On mobile, render directly to the hardware-MSAA canvas for crisp labels & locked 60 FPS!
-    this.composer.enabled = !this.isMobile;
+    // Render directly to the hardware framebuffer on all devices (eliminates 6 full-screen FBO blur passes per frame on phones & laptops!)
+    this.composer.enabled = false;
     this.missionCtrl = new MissionController(this);
 
-    // Architectural Lighting (crisp directional key + hemisphere fill; zero PointLights on mobile GPU for 4x faster shaders!)
+    // Clean 3-light architectural rig (Ambient + Hemisphere + 1 Directional — ZERO PointLights for maximum GPU framerate!)
     this.ambientLight = new THREE.AmbientLight(0x5c7ca8, 1.12);
     this.scene.add(this.ambientLight);
     this.hemiLight = new THREE.HemisphereLight(0x88b4ed, 0x131d30, 1.05);
@@ -59,31 +62,23 @@ export class GameEngine {
 
     this.sunLight = new THREE.DirectionalLight(0xcfe4ff, 2.05);
     this.sunLight.position.set(12, 24, 14);
-    this.sunLight.castShadow = true;
-    const sRes = this.isMobile ? 512 : 1024;
-    this.sunLight.shadow.mapSize.set(sRes, sRes);
-    this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 75;
-    const sc = 24;
-    this.sunLight.shadow.camera.left = -sc;
-    this.sunLight.shadow.camera.right = sc;
-    this.sunLight.shadow.camera.top = sc;
-    this.sunLight.shadow.camera.bottom = -sc;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.055;
+    this.sunLight.castShadow = !this.isMobile;
+    if (!this.isMobile) {
+      this.sunLight.shadow.mapSize.set(1024, 1024);
+      this.sunLight.shadow.camera.near = 2;
+      this.sunLight.shadow.camera.far = 75;
+      const sc = 24;
+      this.sunLight.shadow.camera.left = -sc;
+      this.sunLight.shadow.camera.right = sc;
+      this.sunLight.shadow.camera.top = sc;
+      this.sunLight.shadow.camera.bottom = -sc;
+      this.sunLight.shadow.bias = -0.0004;
+      this.sunLight.shadow.normalBias = 0.055;
+    }
     this.scene.add(this.sunLight);
 
     this.fillLight = null;
     this.alarmLight = null;
-    if (!this.isMobile) {
-      this.fillLight = new THREE.PointLight(0xff5a26, 2.8, 12.5, 1.5);
-      this.fillLight.position.set(0, 3.6, 0);
-      this.scene.add(this.fillLight);
-
-      this.alarmLight = new THREE.PointLight(0xff1e33, 0, 56, 1.2);
-      this.alarmLight.position.set(0, 14, 0);
-      this.scene.add(this.alarmLight);
-    }
 
     this.floorContainer = new THREE.Group();
     this.vfxContainer = new THREE.Group();
@@ -94,7 +89,7 @@ export class GameEngine {
     this.vfxPool = new VFXPool(this.poolContainer);
 
     // Clean decoupled state machine & explicit inputLocked flag!
-    this.state = 'IDLE'; // 'IDLE' | 'BRIEFING' | 'BOSS_REVEAL' | 'PLAYING' | 'EXITING' | 'PAUSED' | 'MINIGAME' | 'SHOP' | 'PERK' | 'DOWNED' | 'FINISHED'
+    this.state = 'IDLE'; // 'IDLE' | 'BRIEFING' | 'BOSS_REVEAL' | 'PLAYING' | 'EXITING' | 'EXIT_SHOP' | 'EXIT_ASCEND' | 'PAUSED' | 'MINIGAME' | 'PERK' | 'DOWNED' | 'FINISHED'
     this.inputLocked = false;
     this.run = null;
     this.loadout = null;
@@ -130,6 +125,7 @@ export class GameEngine {
     this.footprintTimer = 0;
     this.lastTime = 0;
     this.floorTime = 0;
+    this._canvasRect = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -177,7 +173,8 @@ export class GameEngine {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.cameraCtrl.resize(w, h);
-    this.composer.setSize(w, h);
+    if (this.composer.enabled) this.composer.setSize(w, h);
+    this._canvasRect = { left: 0, top: 0, width: w, height: h };
   }
 
   setJoystick(dx, dy, held) {
@@ -307,7 +304,7 @@ export class GameEngine {
   projectToScreen(wx, wy, wz) {
     if (!this._projVec) this._projVec = new THREE.Vector3();
     this._projVec.set(wx, wy, wz).project(this.cameraCtrl.camera);
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._canvasRect || { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
     return {
       x: rect.left + (this._projVec.x * 0.5 + 0.5) * rect.width,
       y: rect.top + (-this._projVec.y * 0.5 + 0.5) * rect.height
@@ -317,47 +314,46 @@ export class GameEngine {
   spawnCombatPopup(wx, wy, wz, text, color = '#ffe066') {
     if (!this.cb.onPopup) return;
     const pt = this.projectToScreen(wx, wy, wz);
-    this.cb.onPopup(pt.x, pt.y, text, color);
+    this.cb.onPopup({ x: pt.x, y: pt.y, text, color });
   }
 
   // Click/Tap a 3D Fuse Box directly to open the interactive animated wire-cutting mini-game!
   tryTapFuseBox(clientX, clientY) {
     if (this.state !== 'PLAYING' || !this.floor || this.lockerState.mode !== 'none' || this.ventAnim.mode !== 'none') return false;
-    const rect = this.canvas.getBoundingClientRect();
+    const rect = this._canvasRect || this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return false;
     if (!this._raycaster) { this._raycaster = new THREE.Raycaster(); this._ndc = new THREE.Vector2(); }
     this._ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this._raycaster.setFromCamera(this._ndc, this.cameraCtrl.camera);
 
-    let bestFuse = null, bestDist = Infinity;
+    let tappedFuse = null, tappedDist = Infinity;
     for (const f of this.floor.fuseBoxes) {
       if (f.cooldown > 0) continue;
       const dPlayer = Math.hypot(this.player.x - f.x, this.player.z - f.z);
-      if (dPlayer > 4.2) continue;
-      const hits = this._raycaster.intersectObject(f.mesh, true);
-      if (hits.length > 0 && dPlayer < bestDist) {
-        bestDist = dPlayer;
-        bestFuse = f;
+      const targetObj = f.hitMesh || f.mesh;
+      const hits = this._raycaster.intersectObject(targetObj, true);
+      if (hits.length > 0 && dPlayer < tappedDist) {
+        tappedDist = dPlayer;
+        tappedFuse = f;
+        continue;
+      }
+      // Generous 88px screen-space radius around fuse box & floating label for mobile thumbs!
+      const scBox = this.projectToScreen(f.x, 1.0, f.z);
+      const scLbl = this.projectToScreen(f.x, 1.85, f.z);
+      const pxDist = Math.min(Math.hypot(scBox.x - clientX, scBox.y - clientY), Math.hypot(scLbl.x - clientX, scLbl.y - clientY));
+      if (pxDist <= 88 && dPlayer < tappedDist) {
+        tappedDist = dPlayer;
+        tappedFuse = f;
       }
     }
-    if (!bestFuse) {
-      // Generous screen-space tap radius (~54px) around fuse box icon for mobile thumbs!
-      for (const f of this.floor.fuseBoxes) {
-        if (f.cooldown > 0) continue;
-        const dPlayer = Math.hypot(this.player.x - f.x, this.player.z - f.z);
-        if (dPlayer > 3.6) continue;
-        const sc = this.projectToScreen(f.x, 1.1, f.z);
-        if (Math.hypot(sc.x - clientX, sc.y - clientY) <= 58 && dPlayer < bestDist) {
-          bestDist = dPlayer;
-          bestFuse = f;
-        }
-      }
-    }
-    if (bestFuse) {
-      this.missionCtrl.openFuseBoxMiniGame(bestFuse);
+    if (!tappedFuse) return false;
+    if (tappedDist > 6.5) {
+      soundEngine.play('uiTap', 0.55);
+      this.cb.onBanner?.('✂️ MOVE CLOSER TO FUSE BOX TO CUT WIRES!', 1500);
       return true;
     }
-    return false;
+    this.missionCtrl.openFuseBoxMiniGame(tappedFuse);
+    return true;
   }
 
   interactNearbyFuseBox() {
@@ -442,11 +438,9 @@ export class GameEngine {
     this.hemiLight.intensity = baseHemi;
     this.sunLight.color.setHex(c.sunHex);
     this.sunLight.intensity = baseSun;
-    if (this.fillLight) this.fillLight.color.setHex(this.loadout.element.hex);
-    if (this.alarmLight) this.alarmLight.intensity = 0;
 
-    // On mobile, bake real architectural wall/prop shadows ONCE per floor load (0ms/frame during play!)
-    if (this.isMobile) {
+    // On desktop, bake architectural shadows ONCE per floor load (0ms/frame during gameplay!)
+    if (!this.isMobile && this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
       clearTimeout(this._shadowBakeTimer);
       this._shadowBakeTimer = setTimeout(() => { this.renderer.shadowMap.needsUpdate = true; }, 650);
@@ -1315,6 +1309,7 @@ export class GameEngine {
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
+    if (!this.floor || this.state === 'IDLE') return;
     if (this.floor) {
       if (this.state === 'BRIEFING') {
         this.cameraCtrl.update(rawDt, this.player, false);
@@ -2114,24 +2109,30 @@ export class GameEngine {
     f.cooldown = 16.0;
     f.used = true;
     if (f.sign) f.sign.material = fuseWarningSignMaterial(true);
-    const dur = 7.0 + (this.hasPerk('blackoutAmp') ? 4.0 : 0);
+    if (f.label) f.label.visible = false;
+    const dur = 9.0 + (this.hasPerk('blackoutAmp') ? 4.0 : 0);
     this.blackoutRem = Math.max(this.blackoutRem, dur);
     soundEngine.play('fuseBox', 1.0);
-    this.spawnBurst(f.x, 1.05, f.z, 0xffe033, 1.6, 0.40);
-    this.spawnRipple(f.x, f.z, 6.2, 0xffe033, 0.90);
-    this.cb.onBanner?.(`⚡ POWER CUT · BLACKOUT (${Math.round(dur)}s)`, 1800);
+    this.spawnBurst(f.x, 1.05, f.z, 0xffe033, 1.8, 0.44);
+    this.spawnRipple(f.x, f.z, 6.8, 0xffe033, 0.92);
+    // Immediately shrink all active enemy vision cones so the power cut feedback is instant!
+    for (const e of this.floor.enemies) {
+      if (e.alive) this.updateClippedVisionVisual(e, e.visionRange * 0.52, true);
+    }
+    this.cb.onBanner?.(`⚡ POWER CUT · VISION SHRUNK & LASERS OFF (${Math.round(dur)}s)`, 2200);
     this.pushHUD(true);
   }
 
   updateTerminalsAndFuseBoxes(dt) {
     let closestFuse = null;
-    let closestFuseDist = 2.65;
+    let closestFuseDist = 3.40;
     for (const f of this.floor.fuseBoxes) {
       if (f.cooldown > 0) {
         f.cooldown = Math.max(0, f.cooldown - dt);
         if (f.cooldown <= 0 && f.used) {
           f.used = false;
           if (f.sign) f.sign.material = fuseWarningSignMaterial(false);
+          if (f.label) f.label.visible = true;
         }
       }
       if (f.cooldown <= 0 && this.lockerState.mode === 'none' && this.ventAnim.mode === 'none') {

@@ -2165,10 +2165,13 @@ export class LobbyPedestalRenderer {
   }
 
   resize() {
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width > 10 && rect.height > 10) {
-      this.renderer.setSize(rect.width, rect.height, false);
-      this.camera.aspect = rect.width / rect.height;
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (w > 10 && h > 10 && (w !== this._lastW || h !== this._lastH)) {
+      this._lastW = w;
+      this._lastH = h;
+      this.renderer.setSize(w, h, false);
+      this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
     }
   }
