@@ -325,7 +325,7 @@ export class MissionController {
 
   // Interactive Fuse Box Wire-Cut Mini-Game (opened ONLY on explicit tap/click, never passive standing!)
   openFuseBoxMiniGame(fuseBox) {
-    if (this.activeMiniGame || !fuseBox || fuseBox.cooldown > 0) return;
+    if (this.activeMiniGame || !fuseBox || fuseBox.cooldown > 0 || fuseBox.disabledByMainframe) return;
     this.activeMiniGame = { fuseBox, type: 'fuseCut' };
     this.engine.setPlayState('MINIGAME');
     this.engine.cb.onMiniGameOpen?.({ type: 'fuseCut', isFuseBox: true });
@@ -435,18 +435,19 @@ export class MissionController {
             this.engine.spawnBurst(e.x, 1.1, e.z, 0x38e8ff, 1.5, 0.42);
           }
         }
+        this.engine.disableFloorLasersAndBreakers?.('Overwatch Jammed');
         this.engine.run.xp += 75;
         this.engine.spawnCashOrbs(t.x, t.z, 100, 3);
-        this.engine.cb.onBanner?.('🎯 OVERWATCH OPTICS SHUT DOWN!', 2300);
+        this.engine.cb.onBanner?.('📡 OVERWATCH JAMMED · SNIPERS & LASERS OFF!', 2300);
       } else {
         this.engine.run.hacks += 1;
         this.engine.floorState.hacks += 1;
         this.engine.run.xp += 55;
         this.engine.spawnCashOrbs(t.x, t.z, 85, 3);
         if (t.requiresKeycard) {
-          // Alarm Mainframe bypass also powers down static laser gates cleanly!
-          this.engine.blackoutRem = Math.max(this.engine.blackoutRem, 10.0);
-          this.engine.cb.onBanner?.('📡 ALARM MAINFRAME BYPASSED · LASERS DOWN!', 2100);
+          // Alarm Mainframe bypass permanently powers down lasers & deactivates redundant breaker boxes!
+          this.engine.disableFloorLasersAndBreakers?.('Mainframe Bypassed');
+          this.engine.cb.onBanner?.('📡 MAINFRAME BYPASSED · LASERS & BREAKERS OFF!', 2100);
         } else {
           this.engine.cb.onBanner?.(this.isObjectiveComplete() ? '✅ ALL OBJECTIVES DONE · BOARD LIFT!' : '✅ TERMINAL BYPASSED!', 2000);
         }

@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=22" />
+  <link rel="stylesheet" href="./styles.css?v=23" />
 </head>
 <body>
 
@@ -29,7 +29,7 @@
 
     <div class="title-block">
       <h1>SHADOW STEP</h1>
-      <div id="menu-subtitle" class="subtitle">影行者 · v22 · 5 BIOMES · 20 ELEMENTAL FORMS</div>
+      <div id="menu-subtitle" class="subtitle">影行者 · v23 · 5 BIOMES · 20 ELEMENTAL FORMS</div>
     </div>
 
     <div id="contract-picker" class="contract-picker">
@@ -191,6 +191,7 @@
       <div id="hud-guards-pill" class="hud-pill guards-pill" aria-label="Remaining Guards">
         <span class="guards-ico">💂</span>
         <strong id="hud-guards">0</strong>
+        <span id="hud-reinf-badge" class="reinf-badge hidden">+0</span>
       </div>
 
       <div class="hud-pill hud-center cash-pill-gold">
@@ -302,11 +303,11 @@
           <div id="mg-wire-list" class="breaker-tag-col"></div>
         </div>
         <div class="breaker-hazard-bar"></div>
-        <button id="btn-wire-abort" class="btn-subtle">↩ STEP BACK (ESC)</button>
+        <button id="btn-wire-abort" class="btn-subtle">↩ STEP BACK</button>
       </div>
     </div>
 
-    <!-- INTERACTIVE MINI-GAME 1B: MAINFRAME MEMORY-RECALL KEY-ROUTING MATRIX -->
+    <!-- INTERACTIVE MINI-GAME 1B: MAINFRAME ORTHOGONAL MEMORY-RECALL KEY-ROUTING MATRIX -->
     <div id="modal-minigame-matrix" class="modal-backdrop hidden">
       <div class="modal-card mg-card matrix-card">
         <div class="mg-header-row">
@@ -320,11 +321,26 @@
           <svg id="matrix-trace-svg" class="matrix-trace-svg" viewBox="0 0 300 300" preserveAspectRatio="none"></svg>
           <div id="mg-matrix-grid" class="matrix-grid"></div>
         </div>
-        <div class="matrix-legend">Memorize the 1.5s flash · Recall &amp; trace 1→4 · Avoid 🛡️ firewalls</div>
+        <div class="matrix-legend">Orthogonal steps only (↑↓←→) · Route around 🛡️ firewalls</div>
         <div class="modal-btn-row">
           <button id="btn-matrix-peek" class="btn-secondary">👁 PEEK (-1.5s)</button>
           <button id="btn-matrix-abort" class="btn-subtle">↩ STEP BACK</button>
         </div>
+      </div>
+    </div>
+
+    <!-- INTERACTIVE MINI-GAME 1C: OVERWATCH DIRECTIONAL SIGNAL-JAMMER CONSOLE (Distinct from Mainframe!) -->
+    <div id="modal-minigame-jammer" class="modal-backdrop hidden">
+      <div class="modal-card mg-card jammer-card">
+        <div class="mg-header-row">
+          <span id="mg-jammer-kicker" class="mg-kicker jammer-kicker">📡 OVERWATCH · SIGNAL JAMMER</span>
+          <span id="mg-jammer-timer" class="mg-timer">15.0s</span>
+        </div>
+        <h2 id="mg-jammer-title">LOCK 3 BLIND-SPOT BANDS</h2>
+        <div id="mg-jammer-status" class="mg-clue-box jammer-clue">TAP LOCK WHEN NEEDLE ENTERS GREEN ZONE</div>
+        <div id="mg-jammer-channels" class="jammer-channels"></div>
+        <button id="btn-jammer-lock" class="btn-primary jammer-lock-btn">⚡ LOCK FREQUENCY BAND</button>
+        <button id="btn-jammer-abort" class="btn-subtle">↩ STEP BACK</button>
       </div>
     </div>
 
@@ -338,7 +354,7 @@
         <h2>ENTER 4-DIGIT PIN</h2>
         <div id="mg-keypad-display" class="keypad-display">_ _ _ _</div>
         <div id="mg-keypad-grid" class="keypad-grid"></div>
-        <button id="btn-keypad-abort" class="btn-subtle">↩ STEP BACK (ESC)</button>
+        <button id="btn-keypad-abort" class="btn-subtle">↩ STEP BACK</button>
       </div>
     </div>
 
@@ -357,7 +373,7 @@
           <button id="conduit-ring-2" class="conduit-ring ring-inner" data-ring="2" aria-label="Inner Ring"><span class="conduit-node"></span><span class="conduit-glyph">✦</span></button>
           <div class="conduit-center-core">⚡</div>
         </div>
-        <button id="btn-conduit-abort" class="btn-subtle">↩ STEP BACK (ESC)</button>
+        <button id="btn-conduit-abort" class="btn-subtle">↩ STEP BACK</button>
       </div>
     </div>
 
@@ -432,24 +448,25 @@
         <div class="supply-wallet-row">
           <span>HP: <strong id="handler-hp-val" class="emerald">100/100</strong></span>
           <span>ARMOR: <strong id="handler-armor-val" class="cyan">0/50</strong></span>
-          <span>FUNDS: <strong id="handler-funds-val" class="gold">$150</strong></span>
+          <span>TOTAL: <strong id="handler-funds-val" class="gold">$150</strong></span>
         </div>
+        <div id="handler-funds-split" class="handler-funds-split">Banked Vault: $150 + Run Loot: $0</div>
 
         <div class="supply-options">
           <button id="btn-handler-bandage" class="supply-item-btn">
             <div class="supply-ico" style="background:rgba(76,245,166,0.18)">🩹</div>
             <div class="supply-copy"><strong>Trauma Bandage</strong><span>+55 HP immediately</span></div>
-            <span class="supply-price">$65</span>
+            <span id="price-handler-bandage" class="supply-price">$65</span>
           </button>
           <button id="btn-handler-armor" class="supply-item-btn">
             <div class="supply-ico" style="background:rgba(77,224,255,0.18)">🛡️</div>
             <div class="supply-copy"><strong>Kevlar Vest</strong><span>+50 Armor for next floor</span></div>
-            <span class="supply-price">$115</span>
+            <span id="price-handler-armor" class="supply-price">$115</span>
           </button>
           <button id="btn-handler-stim" class="supply-item-btn">
             <div class="supply-ico" style="background:rgba(255,214,71,0.18)">⚡</div>
             <div class="supply-copy"><strong>Field Stim</strong><span>+25 HP &amp; full skill charges</span></div>
-            <span class="supply-price">$90</span>
+            <span id="price-handler-stim" class="supply-price">$90</span>
           </button>
         </div>
 
@@ -523,6 +540,6 @@
     </div>
   </section>
 
-  <script type="module" src="./js/main.js?v=22"></script>
+  <script type="module" src="./js/main.js?v=23"></script>
 </body>
 </html>

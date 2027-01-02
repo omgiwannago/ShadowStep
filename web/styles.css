@@ -2763,3 +2763,150 @@ html, body {
   font-size: 13px;
 }
 
+/* ---------- V23: CASH SPACING, REINFORCEMENT BADGE, BOTTOM HINT PILL, OVERWATCH JAMMER & SHOP MAXED ---------- */
+.hud-top .cash-combo-row {
+  gap: 7px;
+  padding: 0 2px;
+  font-size: 12px;
+}
+.hud-top .cash-val {
+  letter-spacing: 0.02em;
+}
+.reinf-badge {
+  margin-left: 2px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #ff3044;
+  color: #ffffff;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+/* High-contrast dark pill backdrop on bottom interaction prompts (HIDE / CUT FUSE / VENT) */
+.bottom-hint-col {
+  max-width: calc(100vw - 188px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.sub-status {
+  margin-bottom: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sub-status:not(:empty) {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(9, 15, 28, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+/* Handler Shop Bank + Run Funds Clarity & Greyed-Out MAXED States */
+.handler-funds-split {
+  margin-top: -5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #9fb8d6;
+  letter-spacing: 0.03em;
+}
+.supply-item-btn.maxed {
+  opacity: 0.48;
+  filter: grayscale(0.7);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+.supply-item-btn.maxed .supply-price {
+  background: rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
+}
+
+/* Overwatch Directional Signal-Jammer Console */
+.jammer-card {
+  max-width: 368px;
+  gap: 10px;
+  border-color: rgba(255, 77, 109, 0.62);
+  background: linear-gradient(170deg, #1b1326 0%, #0b0e1a 100%);
+}
+.jammer-kicker { color: #ff7a8a; }
+.jammer-clue {
+  background: rgba(255, 77, 109, 0.14);
+  border-color: rgba(255, 77, 109, 0.45);
+  color: #ffd1d9;
+  font-size: 11px;
+}
+.jammer-channels {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.jammer-row {
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(14, 20, 34, 0.90);
+  border: 1.5px solid rgba(148, 163, 184, 0.24);
+  transition: border-color 0.15s ease;
+}
+.jammer-row.active {
+  border-color: #38e8ff;
+  background: rgba(14, 34, 54, 0.94);
+}
+.jammer-row.locked {
+  border-color: #4cf5a6;
+  background: rgba(8, 40, 28, 0.90);
+}
+.jammer-row.miss {
+  border-color: #ff3044;
+  background: rgba(74, 14, 24, 0.94);
+}
+.jammer-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #cbd5e1;
+  margin-bottom: 7px;
+}
+.jammer-row.active .jammer-state { color: #38e8ff; }
+.jammer-row.locked .jammer-state { color: #4cf5a6; }
+.jammer-track {
+  position: relative;
+  height: 18px;
+  border-radius: 999px;
+  background: #070d18;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.jammer-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(76, 245, 166, 0.34);
+  border-left: 2px solid #4cf5a6;
+  border-right: 2px solid #4cf5a6;
+}
+.jammer-needle {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 6px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #ffd647;
+  box-shadow: 0 0 10px #ffd647;
+}
+.jammer-row.locked .jammer-needle {
+  background: #4cf5a6;
+  box-shadow: 0 0 10px #4cf5a6;
+}
+.jammer-lock-btn {
+  background: linear-gradient(135deg, #ff5c74, #ff9442);
+  color: #0b0e16;
+}
+
+

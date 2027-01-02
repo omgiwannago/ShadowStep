@@ -254,6 +254,7 @@ function renderWorldLabels(labels) {
 
 const modalWire = document.getElementById('modal-minigame-wire');
 const modalMatrix = document.getElementById('modal-minigame-matrix');
+const modalJammer = document.getElementById('modal-minigame-jammer');
 const modalKeypad = document.getElementById('modal-minigame-keypad');
 const modalConduit = document.getElementById('modal-minigame-conduit');
 let miniGameInterval = null;
@@ -261,6 +262,7 @@ let miniGameFinishTimer = null;
 let matrixLockoutTimer = null;
 let matrixFlashTimer = null;
 let breakerRaf = 0;
+let jammerRaf = 0;
 
 function closeAllMiniGames() {
   clearInterval(miniGameInterval);
@@ -268,12 +270,14 @@ function closeAllMiniGames() {
   clearTimeout(matrixLockoutTimer);
   clearTimeout(matrixFlashTimer);
   if (breakerRaf) { cancelAnimationFrame(breakerRaf); breakerRaf = 0; }
+  if (jammerRaf) { cancelAnimationFrame(jammerRaf); jammerRaf = 0; }
   miniGameInterval = null;
   miniGameFinishTimer = null;
   matrixLockoutTimer = null;
   matrixFlashTimer = null;
   modalWire.classList.add('hidden');
   if (modalMatrix) modalMatrix.classList.add('hidden');
+  if (modalJammer) modalJammer.classList.add('hidden');
   modalKeypad.classList.add('hidden');
   modalConduit.classList.add('hidden');
 }
@@ -299,18 +303,19 @@ function openMiniGameModal(cfg) {
   resetJoystickVisual();
   if (cfg.type === 'keypad') openKeypadMiniGame(cfg.passcode || '4829', cfg.discoveredCode);
   else if (cfg.type === 'conduit') openConduitMiniGame();
+  else if (cfg.type === 'jammer') openJammerMiniGame(cfg);
   else if (cfg.type === 'matrix') openMatrixMiniGame(cfg);
   else openBreakerCableMiniGame(cfg);
 }
 
-// Industrial Recessed Breaker Box: Multi-Segment Bezier/Catenary Cables with Real Cut-Point Splitting,
+// Industrial Recessed Breaker Box: Multi-Segment Bezier/Catenary Cables with Immediate Cut-Point Separation,
 // Verlet Gravity Droop/Swing Physics, Exposed Copper Tips & Bursting Spark Particles
 function openBreakerCableMiniGame(cfg = {}) {
   const palette = [
-    { id: 'cyan', label: 'CYAN', freq: '420V', color: '#38e8ff', glow: '#93f4ff', sag: 15 },
-    { id: 'amber', label: 'AMBER', freq: '680V', color: '#ffb703', glow: '#ffe184', sag: 20 },
-    { id: 'crimson', label: 'CRIMSON', freq: '910V', color: '#ff425e', glow: '#ff96a8', sag: 14 },
-    { id: 'emerald', label: 'EMERALD', freq: '240V', color: '#4cf5a6', glow: '#a9fbd4', sag: 18 }
+    { id: 'cyan', label: 'CYAN', freq: '420V', color: '#38e8ff', glow: '#93f4ff', sag: 12 },
+    { id: 'amber', label: 'AMBER', freq: '680V', color: '#ffb703', glow: '#ffe184', sag: 14 },
+    { id: 'crimson', label: 'CRIMSON', freq: '910V', color: '#ff425e', glow: '#ff96a8', sag: 11 },
+    { id: 'emerald', label: 'EMERALD', freq: '240V', color: '#4cf5a6', glow: '#a9fbd4', sag: 13 }
   ];
   const targetCount = 2;
   const order = [...palette].sort(() => Math.random() - 0.5).slice(0, targetCount);
@@ -345,11 +350,12 @@ function openBreakerCableMiniGame(cfg = {}) {
 
   const leftX = 16;
   const rightX = W - 16;
-  const rowStep = H / (displayWires.length + 1);
+  // Exact 1-to-1 vertical center alignment with the 4 right-side quick-snip buttons!
+  const slotH = H / displayWires.length;
 
   const cables = displayWires.map((w, idx) => {
-    const y0 = Math.round(rowStep * (idx + 1));
-    const ctrlX = W * (0.46 + (idx % 2 === 0 ? -0.05 : 0.05));
+    const y0 = Math.round(slotH * (idx + 0.5));
+    const ctrlX = W * (0.47 + (idx % 2 === 0 ? -0.04 : 0.04));
     const ctrlY = y0 + w.sag;
     return {
       ...w,
@@ -382,12 +388,15 @@ function openBreakerCableMiniGame(cfg = {}) {
       const f = i / segments;
       const t = tStart + (tEnd - tStart) * f;
       const p = sampleQuad(c, t);
-      const freeWeight = f;
+      const freeWeight = f * f;
+      // Pre-displace the severed tip downward & outward so the cut gap is unmistakable on frame 1!
+      const px = p.x + kickX * freeWeight * 1.6;
+      const py = p.y + kickY * freeWeight * 2.2;
       pts.push({
-        x: p.x,
-        y: p.y,
-        ox: p.x - kickX * freeWeight,
-        oy: p.y - kickY * freeWeight,
+        x: px,
+        y: py,
+        ox: px - kickX * freeWeight,
+        oy: py - kickY * freeWeight,
         pinned: i === 0
       });
     }
@@ -413,45 +422,10 @@ function openBreakerCableMiniGame(cfg = {}) {
     }
   }
 
-  function cutCable(cable, cutT = 0.5) {
-    if (locked || cable.cut) return;
-    const tClamped = Math.max(0.22, Math.min(0.78, cutT));
-    const cutPt = sampleQuad(cable, tClamped);
-    cable.cut = true;
-    cable.leftRope = buildVerletHalf(cable, 0, tClamped, 8, -2.2, -1.8);
-    cable.rightRope = buildVerletHalf(cable, 1, tClamped, 8, 2.2, -1.8);
-    spawnSparks(cutPt.x, cutPt.y, cable.color);
-    soundEngine.play('wireSnip', 0.95);
-
-    if (cable.btnEl) {
-      cable.btnEl.classList.add('cut');
-      cable.btnEl.innerHTML = `<span>${cable.label}</span><small>CUT</small>`;
-    }
-
-    if (cable.id === order[stepIdx].id) {
-      stepIdx += 1;
-      if (stepIdx === 1 && ledLoad) ledLoad.className = 'breaker-led tripped';
-      if (stepIdx >= order.length) {
-        locked = true;
-        if (ledPwr) ledPwr.className = 'breaker-led tripped';
-        if (ledLoad) ledLoad.className = 'breaker-led tripped';
-        clearInterval(miniGameInterval);
-        // Keep physics alive for 560ms so player watches both severed cable halves droop & spark!
-        miniGameFinishTimer = setTimeout(() => finishMiniGame(true), 560);
-      }
-    } else {
-      cable.wrongCut = true;
-      locked = true;
-      soundEngine.play('keypadError', 0.88);
-      clearInterval(miniGameInterval);
-      miniGameFinishTimer = setTimeout(() => finishMiniGame(false), 380);
-    }
-  }
-
   function stepRope(rope, dt) {
     if (!rope) return;
-    const grav = 680 * dt * dt;
-    const damp = 0.985;
+    const grav = 1180 * dt * dt;
+    const damp = 0.982;
     for (const p of rope.pts) {
       if (p.pinned) continue;
       const vx = (p.x - p.ox) * damp;
@@ -493,7 +467,6 @@ function openBreakerCableMiniGame(cfg = {}) {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Dark insulation shadow
     ctx.strokeStyle = 'rgba(0,0,0,0.65)';
     ctx.lineWidth = 8.5;
     ctx.beginPath();
@@ -501,7 +474,6 @@ function openBreakerCableMiniGame(cfg = {}) {
     for (let i = 1; i < rope.pts.length; i++) ctx.lineTo(rope.pts[i].x, rope.pts[i].y + 2);
     ctx.stroke();
 
-    // Colored rubber jacket
     ctx.strokeStyle = color;
     ctx.lineWidth = 5.5;
     ctx.beginPath();
@@ -509,7 +481,6 @@ function openBreakerCableMiniGame(cfg = {}) {
     for (let i = 1; i < rope.pts.length; i++) ctx.lineTo(rope.pts[i].x, rope.pts[i].y);
     ctx.stroke();
 
-    // Specular highlight along jacket
     ctx.strokeStyle = glow;
     ctx.lineWidth = 1.6;
     ctx.globalAlpha = 0.65;
@@ -521,11 +492,11 @@ function openBreakerCableMiniGame(cfg = {}) {
     const prev = rope.pts[rope.pts.length - 2];
     const ang = Math.atan2(tip.y - prev.y, tip.x - prev.x);
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 1.8;
-    for (const spread of [-0.26, 0, 0.26]) {
+    ctx.lineWidth = 2.0;
+    for (const spread of [-0.28, 0, 0.28]) {
       ctx.beginPath();
       ctx.moveTo(tip.x, tip.y);
-      ctx.lineTo(tip.x + Math.cos(ang + spread) * 6.5, tip.y + Math.sin(ang + spread) * 6.5);
+      ctx.lineTo(tip.x + Math.cos(ang + spread) * 7.5, tip.y + Math.sin(ang + spread) * 7.5);
       ctx.stroke();
     }
     ctx.restore();
@@ -546,12 +517,7 @@ function openBreakerCableMiniGame(cfg = {}) {
     ctx.stroke();
   }
 
-  let lastTs = performance.now();
-  function renderBreakerFrame(now) {
-    const dt = Math.min(0.032, Math.max(0.008, (now - lastTs) / 1000));
-    lastTs = now;
-
-    // Recessed dark metal backplate + vertical DIN rails
+  function drawBreakerCanvas(now, dt) {
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = '#09101d';
     ctx.fillRect(0, 0, W, H);
@@ -567,7 +533,6 @@ function openBreakerCableMiniGame(cfg = {}) {
       ctx.stroke();
     }
 
-    // Subtle live current hum oscillation on intact cables
     const humT = now * 0.004;
     for (const c of cables) {
       drawLug(c.p0.x, c.p0.y);
@@ -577,21 +542,18 @@ function openBreakerCableMiniGame(cfg = {}) {
         const humY = Math.sin(humT + c.idx * 1.4) * 1.2;
         ctx.save();
         ctx.lineCap = 'round';
-        // Drop shadow
         ctx.strokeStyle = 'rgba(0,0,0,0.65)';
         ctx.lineWidth = 9;
         ctx.beginPath();
         ctx.moveTo(c.p0.x, c.p0.y + 3);
         ctx.quadraticCurveTo(c.p1.x, c.p1.y + humY + 3, c.p2.x, c.p2.y + 3);
         ctx.stroke();
-        // Main insulated catenary cable
         ctx.strokeStyle = c.color;
         ctx.lineWidth = 6;
         ctx.beginPath();
         ctx.moveTo(c.p0.x, c.p0.y);
         ctx.quadraticCurveTo(c.p1.x, c.p1.y + humY, c.p2.x, c.p2.y);
         ctx.stroke();
-        // Highlight sheen
         ctx.strokeStyle = c.glow;
         ctx.lineWidth = 1.8;
         ctx.globalAlpha = 0.72;
@@ -608,7 +570,6 @@ function openBreakerCableMiniGame(cfg = {}) {
       }
     }
 
-    // Update & render spark bursts
     for (let i = sparks.length - 1; i >= 0; i--) {
       const s = sparks[i];
       s.life -= dt;
@@ -628,12 +589,55 @@ function openBreakerCableMiniGame(cfg = {}) {
       ctx.stroke();
       ctx.restore();
     }
+  }
 
+  function cutCable(cable, cutT = 0.5) {
+    if (locked || cable.cut) return;
+    const tClamped = Math.max(0.28, Math.min(0.72, cutT));
+    const cutPt = sampleQuad(cable, tClamped);
+    cable.cut = true;
+    // Leave an immediate visible scissor gap (tClamped - 0.08 vs tClamped + 0.08) + downward droop kick!
+    cable.leftRope = buildVerletHalf(cable, 0, Math.max(0.14, tClamped - 0.08), 8, -4.6, 5.2);
+    cable.rightRope = buildVerletHalf(cable, 1, Math.min(0.86, tClamped + 0.08), 8, 4.6, 5.2);
+    spawnSparks(cutPt.x, cutPt.y, cable.color);
+    soundEngine.play('wireSnip', 0.95);
+
+    if (cable.btnEl) {
+      cable.btnEl.classList.add('cut');
+      cable.btnEl.innerHTML = `<span>${cable.label}</span><small>CUT</small>`;
+    }
+
+    // Immediately redraw canvas synchronously so severed cable halves sync 100% with the CUT button!
+    drawBreakerCanvas(performance.now(), 0.018);
+
+    if (cable.id === order[stepIdx].id) {
+      stepIdx += 1;
+      if (stepIdx === 1 && ledLoad) ledLoad.className = 'breaker-led tripped';
+      if (stepIdx >= order.length) {
+        locked = true;
+        if (ledPwr) ledPwr.className = 'breaker-led tripped';
+        if (ledLoad) ledLoad.className = 'breaker-led tripped';
+        clearInterval(miniGameInterval);
+        miniGameFinishTimer = setTimeout(() => finishMiniGame(true), 620);
+      }
+    } else {
+      cable.wrongCut = true;
+      locked = true;
+      soundEngine.play('keypadError', 0.88);
+      clearInterval(miniGameInterval);
+      miniGameFinishTimer = setTimeout(() => finishMiniGame(false), 450);
+    }
+  }
+
+  let lastTs = performance.now();
+  function renderBreakerFrame(now) {
+    const dt = Math.min(0.032, Math.max(0.008, (now - lastTs) / 1000));
+    lastTs = now;
+    drawBreakerCanvas(now, dt);
     breakerRaf = requestAnimationFrame(renderBreakerFrame);
   }
   breakerRaf = requestAnimationFrame(renderBreakerFrame);
 
-  // Direct canvas click/tap on any Bezier cable slices it right where tapped!
   canvas.onpointerdown = (ev) => {
     if (locked) return;
     ev.preventDefault();
@@ -659,7 +663,6 @@ function openBreakerCableMiniGame(cfg = {}) {
     if (bestCable) cutCable(bestCable, bestT);
   };
 
-  // Side quick-snip buttons (accessible labels + guaranteed tap targets on narrow screens)
   const listEl = document.getElementById('mg-wire-list');
   listEl.innerHTML = '';
   cables.forEach(c => {
@@ -668,7 +671,7 @@ function openBreakerCableMiniGame(cfg = {}) {
     btn.dataset.wireId = c.id;
     btn.style.borderColor = c.color;
     btn.innerHTML = `<span style="color:${c.color}">${c.label}</span><small>✂ ${c.freq}</small>`;
-    btn.addEventListener('click', () => cutCable(c, 0.45 + Math.random() * 0.1));
+    btn.addEventListener('click', () => cutCable(c, 0.48 + Math.random() * 0.04));
     c.btnEl = btn;
     listEl.appendChild(btn);
   });
@@ -680,12 +683,21 @@ function openBreakerCableMiniGame(cfg = {}) {
   }, 100);
 }
 
-// Mainframe Memory-Recall Key-Routing Matrix Mini-Game (1.5s Flash -> Recall & Trace 1->4)
+// Mainframe Memory-Recall Orthogonal Key-Routing Matrix Mini-Game (Strictly Orthogonal ↑↓←→ · Zero Diagonal Jumps!)
 function openMatrixMiniGame(cfg = {}) {
   const labels = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'];
-  const indices = [0, 1, 2, 3, 4, 5, 6, 7, 8].sort(() => Math.random() - 0.5);
-  const seq = indices.slice(0, 4);
-  const firewalls = new Set(indices.slice(4, 6));
+  // Pre-validated orthogonal 4-node perimeter/L paths that route cleanly AROUND center B2 (idx=4) firewalls!
+  const orthoPaths = [
+    [0, 1, 2, 5], [2, 1, 0, 3], [6, 3, 0, 1], [8, 5, 2, 1],
+    [0, 3, 6, 7], [2, 5, 8, 7], [6, 7, 8, 5], [8, 7, 6, 3],
+    [1, 0, 3, 6], [1, 2, 5, 8], [7, 6, 3, 0], [7, 8, 5, 2]
+  ];
+  const seq = [...orthoPaths[Math.floor(Math.random() * orthoPaths.length)]];
+  const seqSet = new Set(seq);
+  // Always place B2 (idx=4) as a crimson firewall + 1 off-path firewall so player routes orthogonally around B2!
+  const offPath = [0, 1, 2, 3, 5, 6, 7, 8].filter(i => !seqSet.has(i)).sort(() => Math.random() - 0.5);
+  const firewalls = new Set([4, offPath[0]]);
+
   const routed = [];
   let stepIdx = 0;
   let timeLeft = 14.0;
@@ -710,6 +722,12 @@ function openMatrixMiniGame(cfg = {}) {
   boardEl.classList.remove('locked');
   if (peekBtn) peekBtn.disabled = true;
 
+  function isOrthoAdjacent(a, b) {
+    const ar = Math.floor(a / 3), ac = a % 3;
+    const br = Math.floor(b / 3), bc = b % 3;
+    return (Math.abs(ar - br) + Math.abs(ac - bc)) === 1;
+  }
+
   function nodeCenter(idx) {
     const col = idx % 3;
     const row = Math.floor(idx / 3);
@@ -719,7 +737,6 @@ function openMatrixMiniGame(cfg = {}) {
   function renderTraceSvg() {
     svgEl.innerHTML = '';
     const ns = 'http://www.w3.org/2000/svg';
-    // During memorize/peek flash, show full dashed preview route
     if (memorizing) {
       for (let i = 0; i < seq.length - 1; i++) {
         const a = nodeCenter(seq[i]);
@@ -736,7 +753,6 @@ function openMatrixMiniGame(cfg = {}) {
         svgEl.appendChild(line);
       }
     }
-    // Solid completed segments
     for (let i = 0; i < routed.length - 1; i++) {
       const a = nodeCenter(routed[i]);
       const b = nodeCenter(routed[i + 1]);
@@ -800,13 +816,13 @@ function openMatrixMiniGame(cfg = {}) {
     }, durationMs);
   }
 
-  function triggerLockout(btn, isFirewall) {
+  function triggerLockout(btn, reasonText) {
     boardLocked = true;
     timeLeft = Math.max(0.5, timeLeft - 0.9);
     timerEl.textContent = `${timeLeft.toFixed(1)}s`;
     btn.classList.add('wrong');
     boardEl.classList.add('locked');
-    lockEl.textContent = isFirewall ? '🛡️ FIREWALL HIT · LOCKED 0.9s' : '⚠ WRONG NODE · LOCKED 0.9s';
+    lockEl.textContent = reasonText;
     lockEl.classList.remove('hidden');
     soundEngine.play('keypadError', 0.85);
     clearTimeout(matrixLockoutTimer);
@@ -839,6 +855,16 @@ function openMatrixMiniGame(cfg = {}) {
 
     btn.addEventListener('click', () => {
       if (finished || boardLocked || memorizing) return;
+      // Enforce orthogonal-only step from the previous routed node (blocks diagonal jumps across B2!)
+      const prevIdx = routed.length > 0 ? routed[routed.length - 1] : null;
+      if (isFirewall) {
+        triggerLockout(btn, '🛡️ FIREWALL HIT · LOCKED 0.9s');
+        return;
+      }
+      if (prevIdx !== null && !isOrthoAdjacent(prevIdx, idx)) {
+        triggerLockout(btn, '⚠ NO DIAGONAL JUMPS · MOVE ↑↓←→');
+        return;
+      }
       if (idx === seq[stepIdx]) {
         routed.push(idx);
         stepIdx += 1;
@@ -854,7 +880,7 @@ function openMatrixMiniGame(cfg = {}) {
           miniGameFinishTimer = setTimeout(() => finishMiniGame(true), 260);
         }
       } else if (!routed.includes(idx)) {
-        triggerLockout(btn, isFirewall);
+        triggerLockout(btn, '⚠ WRONG NODE · LOCKED 0.9s');
       }
     });
 
@@ -876,7 +902,108 @@ function openMatrixMiniGame(cfg = {}) {
   beginMemorizeFlash(1500, 'MEMORIZE ROUTE (1.5s)');
 
   miniGameInterval = setInterval(() => {
-    if (memorizing) return; // Don't drain timer during the initial 1.5s memorize preview!
+    if (memorizing) return;
+    timeLeft = Math.max(0, timeLeft - 0.1);
+    timerEl.textContent = `${timeLeft.toFixed(1)}s`;
+    if (timeLeft <= 0) finishMiniGame(false);
+  }, 100);
+}
+
+// Overwatch Directional Signal-Jammer Console (Distinct from 3x3 Mainframe Matrix!)
+function openJammerMiniGame(cfg = {}) {
+  const bands = [
+    { name: 'CH-1 · OPTIC', zoneStart: 0.24, zoneWidth: 0.24, speed: 1.05, pos: 0.08, dir: 1, locked: false },
+    { name: 'CH-2 · LASER', zoneStart: 0.48, zoneWidth: 0.21, speed: 1.32, pos: 0.90, dir: -1, locked: false },
+    { name: 'CH-3 · COMMS', zoneStart: 0.34, zoneWidth: 0.19, speed: 1.55, pos: 0.15, dir: 1, locked: false }
+  ];
+  let activeBand = 0;
+  let timeLeft = 15.0;
+  let finished = false;
+
+  const kickerEl = document.getElementById('mg-jammer-kicker');
+  const titleEl = document.getElementById('mg-jammer-title');
+  const timerEl = document.getElementById('mg-jammer-timer');
+  const statusEl = document.getElementById('mg-jammer-status');
+  const wrapEl = document.getElementById('mg-jammer-channels');
+  const lockBtn = document.getElementById('btn-jammer-lock');
+
+  if (kickerEl) kickerEl.textContent = cfg.isRelay ? '⚡ RELAY · SIGNAL JAMMER' : '📡 OVERWATCH · SIGNAL JAMMER';
+  if (titleEl) titleEl.textContent = 'LOCK 3 BLIND-SPOT BANDS';
+  if (statusEl) statusEl.textContent = 'TAP LOCK WHEN NEEDLE ENTERS GREEN ZONE';
+  timerEl.textContent = `${timeLeft.toFixed(1)}s`;
+
+  wrapEl.innerHTML = '';
+  const rowEls = bands.map((b, idx) => {
+    const row = document.createElement('div');
+    row.className = 'jammer-row' + (idx === 0 ? ' active' : '');
+    row.innerHTML = `
+      <div class="jammer-row-head"><span>${b.name}</span><strong class="jammer-state">${idx === 0 ? 'SCANNING' : 'STANDBY'}</strong></div>
+      <div class="jammer-track">
+        <div class="jammer-zone" style="left:${Math.round(b.zoneStart * 100)}%;width:${Math.round(b.zoneWidth * 100)}%"></div>
+        <div class="jammer-needle" style="left:${Math.round(b.pos * 100)}%"></div>
+      </div>
+    `;
+    wrapEl.appendChild(row);
+    return {
+      row,
+      stateEl: row.querySelector('.jammer-state'),
+      needleEl: row.querySelector('.jammer-needle')
+    };
+  });
+
+  function attemptLock() {
+    if (finished || activeBand >= bands.length) return;
+    const b = bands[activeBand];
+    const inZone = b.pos >= b.zoneStart - 0.025 && b.pos <= (b.zoneStart + b.zoneWidth + 0.025);
+    if (inZone) {
+      b.locked = true;
+      rowEls[activeBand].row.classList.remove('active', 'miss');
+      rowEls[activeBand].row.classList.add('locked');
+      rowEls[activeBand].stateEl.textContent = '✓ JAMMED';
+      soundEngine.play('keypadBeep', 0.95);
+      activeBand += 1;
+      if (activeBand >= bands.length) {
+        finished = true;
+        clearInterval(miniGameInterval);
+        if (jammerRaf) { cancelAnimationFrame(jammerRaf); jammerRaf = 0; }
+        if (statusEl) statusEl.textContent = '✓ ALL 3 BANDS JAMMED!';
+        miniGameFinishTimer = setTimeout(() => finishMiniGame(true), 280);
+      } else {
+        rowEls[activeBand].row.classList.add('active');
+        rowEls[activeBand].stateEl.textContent = 'SCANNING';
+        if (statusEl) statusEl.textContent = `BAND ${activeBand}/3 LOCKED · NEXT CHANNEL!`;
+      }
+    } else {
+      timeLeft = Math.max(0.6, timeLeft - 1.0);
+      timerEl.textContent = `${timeLeft.toFixed(1)}s`;
+      b.dir *= -1;
+      rowEls[activeBand].row.classList.add('miss');
+      if (statusEl) statusEl.textContent = '⚠ MISSED WINDOW (-1.0s) · TRY AGAIN';
+      soundEngine.play('keypadError', 0.85);
+      setTimeout(() => rowEls[activeBand]?.row.classList.remove('miss'), 260);
+    }
+  }
+
+  lockBtn.onclick = attemptLock;
+  modalJammer.classList.remove('hidden');
+
+  let lastNow = performance.now();
+  function stepJammer(now) {
+    if (finished) return;
+    const dt = Math.min(0.04, Math.max(0.004, (now - lastNow) / 1000));
+    lastNow = now;
+    const b = bands[activeBand];
+    if (b && !b.locked) {
+      b.pos += b.dir * b.speed * dt;
+      if (b.pos >= 0.96) { b.pos = 0.96; b.dir = -1; }
+      else if (b.pos <= 0.04) { b.pos = 0.04; b.dir = 1; }
+      rowEls[activeBand].needleEl.style.left = `${(b.pos * 100).toFixed(1)}%`;
+    }
+    jammerRaf = requestAnimationFrame(stepJammer);
+  }
+  jammerRaf = requestAnimationFrame(stepJammer);
+
+  miniGameInterval = setInterval(() => {
     timeLeft = Math.max(0, timeLeft - 0.1);
     timerEl.textContent = `${timeLeft.toFixed(1)}s`;
     if (timeLeft <= 0) finishMiniGame(false);
@@ -950,6 +1077,8 @@ function openConduitMiniGame() {
 document.getElementById('btn-wire-abort').addEventListener('click', abortMiniGame);
 const btnMatrixAbort = document.getElementById('btn-matrix-abort');
 if (btnMatrixAbort) btnMatrixAbort.addEventListener('click', abortMiniGame);
+const btnJammerAbort = document.getElementById('btn-jammer-abort');
+if (btnJammerAbort) btnJammerAbort.addEventListener('click', abortMiniGame);
 document.getElementById('btn-keypad-abort').addEventListener('click', abortMiniGame);
 document.getElementById('btn-conduit-abort').addEventListener('click', abortMiniGame);
 
@@ -1243,6 +1372,7 @@ document.getElementById('btn-pc-buy').addEventListener('click', () => {
 
 const hudFloor = document.getElementById('hud-floor');
 const hudGuards = document.getElementById('hud-guards');
+const hudReinfBadge = document.getElementById('hud-reinf-badge');
 const hudCash = document.getElementById('hud-cash');
 const hudCombo = document.getElementById('hud-combo');
 const hudComboBar = document.getElementById('hud-combo-bar');
@@ -1332,6 +1462,11 @@ function renderHUD(h) {
   const floorLabel = h.floorShort || h.floorHeader;
   if (hudCache.floor !== floorLabel) { hudCache.floor = floorLabel; hudFloor.textContent = floorLabel; }
   if (hudCache.guards !== h.guardsRemaining) { hudCache.guards = h.guardsRemaining; hudGuards.textContent = String(h.guardsRemaining ?? 0); }
+  if (hudReinfBadge) {
+    const rCount = h.reinforcementsAlive || 0;
+    hudReinfBadge.classList.toggle('hidden', rCount <= 0);
+    if (rCount > 0) hudReinfBadge.textContent = `+${rCount}`;
+  }
   if (hudCache.cash !== h.cash) { hudCache.cash = h.cash; hudCash.textContent = `$${h.cash.toLocaleString()}`; }
 
   if (h.combo > 1.05) {
@@ -1512,17 +1647,44 @@ function spendAvailableFunds(cost) {
 }
 
 function refreshHandlerShop() {
-  const funds = totalAvailableFunds();
+  const banked = Math.max(0, Math.round(progression.profile.cash || 0));
+  const runCash = Math.max(0, Math.round(engine.run?.cash || 0));
+  const funds = banked + runCash;
   const hp = Math.ceil(engine.run?.hp || 0), maxHp = engine.run?.maxHp || 100;
   const armor = Math.ceil(engine.run?.armor || 0), maxArmor = engine.run?.maxArmor || 50;
+  const charges = engine.skillCharges ?? 3;
+  const maxCharges = engine.skillMaxCharges ?? 3;
+
   const hpEl = document.getElementById('handler-hp-val');
   hpEl.textContent = `${hp}/${maxHp}`;
   hpEl.className = hp <= 40 ? 'crimson' : 'emerald';
   document.getElementById('handler-armor-val').textContent = `${armor}/${maxArmor}`;
   document.getElementById('handler-funds-val').textContent = `$${funds.toLocaleString()}`;
-  document.getElementById('btn-handler-bandage').disabled = funds < BANDAGE_COST || hp >= maxHp;
-  document.getElementById('btn-handler-armor').disabled = funds < ARMOR_COST || armor >= maxArmor;
-  document.getElementById('btn-handler-stim').disabled = funds < STIM_COST || (hp >= maxHp && (engine.skillCharges >= engine.skillMaxCharges));
+  const splitEl = document.getElementById('handler-funds-split');
+  if (splitEl) splitEl.textContent = `Banked Vault: $${banked.toLocaleString()} + Run Loot: $${runCash.toLocaleString()}`;
+
+  const bandageMaxed = hp >= maxHp;
+  const armorMaxed = armor >= maxArmor;
+  const stimMaxed = hp >= maxHp && charges >= maxCharges;
+
+  const btnBandage = document.getElementById('btn-handler-bandage');
+  const btnArmor = document.getElementById('btn-handler-armor');
+  const btnStim = document.getElementById('btn-handler-stim');
+  const priceBandage = document.getElementById('price-handler-bandage');
+  const priceArmor = document.getElementById('price-handler-armor');
+  const priceStim = document.getElementById('price-handler-stim');
+
+  btnBandage.disabled = bandageMaxed || funds < BANDAGE_COST;
+  btnBandage.classList.toggle('maxed', bandageMaxed);
+  if (priceBandage) priceBandage.textContent = bandageMaxed ? 'FULL HP' : `$${BANDAGE_COST}`;
+
+  btnArmor.disabled = armorMaxed || funds < ARMOR_COST;
+  btnArmor.classList.toggle('maxed', armorMaxed);
+  if (priceArmor) priceArmor.textContent = armorMaxed ? 'MAXED' : `$${ARMOR_COST}`;
+
+  btnStim.disabled = stimMaxed || funds < STIM_COST;
+  btnStim.classList.toggle('maxed', stimMaxed);
+  if (priceStim) priceStim.textContent = stimMaxed ? 'MAXED' : `$${STIM_COST}`;
 }
 
 function openHandlerShopModal(info = {}) {
@@ -1849,7 +2011,15 @@ const joyKnob = document.getElementById('joy-knob');
 const JOY_MAX_R = 46;
 
 let joyTouchId = null, joyOrigin = { x: 0, y: 0 }, joyMaxDrag = 0, joyStartMs = 0;
-let camTouches = new Map(), twoFingerPrev = null, wasTwoFingerCam = false, lastTouchTime = 0;
+let camTouches = new Map(), twoFingerPrev = null, twoFingerOrigin = null, twoFingerEngaged = { pan: false, orbit: false, zoom: false };
+let wasTwoFingerCam = false, lastTouchTime = 0;
+
+function isCameraGestureBlocked() {
+  return currentScreen !== 'game'
+    || engine.state !== 'PLAYING'
+    || engine.lockerState?.mode !== 'none'
+    || engine.ventAnim?.mode !== 'none';
+}
 
 function resetJoystickVisual() {
   joyBase.classList.remove('active');
@@ -1873,6 +2043,8 @@ function forceResetControls() {
   joyTouchId = null;
   camTouches.clear();
   twoFingerPrev = null;
+  twoFingerOrigin = null;
+  twoFingerEngaged = { pan: false, orbit: false, zoom: false };
   wasTwoFingerCam = false;
   mouseMode = null;
   if (skillMouseDown) { skillMouseDown = false; engine.cancelSkillAim(); }
@@ -1886,9 +2058,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) force
 
 function twoFingerMetrics() {
   const pts = Array.from(camTouches.values());
-  if (pts.length < 2) return null;
+  if (pts.length !== 2) return null;
   const a = pts[0], b = pts[1], dx = b.x - a.x, dy = b.y - a.y;
-  return { dist: Math.max(12, Math.hypot(dx, dy)), angle: Math.atan2(dy, dx), midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2 };
+  return { dist: Math.max(16, Math.hypot(dx, dy)), angle: Math.atan2(dy, dx), midX: (a.x + b.x) / 2, midY: (a.y + b.y) / 2 };
 }
 
 gameCanvas.addEventListener('touchstart', (e) => {
@@ -1898,8 +2070,8 @@ gameCanvas.addEventListener('touchstart', (e) => {
   if (engine.state !== 'PLAYING') return;
   e.preventDefault(); soundEngine.unlock();
 
-  // Strictly enforce 2-finger camera: if >=2 touches exist on canvas, cancel floating joystick and switch to 2-finger orbit/pan/zoom!
-  if (e.touches.length >= 2) {
+  // Strictly require EXACTLY 2 simultaneous touches on the canvas (ignores skill/HUD button touches!)
+  if (e.targetTouches.length === 2 && !isCameraGestureBlocked()) {
     wasTwoFingerCam = true;
     if (joyTouchId !== null) {
       joyTouchId = null;
@@ -1907,18 +2079,30 @@ gameCanvas.addEventListener('touchstart', (e) => {
       engine.setJoystick(0, 0, false);
     }
     camTouches.clear();
-    for (const t of Array.from(e.touches)) {
+    for (const t of Array.from(e.targetTouches)) {
       camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
     }
     twoFingerPrev = twoFingerMetrics();
+    twoFingerOrigin = twoFingerPrev ? { ...twoFingerPrev } : null;
+    twoFingerEngaged = { pan: false, orbit: false, zoom: false };
     engine.cameraCtrl.isPanning = true;
     return;
   }
 
-  // Single-finger touch: ONLY unstuck floating movement joystick (NEVER rotates or pans camera on 1 finger!)
+  // If >2 touches, pause both joystick and camera to prevent erratic jump
+  if (e.targetTouches.length > 2) {
+    wasTwoFingerCam = true;
+    camTouches.clear();
+    twoFingerPrev = null;
+    twoFingerOrigin = null;
+    engine.cameraCtrl.isPanning = false;
+    return;
+  }
+
+  // Single-finger touch: ONLY unstuck floating movement joystick (NEVER rotates or pans camera!)
   if (wasTwoFingerCam) return;
   const t = e.changedTouches[0];
-  if (t && joyTouchId === null && camTouches.size === 0) {
+  if (t && joyTouchId === null && camTouches.size === 0 && e.targetTouches.length === 1) {
     joyTouchId = t.identifier;
     joyOrigin = { x: t.clientX, y: t.clientY };
     joyMaxDrag = 0;
@@ -1933,19 +2117,35 @@ gameCanvas.addEventListener('touchmove', (e) => {
   if (currentScreen !== 'game' || engine.state !== 'PLAYING') return;
   e.preventDefault();
 
-  // Strictly require >= 2 active touches for any camera orbit/zoom/pan!
-  if (e.touches.length >= 2 && camTouches.size >= 2) {
+  // Strictly require EXACTLY 2 active canvas touches + deadzone thresholds for any camera orbit/zoom/pan!
+  if (e.targetTouches.length === 2 && camTouches.size === 2 && !isCameraGestureBlocked()) {
     for (const t of Array.from(e.changedTouches)) {
       if (camTouches.has(t.identifier)) camTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
     }
     const cur = twoFingerMetrics();
-    if (twoFingerPrev && cur) {
-      let dAngle = cur.angle - twoFingerPrev.angle;
-      if (dAngle > Math.PI) dAngle -= Math.PI * 2;
-      if (dAngle < -Math.PI) dAngle += Math.PI * 2;
-      engine.cameraCtrl.applyOrbitDelta(dAngle);
-      engine.cameraCtrl.applyZoomRatio(cur.dist / twoFingerPrev.dist);
-      engine.cameraCtrl.applyFreePanDelta(cur.midX - twoFingerPrev.midX, cur.midY - twoFingerPrev.midY);
+    if (twoFingerPrev && twoFingerOrigin && cur) {
+      let totalAng = cur.angle - twoFingerOrigin.angle;
+      if (totalAng > Math.PI) totalAng -= Math.PI * 2;
+      if (totalAng < -Math.PI) totalAng += Math.PI * 2;
+      const totalPan = Math.hypot(cur.midX - twoFingerOrigin.midX, cur.midY - twoFingerOrigin.midY);
+      const totalZoom = Math.abs(cur.dist - twoFingerOrigin.dist);
+
+      if (!twoFingerEngaged.orbit && Math.abs(totalAng) > 0.055) twoFingerEngaged.orbit = true;
+      if (!twoFingerEngaged.pan && totalPan > 6) twoFingerEngaged.pan = true;
+      if (!twoFingerEngaged.zoom && totalZoom > 7) twoFingerEngaged.zoom = true;
+
+      if (twoFingerEngaged.orbit) {
+        let dAngle = cur.angle - twoFingerPrev.angle;
+        if (dAngle > Math.PI) dAngle -= Math.PI * 2;
+        if (dAngle < -Math.PI) dAngle += Math.PI * 2;
+        engine.cameraCtrl.applyOrbitDelta(dAngle);
+      }
+      if (twoFingerEngaged.zoom) {
+        engine.cameraCtrl.applyZoomRatio(cur.dist / twoFingerPrev.dist);
+      }
+      if (twoFingerEngaged.pan) {
+        engine.cameraCtrl.applyFreePanDelta(cur.midX - twoFingerPrev.midX, cur.midY - twoFingerPrev.midY);
+      }
     }
     twoFingerPrev = cur;
     return;
@@ -1983,16 +2183,19 @@ function handleTouchEnd(e) {
       camTouches.delete(t.identifier);
     }
   }
-  if (e.touches.length === 0) {
+  if (e.targetTouches.length === 0) {
     joyTouchId = null;
     camTouches.clear();
     twoFingerPrev = null;
+    twoFingerOrigin = null;
+    twoFingerEngaged = { pan: false, orbit: false, zoom: false };
     wasTwoFingerCam = false;
     resetJoystickVisual();
     engine.setJoystick(0, 0, false);
     engine.cameraCtrl.isPanning = false;
-  } else if (camTouches.size < 2) {
+  } else if (camTouches.size !== 2) {
     twoFingerPrev = null;
+    twoFingerOrigin = null;
     engine.cameraCtrl.isPanning = false;
   }
 }
@@ -2130,7 +2333,7 @@ if ('serviceWorker' in navigator) {
     }
   });
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js?v=22')
+    navigator.serviceWorker.register('./sw.js?v=23')
       .then((reg) => { reg.update().catch(() => {}); })
       .catch(() => {});
   });
