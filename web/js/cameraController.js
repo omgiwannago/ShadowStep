@@ -119,15 +119,15 @@ export class CameraController {
   }
 
   // Straight-on level camera framing for Exit Lift boarding & enclosed vertical shaft ascent!
-  frameLiftCutscene(dt, exitX, exitZ, liftY = 0, snapYaw = false) {
+  frameLiftCutscene(dt, exitX, exitZ, liftY = 0, snapYaw = false, distOverride = 13.4) {
     const cdt = Math.min(0.05, Math.max(0.001, dt));
     this.isPanning = false;
     this.targetScout.set(0, 0, 0);
     this.currentScout.set(0, 0, 0);
     this.currentYaw = Math.atan2(Math.sin(this.currentYaw), Math.cos(this.currentYaw));
     this.targetYaw = 0.0;
-    this.targetDistance = 13.4;
-    this.targetFocusY = liftY * 0.85;
+    this.targetDistance = distOverride;
+    this.targetFocusY = liftY * 0.72;
     this.shakeIntensity = 0;
 
     if (snapYaw) {

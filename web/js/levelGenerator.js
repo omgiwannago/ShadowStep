@@ -916,37 +916,136 @@ class FloorBuilder {
     });
   }
 
-  // Enforces strict >= 3.0u separation from ALL lockers/hideSpots and other vents!
+  // Enforces strict >= 3.0u separation from ALL lockers/hideSpots/fuses AND >= 10.5u cross-room separation between paired endpoints!
   addVentPair(ax, az, bx, bz) {
     const isWarp = this.biome === 'alien';
     this.assertPropAllowed(isWarp ? 'warpRing' : 'vent');
+    const VENT_PAIRS = [
+      { code: 'A', hex: 0x38e8ff, css: '#38e8ff', tone: 'vent-a' },
+      { code: 'B', hex: 0xffb703, css: '#ffb703', tone: 'vent-b' },
+      { code: 'C', hex: 0xf472b6, css: '#f472b6', tone: 'vent-c' },
+      { code: 'D', hex: 0x84cc16, css: '#84cc16', tone: 'vent-d' }
+    ];
+    const pairIdx = Math.floor(this.vents.length / 2);
+    const pair = VENT_PAIRS[pairIdx % VENT_PAIRS.length];
+    const minPairDist = 10.5;
+
     const avoidA = [...this.hideSpots, ...this.vents, ...this.fuseBoxes, this.spawn];
     const pA = this.walkableGrid.nearestWalkable(ax, az, 0.65, avoidA, 3.0);
     const avoidB = [...this.hideSpots, ...this.vents, ...this.fuseBoxes, this.spawn, pA];
-    const pB = this.walkableGrid.nearestWalkable(bx, bz, 0.65, avoidB, 3.0);
-    const makeNode = (pt, id, partnerId) => {
+    let pB = this.walkableGrid.nearestWalkable(bx, bz, 0.65, avoidB, 3.0);
+
+    // Enforce meaningful cross-room/cross-wing separation between paired vent endpoints
+    if (Math.hypot(pB.x - pA.x, pB.z - pA.z) < minPairDist) {
+      const hw = this.width * 0.5 - 2.2;
+      const maxNorthZ = -this.depth * 0.5 + 2.4;
+      const maxSouthZ = (this.safeZone ? this.safeZone.minZ - 2.0 : this.depth * 0.5 - 4.0);
+      const candidates = [
+        { x: -pA.x, z: pA.z > 0 ? maxNorthZ + 2.5 : maxSouthZ - 1.5 },
+        { x: pA.x >= 0 ? -hw : hw, z: pA.z >= -2 ? maxNorthZ + 1.8 : maxSouthZ - 1.5 },
+        { x: pA.x >= 0 ? -hw + 1.5 : hw - 1.5, z: -pA.z },
+        { x: -hw, z: maxNorthZ + 2.0 },
+        { x: hw, z: maxNorthZ + 2.0 },
+        { x: -hw, z: maxSouthZ - 1.2 },
+        { x: hw, z: maxSouthZ - 1.2 },
+        { x: 0, z: maxNorthZ + 1.6 },
+        { x: 0, z: maxSouthZ - 1.2 }
+      ];
+      let bestPt = pB;
+      let bestDist = Math.hypot(pB.x - pA.x, pB.z - pA.z);
+      for (const c of candidates) {
+        const cand = this.walkableGrid.nearestWalkable(c.x, c.z, 0.65, avoidB, 3.0);
+        if (this.safeZone && cand.z >= this.safeZone.minZ - 0.8) continue;
+        const clearAll = avoidB.every(o => Math.hypot(cand.x - o.x, cand.z - o.z) >= 2.85);
+        if (!clearAll) continue;
+        const d = Math.hypot(cand.x - pA.x, cand.z - pA.z);
+        if (d > bestDist) {
+          bestDist = d;
+          bestPt = cand;
+        }
+      }
+      pB = bestPt;
+    }
+
+    const makeNode = (pt, partnerPt, id, partnerId) => {
       const g = new THREE.Group();
       g.position.set(pt.x, 0, pt.z);
+      const rimMat = new THREE.MeshLambertMaterial({
+        color: pair.hex,
+        emissive: pair.hex,
+        emissiveIntensity: 0.62
+      });
+      const slatMat = new THREE.MeshBasicMaterial({
+        color: pair.hex,
+        transparent: true,
+        opacity: 0.72
+      });
+      let rimMesh = null;
+
       if (isWarp) {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.075, 10, 24), glowingMaterial(0xc04dff, 0.94));
-        ring.position.y = 0.95;
-        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.70, 0.78, 0.12, 18), metalMaterial(0x1e1638, 0.25, 0.82));
+        rimMesh = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.085, 10, 24), rimMat);
+        rimMesh.position.y = 0.92;
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.80, 0.12, 18), metalMaterial(0x1b1530, 0.28, 0.82));
         pad.position.y = 0.06;
-        g.add(ring, pad);
+        const coreDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.135, 18), slatMat);
+        coreDisc.position.y = 0.068;
+        g.add(rimMesh, pad, coreDisc);
       } else {
-        const frame = new THREE.Mesh(makeBeveledBoxGeo(1.18, 0.10, 1.18, 0.03), metalGrateMaterial(1, 1, this.biome));
-        frame.position.y = 0.05;
-        g.add(frame);
+        // Dark brushed-steel vent housing + pair-colored glowing perimeter frame + pair-tinted interior slats!
+        const housing = new THREE.Mesh(makeBeveledBoxGeo(1.24, 0.09, 1.24, 0.03), metalMaterial(0x1c2534, 0.34, 0.78));
+        housing.position.y = 0.045;
+        const cavity = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.06, 0.92), clayMaterial(0x060a12, 0.9, 0.05));
+        cavity.position.y = 0.07;
+
+        rimMesh = new THREE.Group();
+        const barH = 0.06;
+        const barT = 0.095;
+        const barLen = 1.22;
+        const nBar = new THREE.Mesh(new THREE.BoxGeometry(barLen, barH, barT), rimMat);
+        nBar.position.set(0, 0.105, -0.56);
+        const sBar = new THREE.Mesh(new THREE.BoxGeometry(barLen, barH, barT), rimMat);
+        sBar.position.set(0, 0.105, 0.56);
+        const wBar = new THREE.Mesh(new THREE.BoxGeometry(barT, barH, barLen), rimMat);
+        wBar.position.set(-0.56, 0.105, 0);
+        const eBar = new THREE.Mesh(new THREE.BoxGeometry(barT, barH, barLen), rimMat);
+        eBar.position.set(0.56, 0.105, 0);
+        rimMesh.add(nBar, sBar, wBar, eBar);
+
+        for (let si = -2; si <= 2; si++) {
+          const slat = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.035, 0.065), slatMat);
+          slat.position.set(0, 0.102, si * 0.175);
+          g.add(slat);
+        }
+        g.add(housing, cavity, rimMesh);
       }
-      const lbl = makeFloatingLabel(isWarp ? '🌀 WARP' : '💨 VENT', 'rgba(8,16,30,0.95)', '#38e8ff', '#38e8ff');
+
+      // Subtle directional chevron cue oriented toward partner exit (pulses brighter when approaching!)
+      const dirCue = new THREE.Group();
+      const cueMat = new THREE.MeshBasicMaterial({ color: pair.hex, transparent: true, opacity: 0.36 });
+      const chevL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 0.34), cueMat);
+      chevL.position.set(-0.10, 0.115, -0.82);
+      chevL.rotation.y = -0.52;
+      const chevR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 0.34), cueMat);
+      chevR.position.set(0.10, 0.115, -0.82);
+      chevR.rotation.y = 0.52;
+      dirCue.add(chevL, chevR);
+      const toPartnerYaw = Math.atan2(-(partnerPt.x - pt.x), -(partnerPt.z - pt.z));
+      dirCue.rotation.y = toPartnerYaw;
+      g.add(dirCue);
+
+      const lbl = makeFloatingLabel(isWarp ? `🌀 WARP ${pair.code}` : `💨 VENT ${pair.code}`, 'rgba(8,16,30,0.95)', pair.css, pair.css);
       lbl.scale.set(1.92, 0.48, 1); lbl.position.set(0, 1.72, 0);
       lbl.visible = false; // Clamped DOM world-label layer renders this cleanly!
       g.add(lbl);
       this.root.add(g);
-      return { id, partnerId, x: pt.x, z: pt.z, mesh: g, isWarp };
+      return {
+        id, partnerId, x: pt.x, z: pt.z, mesh: g, isWarp,
+        pairCode: pair.code, pairHex: pair.hex, pairCss: pair.css, pairTone: pair.tone,
+        rimMat, rimMesh, slatMat, dirCue, cueMat
+      };
     };
     const idA = `vent_${this.vents.length}_a`, idB = `vent_${this.vents.length}_b`;
-    this.vents.push(makeNode(pA, idA, idB), makeNode(pB, idB, idA));
+    this.vents.push(makeNode(pA, pB, idA, idB), makeNode(pB, pA, idB, idA));
   }
 
   addSabotageTerminal(rx, rz, miniGameType = 'keypad', passcode = '4829', isRelay = false, isOverwatchKillSwitch = false, requiresKeycard = false) {

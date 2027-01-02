@@ -242,10 +242,18 @@ function renderWorldLabels(labels) {
       if (el._txt !== item.text) { el._txt = item.text; el.textContent = item.text; }
       const cls = `world-label tone-${item.tone || 'cyan'}`;
       if (el._cls !== cls) { el._cls = cls; el.className = cls; }
-      el.style.transform = `translate3d(${item.x}px, ${item.y}px, 0) translate(-50%, -100%)`;
+      const rx = Math.round(item.x);
+      const ry = Math.round(item.y);
+      if (el._x !== rx || el._y !== ry) {
+        el._x = rx;
+        el._y = ry;
+        el.style.transform = `translate3d(${rx}px, ${ry}px, 0) translate(-50%, -100%)`;
+      }
     } else if (el._cls !== 'world-label hidden') {
       el._cls = 'world-label hidden';
       el.className = 'world-label hidden';
+      el._x = null;
+      el._y = null;
     }
   }
 }
@@ -384,20 +392,22 @@ function openBreakerCableMiniGame(cfg = {}) {
 
   function buildVerletHalf(c, tStart, tEnd, segments, kickX, kickY) {
     const pts = [];
+    const curlDir = kickX < 0 ? 1 : -1;
     for (let i = 0; i <= segments; i++) {
       const f = i / segments;
       const t = tStart + (tEnd - tStart) * f;
       const p = sampleQuad(c, t);
       const freeWeight = f * f;
-      // Pre-displace the severed tip downward & outward so the cut gap is unmistakable on frame 1!
-      const px = p.x + kickX * freeWeight * 1.6;
-      const py = p.y + kickY * freeWeight * 2.2;
+      // Gentle outward + downward kick with soft natural bend so severed ends drape loosely!
+      const px = p.x + kickX * freeWeight * 1.15;
+      const py = p.y + kickY * freeWeight * 1.45;
       pts.push({
         x: px,
         y: py,
-        ox: px - kickX * freeWeight,
-        oy: py - kickY * freeWeight,
-        pinned: i === 0
+        ox: px - kickX * freeWeight * 0.72,
+        oy: py - kickY * freeWeight * 0.72,
+        pinned: i === 0,
+        curlBias: curlDir * Math.sin(f * Math.PI) * 185
       });
     }
     let segLen = 0;
@@ -424,18 +434,20 @@ function openBreakerCableMiniGame(cfg = {}) {
 
   function stepRope(rope, dt) {
     if (!rope) return;
-    const grav = 1180 * dt * dt;
-    const damp = 0.982;
-    for (const p of rope.pts) {
+    // Softer gravity + subtle lateral wire-stiffness curl so cut cables drape in loose curves instead of stiff vertical lines!
+    const grav = 680 * dt * dt;
+    const damp = 0.976;
+    for (let i = 1; i < rope.pts.length; i++) {
+      const p = rope.pts[i];
       if (p.pinned) continue;
       const vx = (p.x - p.ox) * damp;
       const vy = (p.y - p.oy) * damp;
       p.ox = p.x;
       p.oy = p.y;
-      p.x += vx;
+      p.x += vx + (p.curlBias || 0) * dt * dt;
       p.y += vy + grav;
     }
-    for (let iter = 0; iter < 5; iter++) {
+    for (let iter = 0; iter < 4; iter++) {
       for (let i = 0; i < rope.pts.length - 1; i++) {
         const a = rope.pts[i];
         const b = rope.pts[i + 1];
@@ -462,6 +474,18 @@ function openBreakerCableMiniGame(cfg = {}) {
     }
   }
 
+  function traceSmoothRopePath(pts, offsetY = 0) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y + offsetY);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) * 0.5;
+      const my = (pts[i].y + pts[i + 1].y) * 0.5 + offsetY;
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y + offsetY, mx, my);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x, last.y + offsetY);
+  }
+
   function drawRope(rope, color, glow) {
     if (!rope || rope.pts.length < 2) return;
     ctx.save();
@@ -469,16 +493,12 @@ function openBreakerCableMiniGame(cfg = {}) {
     ctx.lineJoin = 'round';
     ctx.strokeStyle = 'rgba(0,0,0,0.65)';
     ctx.lineWidth = 8.5;
-    ctx.beginPath();
-    ctx.moveTo(rope.pts[0].x, rope.pts[0].y + 2);
-    for (let i = 1; i < rope.pts.length; i++) ctx.lineTo(rope.pts[i].x, rope.pts[i].y + 2);
+    traceSmoothRopePath(rope.pts, 2);
     ctx.stroke();
 
     ctx.strokeStyle = color;
     ctx.lineWidth = 5.5;
-    ctx.beginPath();
-    ctx.moveTo(rope.pts[0].x, rope.pts[0].y);
-    for (let i = 1; i < rope.pts.length; i++) ctx.lineTo(rope.pts[i].x, rope.pts[i].y);
+    traceSmoothRopePath(rope.pts, 0);
     ctx.stroke();
 
     ctx.strokeStyle = glow;
@@ -1084,6 +1104,9 @@ document.getElementById('btn-conduit-abort').addEventListener('click', abortMini
 
 // MARK: - Game Engine Wiring
 
+const liftFadeOverlay = document.getElementById('lift-fade-overlay');
+let lastLiftFadeStr = '0';
+
 const engine = new GameEngine(document.getElementById('game-canvas'), {
   onBanner: (txt, ms) => showBanner(txt, ms),
   onMissionBrief: (data) => showFloorBriefing(data),
@@ -1091,6 +1114,14 @@ const engine = new GameEngine(document.getElementById('game-canvas'), {
   onRecenterVisible: (show) => document.getElementById('btn-recenter').classList.toggle('hidden', !show),
   onHUD: (h) => renderHUD(h),
   onWorldLabels: (labels) => renderWorldLabels(labels),
+  onLiftFade: (alpha) => {
+    if (!liftFadeOverlay) return;
+    const s = Math.max(0, Math.min(1, alpha || 0)).toFixed(2);
+    if (lastLiftFadeStr !== s) {
+      lastLiftFadeStr = s;
+      liftFadeOverlay.style.opacity = s;
+    }
+  },
   onPopup: (p) => showCombatPopup(p),
   onHandlerShopOpen: (info) => openHandlerShopModal(info),
   onPerkOffer: (floorCleared, perks) => showPerkModal(floorCleared, perks),
@@ -1418,9 +1449,10 @@ const hudCache = {
 function renderStatusSlot(h) {
   if (!hudStatusSlot) return;
   const now = performance.now();
-  const redOn = (h.redAlertRem || 0) > 0.05;
-  const bodyOn = !redOn && (h.bodyAlertRem || 0) > 0.05;
-  const bannerOn = !redOn && !bodyOn && activeBannerText && now < activeBannerUntil;
+  const inLivePlay = h.state === 'PLAYING';
+  const redOn = inLivePlay && (h.redAlertRem || 0) > 0.05;
+  const bodyOn = inLivePlay && !redOn && (h.bodyAlertRem || 0) > 0.05;
+  const bannerOn = inLivePlay && !redOn && !bodyOn && activeBannerText && now < activeBannerUntil;
 
   if (redOn) {
     const sec = h.redAlertRem.toFixed(1);
@@ -1512,8 +1544,13 @@ function renderHUD(h) {
   }
   btnFuseCut.classList.toggle('hidden', !(h.nearbyFuseBox && h.state === 'PLAYING'));
 
-  const redAlertOn = (h.redAlertRem || 0) > 0.05;
+  // Screen-wide GPU-composited red blinking alarm vignette during BOTH Red Alert AND Body Found (clears instantly on safe / lift!)
+  const inLivePlay = h.state === 'PLAYING';
+  const alertRem = inLivePlay ? Math.max(h.redAlertRem || 0, h.bodyAlertRem || 0) : 0;
+  const redAlertOn = alertRem > 0.05;
   redAlertOverlay.classList.toggle('hidden', !redAlertOn);
+  redAlertOverlay.classList.toggle('alarm-urgent', redAlertOn && alertRem <= 3.0);
+  redAlertOverlay.classList.toggle('alarm-spike', redAlertOn && (h.alarmSpikeRem || 0) > 0.05);
   renderStatusSlot(h);
 
   const dmgOpacity = h.damageFlashRem > 0.01 ? Math.min(0.85, h.damageFlashRem * 2.4) : 0;
@@ -1535,7 +1572,7 @@ function renderHUD(h) {
     hudBoss.classList.add('hidden');
   }
 
-  if (h.isHacking) {
+  if (h.isHacking && inLivePlay) {
     hudHack.classList.remove('hidden');
     hudHackLabel.textContent = h.interactLabel || '💻 ACCESSING';
     const pct = Math.round(h.hackProgress * 100);
@@ -1579,50 +1616,56 @@ function renderHUD(h) {
     skillSub.textContent = `⚡${charges}/${maxCharges}`;
   }
 
+  // Hide world interaction hints cleanly whenever a modal (MAINFRAME, BREAKER BOX, KEYPAD, SHOP, PERK, PAUSE) is open!
+  const modalBlockingHints = h.state === 'MINIGAME' || h.state === 'PAUSED' || h.state === 'EXIT_SHOP'
+    || h.state === 'PERK' || h.state === 'DOWNED' || h.state === 'FINISHED' || h.state === 'BRIEFING';
+
   let subTxt = '';
   let subCol = '#ffffff';
-  if (h.state === 'BOSS_REVEAL') {
-    subTxt = `👑 ${(h.bossName || 'BOSS').toUpperCase()} · TAP TO SKIP`;
-    subCol = '#ff6b78';
-  } else if (h.state === 'EXITING') {
-    subTxt = '▲ BOARDING EXIT LIFT...';
-    subCol = '#4cf5a6';
-  } else if (h.state === 'EXIT_ASCEND') {
-    subTxt = '▲ LIFT ASCENDING...';
-    subCol = '#38e8ff';
-  } else if (h.skillAiming) {
-    subTxt = h.skillCancelled ? '✕ RELEASE TO CANCEL' : `🎯 0.3× AIM · DRAG CENTER TO CANCEL`;
-    subCol = h.skillCancelled ? '#ff6b78' : h.element.color;
-  } else if (h.lockerInside) {
-    subTxt = '🚪 HIDDEN · MOVE TO EXIT';
-    subCol = '#4cf5a6';
-  } else if (h.nearbyFuseBox) {
-    subTxt = '✂️ TAP CUT FUSE TO SNIP CABLES';
-    subCol = '#ffe866';
-  } else if (h.nearbyInteractPrompt) {
-    subTxt = h.nearbyInteractPrompt;
-    subCol = '#38e8ff';
-  } else if (h.inSafeZone) {
-    subTxt = '🛡️ SAFE FOYER';
-    subCol = '#4cf5a6';
-  } else if (h.inBush) {
-    subTxt = '🌿 HIDDEN IN FOLIAGE';
-    subCol = '#4cf5a6';
-  } else if (h.lowGrav) {
-    subTxt = '🪐 LOW-G · SILENT STEPS';
-    subCol = '#c084fc';
-  } else if (h.blackoutRem > 0.1) {
-    subTxt = `⚡ DIMMED · VISION SHRUNK (${h.blackoutRem.toFixed(1)}s)`;
-    subCol = '#ffe033';
+  if (!modalBlockingHints) {
+    if (h.state === 'BOSS_REVEAL') {
+      subTxt = `👑 ${(h.bossName || 'BOSS').toUpperCase()} · TAP`;
+      subCol = '#ff6b78';
+    } else if (h.state === 'EXITING') {
+      subTxt = '▲ BOARDING LIFT';
+      subCol = '#4cf5a6';
+    } else if (h.state === 'EXIT_ASCEND') {
+      subTxt = '▲ ASCENDING';
+      subCol = '#38e8ff';
+    } else if (h.skillAiming) {
+      subTxt = h.skillCancelled ? '✕ CANCEL' : '🎯 RELEASE TO FIRE';
+      subCol = h.skillCancelled ? '#ff6b78' : h.element.color;
+    } else if (h.lockerInside) {
+      subTxt = '🚪 HIDDEN · MOVE';
+      subCol = '#4cf5a6';
+    } else if (h.nearbyFuseBox) {
+      subTxt = '✂️ CUT FUSE';
+      subCol = '#ffe866';
+    } else if (h.nearbyInteractPrompt) {
+      subTxt = h.nearbyInteractPrompt;
+      subCol = '#38e8ff';
+    } else if (h.inSafeZone) {
+      subTxt = '🛡️ SAFE FOYER';
+      subCol = '#4cf5a6';
+    } else if (h.inBush) {
+      subTxt = '🌿 IN FOLIAGE';
+      subCol = '#4cf5a6';
+    } else if (h.lowGrav) {
+      subTxt = '🪐 LOW-G';
+      subCol = '#c084fc';
+    } else if (h.blackoutRem > 0.1) {
+      subTxt = `⚡ DIMMED ${h.blackoutRem.toFixed(1)}s`;
+      subCol = '#ffe033';
+    }
   }
   if (hudCache.subText !== subTxt) {
     hudCache.subText = subTxt;
     hudSubStatus.textContent = subTxt;
     hudSubStatus.style.color = subCol;
   }
-  // Auto-hide bottom joystick hint after 3 seconds of movement OR while an active action status is showing
+  // Auto-hide bottom joystick hint after 3 seconds of movement OR while an active status/modal is showing
   if (joyHint) {
-    joyHint.classList.toggle('auto-hidden', (h.playerMoveSeconds || 0) >= 3.0 || Boolean(subTxt));
+    joyHint.classList.toggle('auto-hidden', modalBlockingHints || (h.playerMoveSeconds || 0) >= 3.0 || Boolean(subTxt));
   }
 }
 

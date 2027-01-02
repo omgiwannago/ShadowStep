@@ -132,8 +132,8 @@ export class MissionController {
     }
 
     for (const note of floor.passcodeNotes) {
-      if (note.label) note.label.position.y = 1.95 + Math.sin(eng.floorTime * 3.2) * 0.09;
-      if (!note.discovered && Math.hypot(eng.player.x - note.x, eng.player.z - note.z) <= 2.9) {
+      if (note.label) note.label.position.y = 1.42 + Math.sin(eng.floorTime * 3.2) * 0.06;
+      if (!note.discovered && Math.hypot(eng.player.x - note.x, eng.player.z - note.z) <= 3.2) {
         note.discovered = true;
         this.discoveredCode = note.code4;
         soundEngine.play('hackComplete', 0.85);
@@ -328,6 +328,7 @@ export class MissionController {
     if (this.activeMiniGame || !fuseBox || fuseBox.cooldown > 0 || fuseBox.disabledByMainframe) return;
     this.activeMiniGame = { fuseBox, type: 'fuseCut' };
     this.engine.setPlayState('MINIGAME');
+    this.engine.pushHUD(true);
     this.engine.cb.onMiniGameOpen?.({ type: 'fuseCut', isFuseBox: true });
   }
 
@@ -347,6 +348,7 @@ export class MissionController {
       passcode: terminal.passcode || this.discoveredCode || '4829'
     };
     this.engine.setPlayState('MINIGAME');
+    this.engine.pushHUD(true);
     this.engine.cb.onMiniGameOpen?.({
       type: mgType,
       isMainframe: Boolean(terminal.requiresKeycard),

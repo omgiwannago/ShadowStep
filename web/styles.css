@@ -873,19 +873,38 @@ html, body {
 
 /* ---------- HEALTH, ARMOR, RED ALERT & TACTICAL MODALS ---------- */
 .red-alert-overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 6;
-  border: 8px solid rgba(255, 28, 46, 0.85);
-  background: rgba(255, 20, 38, 0.14);
+  z-index: 7;
+  border: 6px solid rgba(255, 36, 56, 0.90);
+  background: radial-gradient(ellipse at center, rgba(255, 18, 36, 0.0) 44%, rgba(255, 22, 42, 0.24) 80%, rgba(215, 10, 28, 0.46) 100%);
   will-change: opacity;
   transform: translateZ(0);
-  animation: redAlarmBlink 0.55s ease-in-out infinite alternate;
+  animation: redAlarmBlink 0.50s ease-in-out infinite alternate;
+}
+.red-alert-overlay.alarm-urgent {
+  animation-duration: 0.24s;
+  border-width: 8px;
+}
+.red-alert-overlay.alarm-spike {
+  opacity: 1 !important;
+  background: radial-gradient(ellipse at center, rgba(255, 28, 46, 0.08) 38%, rgba(255, 24, 44, 0.36) 78%, rgba(235, 12, 32, 0.60) 100%);
 }
 @keyframes redAlarmBlink {
-  0% { opacity: 0.25; }
+  0% { opacity: 0.16; }
   100% { opacity: 0.92; }
+}
+
+.lift-fade-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 16;
+  background: #050a14;
+  opacity: 0;
+  will-change: opacity;
+  transform: translateZ(0);
 }
 
 .hud-vitals-row {
@@ -2693,6 +2712,67 @@ html, body {
   border-color: rgba(192, 132, 252, 0.85);
   color: #e9d5ff;
   background: rgba(34, 14, 58, 0.90);
+}
+/* Color-coded Vent Pair Badges (A Cyan, B Amber, C Magenta, D Lime with matching dot!) */
+.world-label.tone-vent-a,
+.world-label.tone-vent-b,
+.world-label.tone-vent-c,
+.world-label.tone-vent-d {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 6px;
+}
+.world-label.tone-vent-a::before,
+.world-label.tone-vent-b::before,
+.world-label.tone-vent-c::before,
+.world-label.tone-vent-d::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.world-label.tone-vent-a {
+  border-color: rgba(56, 232, 255, 0.92);
+  color: #bbf3ff;
+  background: rgba(8, 28, 42, 0.92);
+}
+.world-label.tone-vent-a::before { background: #38e8ff; }
+.world-label.tone-vent-b {
+  border-color: rgba(255, 183, 3, 0.94);
+  color: #ffefc2;
+  background: rgba(42, 28, 6, 0.92);
+}
+.world-label.tone-vent-b::before { background: #ffb703; }
+.world-label.tone-vent-c {
+  border-color: rgba(244, 114, 182, 0.94);
+  color: #ffd6ec;
+  background: rgba(44, 12, 32, 0.92);
+}
+.world-label.tone-vent-c::before { background: #f472b6; }
+.world-label.tone-vent-d {
+  border-color: rgba(132, 204, 22, 0.94);
+  color: #e4fcb8;
+  background: rgba(22, 36, 10, 0.92);
+}
+.world-label.tone-vent-d::before { background: #84cc16; }
+
+/* Tiny compact checkmark dot for escorted hostages (replaces overlapping stacked ESCORTING pills!) */
+.world-label.tone-escort-dot {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0;
+  border-color: rgba(76, 245, 166, 0.95);
+  background: rgba(8, 44, 28, 0.94);
+  color: #6effb8;
 }
 
 /* HOLD AIM Cue + Pulse Highlight on Ready Skill Button */

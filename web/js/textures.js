@@ -476,19 +476,23 @@ export function fuseWarningSignMaterial(cut = false) {
 }
 
 export function liftHeaderMaterial(open = false) {
-  const key = open ? 'lift_open_v21' : 'lift_lock_v21';
+  const key = open ? 'lift_open_v24' : 'lift_lock_v24';
   if (matCache.has(key)) return matCache.get(key);
   const tex = makeHiDpiLabelTexture(384, 96, (ctx, w, h) => {
-    ctx.fillStyle = open ? '#072b1e' : '#2b0d14';
+    ctx.fillStyle = open ? '#07271c' : '#260d14';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = open ? '#4cf5a6' : '#ff4d5e';
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 6;
     ctx.strokeRect(6, 6, w - 12, h - 12);
-    ctx.fillStyle = open ? '#4cf5a6' : '#ff7a88';
-    ctx.font = '900 36px system-ui, -apple-system, sans-serif';
+    // Clean minimalist status light strip (zero duplicate text under the merged DOM "EXIT LIFT · OPEN" pill!)
+    const barCol = open ? '#4cf5a6' : '#ff5566';
+    ctx.fillStyle = barCol;
+    ctx.fillRect(28, h / 2 - 7, 108, 14);
+    ctx.fillRect(w - 136, h / 2 - 7, 108, 14);
+    ctx.font = '900 40px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(open ? '▲ EXTRACT OPEN' : '🔒 EXIT LOCKED', w / 2, h / 2 + 2);
+    ctx.fillText(open ? '▲' : '🔒', w / 2, h / 2 + 2);
   });
   const mat = new THREE.MeshBasicMaterial({ map: tex });
   matCache.set(key, mat);

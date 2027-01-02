@@ -33,7 +33,7 @@ export class GameEngine {
     this.frameCounter = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 1.75));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.25 : 1.75));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // On mobile, grounded contact shadows under every character/prop avoid jagged BasicShadowMap stripes & save fragment GPU cost!
     // On desktop, bake PCFSoftShadowMap ONCE per floor load (0ms/frame runtime shadow pass!).
@@ -59,7 +59,10 @@ export class GameEngine {
     this.scene.add(this.ambientLight);
     this.hemiLight = new THREE.HemisphereLight(0x88b4ed, 0x131d30, 1.05);
     this.scene.add(this.hemiLight);
-    this.baseLight = { amb: 1.12, hemi: 1.05, sun: 2.05 };
+    this.baseLight = { amb: 1.12, hemi: 1.05, sun: 2.05, ambHex: 0x5c7ca8, sunHex: 0xcfe4ff };
+    this._tmpAmbBase = new THREE.Color(0x5c7ca8);
+    this._tmpSunBase = new THREE.Color(0xcfe4ff);
+    this._tmpAlertCol = new THREE.Color(0xff4258);
 
     this.sunLight = new THREE.DirectionalLight(0xcfe4ff, 2.05);
     this.sunLight.position.set(12, 24, 14);
@@ -118,6 +121,10 @@ export class GameEngine {
     this.nearbyInteractPrompt = '';
     this.playerMoveSeconds = 0;
     this.bodyAlertActive = false;
+    this.alarmSpikeRem = 0;
+    this.rippleStepCD = 0;
+    this._alertTintActive = false;
+    this._lastWorldLabelsEmpty = false;
     this._aimVisualCache = null;
     this._worldLabelTimer = 0;
     this._worldLabelsOut = [];
@@ -151,6 +158,9 @@ export class GameEngine {
       this.input.held = false;
       this.cameraCtrl.isPanning = false;
       if (nextState !== 'PLAYING' && this.skillAim.active) this.cancelSkillAim();
+    }
+    if (nextState !== 'IDLE' && this.run && this.floor) {
+      this.pushHUD(true);
     }
   }
 
@@ -435,7 +445,9 @@ export class GameEngine {
     const baseAmb = (c.biome === 'academy' ? 1.56 : (c.biome === 'jungle' ? 1.48 : 1.44)) + mobBoost;
     const baseHemi = 1.24 + mobBoost;
     const baseSun = (c.biome === 'alien' ? 2.10 : 2.30) + mobBoost;
-    this.baseLight = { amb: baseAmb, hemi: baseHemi, sun: baseSun, ambHex: c.ambientHex };
+    this.baseLight = { amb: baseAmb, hemi: baseHemi, sun: baseSun, ambHex: c.ambientHex, sunHex: c.sunHex };
+    this._tmpAmbBase.setHex(c.ambientHex);
+    this._tmpSunBase.setHex(c.sunHex);
 
     this.scene.background.setHex(c.bgHex);
     this.scene.fog.color.setHex(c.bgHex);
@@ -479,6 +491,9 @@ export class GameEngine {
     this.bodyAlertMax = 12.0;
     this.bodyAlertLabel = 'BODY FOUND';
     this.bodyAlertActive = false;
+    this.alarmSpikeRem = 0;
+    this.rippleStepCD = 0;
+    this._alertTintActive = false;
     this.alarmPulseTimer = 0;
     this.laserHitCD = 0;
     this.damageFlashRem = 0;
@@ -494,6 +509,7 @@ export class GameEngine {
     this.input.wasHeld = false;
     this.nearbyInteractPrompt = '';
     this.nearbyFuseBox = null;
+    this.cb.onLiftFade?.(0);
 
     this.lockerState = { mode: 'none', spot: null, timer: 0, startX: 0, startZ: 0 };
     this.ventAnim = { mode: 'none', fromVent: null, toVent: null, timer: 0, startX: 0, startZ: 0 };
@@ -1356,12 +1372,14 @@ export class GameEngine {
     }
     this.composer.render();
 
-    // Update clamped DOM world-space labels at ~20Hz (zero 3D sprite edge-clipping or HUD overlap!)
-    this._worldLabelTimer += rawDt;
-    if (this._worldLabelTimer >= 0.05) {
-      this._worldLabelTimer = 0;
-      if (this.cb.onWorldLabels) {
-        this.cb.onWorldLabels(this.state === 'PLAYING' ? this.computeProjectedWorldLabels() : []);
+    // Update GPU-composited DOM world-space labels EVERY rendered frame (60fps lock = zero shaking/jitter!)
+    if (this.cb.onWorldLabels) {
+      if (this.state === 'PLAYING') {
+        this._lastWorldLabelsEmpty = false;
+        this.cb.onWorldLabels(this.computeProjectedWorldLabels());
+      } else if (!this._lastWorldLabelsEmpty) {
+        this._lastWorldLabelsEmpty = true;
+        this.cb.onWorldLabels([]);
       }
     }
 
@@ -1597,14 +1615,19 @@ export class GameEngine {
     anim.ascendTimer = (anim.ascendTimer || 0) + dt;
     const u = Math.min(1, anim.ascendTimer / (anim.ascendDur || 1.15));
     const ease = u * u * (3 - 2 * u);
-    const liftY = ease * 6.4;
+    // Modest rise inside the enclosed shaft + smooth camera pull-in + fade-to-dark (no raw dark box sliding past top HUD!)
+    const liftY = ease * 2.35;
+    const pullInDist = 13.4 - 2.1 * ease;
 
     if (lift.cabinGroup) lift.cabinGroup.position.y = liftY;
     this.ninja.root.position.set(this.player.x, liftY, this.player.z);
     for (const bh of (anim.boardedHostages || [])) {
       bh.h.rig.root.position.set(bh.h.x, liftY, bh.h.z);
     }
-    this.cameraCtrl.frameLiftCutscene(dt, this.floor.exit.x, this.floor.exit.z, liftY, false);
+    this.cameraCtrl.frameLiftCutscene(dt, this.floor.exit.x, this.floor.exit.z, liftY, false, pullInDist);
+
+    const fadeAlpha = u > 0.48 ? Math.min(1, (u - 0.48) / 0.50) : 0;
+    this.cb.onLiftFade?.(fadeAlpha);
 
     if (u >= 1) {
       this.exitAnim = null;
@@ -1613,7 +1636,24 @@ export class GameEngine {
     }
   }
 
+  clearActiveAlerts() {
+    this.redAlertRem = 0;
+    this.bodyAlertRem = 0;
+    this.bodyAlertActive = false;
+    this.alarmSpikeRem = 0;
+    this._alertTintActive = false;
+    if (this.alarmLight) this.alarmLight.intensity = 0;
+    if (this.ambientLight && this.baseLight?.ambHex !== undefined) {
+      this.ambientLight.color.setHex(this.baseLight.ambHex);
+    }
+    if (this.sunLight && this.baseLight?.sunHex !== undefined) {
+      this.sunLight.color.setHex(this.baseLight.sunHex);
+    }
+  }
+
   completeFloorTransition() {
+    this.clearActiveAlerts();
+    this.cb.onLiftFade?.(0);
     this.run.floorsCleared += 1;
     // Strict Ghost Bonus: ONLY when zero KOs, zero alerts, and zero bodies discovered!
     if (this.floorState.kos === 0 && this.floorState.alerts === 0 && (this.floorState.bodyFoundAlerts || 0) === 0) {
@@ -1629,6 +1669,7 @@ export class GameEngine {
       const pool = [...PERKS].filter(p => !this.run.perks.includes(p.id)).sort(() => Math.random() - 0.5).slice(0, 3);
       this.cb.onPerkOffer?.(this.run.floorIndex, pool);
     }
+    this.pushHUD(true);
   }
 
   stepGameplay(dt) {
@@ -1642,6 +1683,8 @@ export class GameEngine {
     if (this.blackoutRem > 0) this.blackoutRem = Math.max(0, this.blackoutRem - dt);
     if (this.laserHitCD > 0) this.laserHitCD = Math.max(0, this.laserHitCD - dt);
     if (this.damageFlashRem > 0) this.damageFlashRem = Math.max(0, this.damageFlashRem - dt);
+    if (this.alarmSpikeRem > 0) this.alarmSpikeRem = Math.max(0, this.alarmSpikeRem - dt);
+    if (this.rippleStepCD > 0) this.rippleStepCD = Math.max(0, this.rippleStepCD - dt);
 
     // Rebalanced Skill Charge Regeneration (3 charges, recharging 1 by 1 over skillCDTotal)
     if (this.skillCharges < this.skillMaxCharges) {
@@ -1670,12 +1713,7 @@ export class GameEngine {
     this.frameCounter += 1;
     if (this.redAlertRem > 0) {
       this.redAlertRem = Math.max(0, this.redAlertRem - dt);
-      const pulse = 0.5 + 0.5 * Math.sin(this.floorTime * 16);
-      if (this.alarmLight) this.alarmLight.intensity = 1.0 + pulse * 5.0;
-      else this.ambientLight.color.setHex(pulse > 0.5 ? 0xd96678 : (this.baseLight.ambHex || 0xc2d8f0));
       if (this.redAlertRem <= 0.01) {
-        if (this.alarmLight) this.alarmLight.intensity = 0;
-        else this.ambientLight.color.setHex(this.baseLight.ambHex || 0xc2d8f0);
         this.cb.onBanner?.('✅ ALERT CLEARED', 1400);
       }
     }
@@ -1685,6 +1723,26 @@ export class GameEngine {
         this.bodyAlertActive = false;
         this.spawnBodyAlertReinforcements();
       }
+    }
+
+    // Matching subtle red emergency lighting tint during BOTH Red Alert AND Body Found (~1 Hz, faster in final 3s!)
+    const activeAlertRem = Math.max(this.redAlertRem, this.bodyAlertRem);
+    if (activeAlertRem > 0.05) {
+      this._alertTintActive = true;
+      const urgent = activeAlertRem <= 3.0;
+      const freq = urgent ? (Math.PI * 4.2) : (Math.PI * 2.0);
+      const wave = 0.5 + 0.5 * Math.sin(this.floorTime * freq);
+      const spikeBoost = this.alarmSpikeRem > 0.05 ? 0.16 : 0;
+      const ambMix = Math.min(0.55, 0.14 + wave * (urgent ? 0.28 : 0.20) + spikeBoost);
+      const sunMix = Math.min(0.42, 0.08 + wave * (urgent ? 0.22 : 0.15) + spikeBoost * 0.7);
+      this.ambientLight.color.copy(this._tmpAmbBase).lerp(this._tmpAlertCol, ambMix);
+      this.sunLight.color.copy(this._tmpSunBase).lerp(this._tmpAlertCol, sunMix);
+      if (this.alarmLight) this.alarmLight.intensity = 1.0 + wave * 4.5;
+    } else if (this._alertTintActive) {
+      this._alertTintActive = false;
+      this.ambientLight.color.copy(this._tmpAmbBase);
+      this.sunLight.color.copy(this._tmpSunBase);
+      if (this.alarmLight) this.alarmLight.intensity = 0;
     }
     if (this.run.comboTimer > 0) {
       this.run.comboTimer = Math.max(0, this.run.comboTimer - dt);
@@ -1825,11 +1883,12 @@ export class GameEngine {
     }
     this.floorState.inHideLocker = false;
 
-    // Lunge displacement (Katana / Staff / Daggers — strictly wall-clamped!)
+    // Lunge displacement (Katana / Staff / Daggers — strictly wall-clamped + post-lunge pushOut resolution!)
     if (this.lungeState.active) {
       this.lungeState.timer += dt;
       const next = this.floor.walkableGrid.slideCircle(this.player.x, this.player.z, this.lungeState.vx * dt, this.lungeState.vz * dt, PLAYER_RADIUS, this.exitUnlocked);
-      this.player.x = next.x; this.player.z = next.z;
+      const resolved = this.floor.walkableGrid.pushOutCircle(next.x, next.z, PLAYER_RADIUS, this.exitUnlocked);
+      this.player.x = resolved.x; this.player.z = resolved.z;
       if (this.lungeState.timer >= this.lungeState.dur) this.lungeState.active = false;
     }
 
@@ -1856,7 +1915,7 @@ export class GameEngine {
       this.player.x = next.x; this.player.z = next.z;
       this.player.yaw = this.lerpAngle(this.player.yaw, Math.atan2(-dir.x, -dir.z), Math.min(1, dt * 15));
 
-      // Acoustic footsteps + pooled animated shader ripple ONLY on actual step events!
+      // Acoustic footsteps + throttled ripple ONLY on genuinely noisy grates/leaves (stops continuous concrete cyan ring spam!)
       this.footstepTimer -= dt;
       if (this.footstepTimer <= 0) {
         this.footstepTimer = this.input.crouchKey ? 0.42 : 0.27;
@@ -1869,12 +1928,22 @@ export class GameEngine {
         else if (surf === 'grate') { soundEngine.play(this.floor.biome === 'alien' ? 'stepAlloy' : 'stepMetal', 0.88); noiseR = 5.6 * damp; }
         else { soundEngine.play('stepConcrete', 0.50); noiseR = 2.3 * damp; }
 
-        if (noiseR >= 2.2 && !this.floorState.inSafeZone) {
-          this.spawnRipple(this.player.x, this.player.z, noiseR * 0.68, surf === 'grate' ? 0xffb703 : 0x38e8ff, 0.55);
-          this.alertHearingGuards(this.player.x, this.player.z, noiseR);
+        if (!this.floorState.inSafeZone) {
+          if (noiseR >= 3.8 && this.rippleStepCD <= 0) {
+            this.rippleStepCD = 0.65;
+            this.spawnRipple(this.player.x, this.player.z, noiseR * 0.62, surf === 'grate' ? 0xffb703 : 0x4cf5a6, 0.46);
+          }
+          if (noiseR >= 2.2) {
+            this.alertHearingGuards(this.player.x, this.player.z, noiseR);
+          }
         }
       }
     }
+
+    // Final safety circle-vs-AABB resolution after movement/lunge so bamboo/walls can never clip the player!
+    const finalSafe = this.floor.walkableGrid.pushOutCircle(this.player.x, this.player.z, PLAYER_RADIUS, this.exitUnlocked);
+    this.player.x = finalSafe.x;
+    this.player.z = finalSafe.z;
 
     this.floorState.inBush = this.floor.bushes.some(b => Math.hypot(this.player.x - b.x, this.player.z - b.z) <= b.r);
 
@@ -2133,8 +2202,10 @@ export class GameEngine {
         this.ventAnim.mode = 'out';
         this.ventAnim.timer = 0;
         soundEngine.play(from.isWarp ? 'warpWhoosh' : 'ventWhoosh', 0.92);
-        this.spawnBurst(dest.x, 0.75, dest.z, from.isWarp ? 0x4dff88 : 0x38e8ff, 1.1, 0.30);
-        this.cb.onBanner?.(from.isWarp ? '🌀 PLASMA WARP' : '💨 VENT EXIT', 1100);
+        const colHex = from.pairHex || (from.isWarp ? 0x4dff88 : 0x38e8ff);
+        this.spawnBurst(dest.x, 0.75, dest.z, colHex, 1.1, 0.30);
+        const code = from.pairCode || 'A';
+        this.cb.onBanner?.(from.isWarp ? `🌀 WARP ${code} EXIT` : `💨 VENT ${code} EXIT`, 1100);
       }
       return;
     }
@@ -2156,6 +2227,25 @@ export class GameEngine {
         this.lastVentExitPos = { x: dest.x, z: dest.z };
       }
       return;
+    }
+
+    // Pulse directional chevron & paired exit rim when approaching a vent so player knows where they will emerge!
+    let nearVent = null;
+    let nearVentDist = 2.65;
+    for (const v of this.floor.vents) {
+      const d = Math.hypot(v.x - this.player.x, v.z - this.player.z);
+      if (d < nearVentDist) { nearVentDist = d; nearVent = v; }
+    }
+    const partnerId = nearVent ? nearVent.partnerId : null;
+    const ventPulse = 0.5 + 0.5 * Math.sin(this.floorTime * 9.0);
+    for (const v of this.floor.vents) {
+      const isActivePair = nearVent && (v === nearVent || v.id === partnerId);
+      if (v.rimMat) v.rimMat.emissiveIntensity = isActivePair ? (0.82 + ventPulse * 0.65) : 0.56;
+      if (v.cueMat) v.cueMat.opacity = isActivePair ? (0.58 + ventPulse * 0.40) : 0.28;
+      if (v.dirCue) {
+        const s = isActivePair ? (1.05 + ventPulse * 0.16) : 1.0;
+        v.dirCue.scale.set(s, 1, s);
+      }
     }
 
     if (this.lockerState.mode !== 'none') return;
@@ -2188,11 +2278,12 @@ export class GameEngine {
 
     if (!bestTarget) return;
 
-    // Show crisp explicit label in HUD when approaching HIDE vs VENT
+    // Concise, non-truncating bottom prompt
     if (bestTarget.kind === 'locker') {
-      this.nearbyInteractPrompt = '🚪 HIDE · RELEASE TO ENTER LOCKER';
+      this.nearbyInteractPrompt = '🚪 RELEASE TO HIDE';
     } else {
-      this.nearbyInteractPrompt = bestTarget.ref.isWarp ? '🌀 WARP · STEP ON PAD' : '💨 VENT · STEP IN TO TRAVEL';
+      const code = bestTarget.ref.pairCode || 'A';
+      this.nearbyInteractPrompt = bestTarget.ref.isWarp ? `🌀 ENTER WARP ${code}` : `💨 ENTER VENT ${code}`;
     }
 
     // Strict post-vent cooldown & input-release check blocks accidental locker entry / vent bounce-back!
@@ -2210,7 +2301,7 @@ export class GameEngine {
       const dest = this.floor.vents.find(o => o.id === v.partnerId);
       if (dest) {
         this.ventAnim = { mode: 'in', fromVent: v, toVent: dest, timer: 0, startX: this.player.x, startZ: this.player.z };
-        this.spawnBurst(this.player.x, 0.72, this.player.z, v.isWarp ? 0xc04dff : 0x38e8ff, 1.0, 0.28);
+        this.spawnBurst(this.player.x, 0.72, this.player.z, v.pairHex || (v.isWarp ? 0xc04dff : 0x38e8ff), 1.0, 0.28);
         soundEngine.play(v.isWarp ? 'warpWhoosh' : 'ventWhoosh', 0.85);
       }
     }
@@ -2822,14 +2913,50 @@ export class GameEngine {
         e.watchdogYaw = e.yaw;
       }
 
-      // Drone / Orbital Eye Periodic Sonar Ping (Pooled Animated Shader Ripple ONLY on ping!)
+      const alertActiveNow = this.redAlertRem > 0.05 || this.bodyAlertRem > 0.05;
+      const playerExposedSprint = this.input.held && !this.input.crouchKey && !this.isStealthed
+        && this.lockerState.mode === 'none' && this.ventAnim.mode === 'none'
+        && !this.isInSafeZone(this.player.x, this.player.z);
+
+      // Drone / Scout Falcon / Orbital Eye Sonar + Active Alert Swoop Detection!
       if (e.archetype === 'detectorDrone') {
         e.sonarTimer -= dt;
+        const detectRange = alertActiveNow ? Math.max(e.visionRange * 1.25, 6.8) : e.visionRange;
+        // During BODY FOUND or RED ALERT, winged/aerial drones actively spot sprinting players & trailing hostages without waiting for the 2.8s sonar tick!
+        if (alertActiveNow && ((this.frameCounter + (e._slotIdx || 0)) & 1) === 0) {
+          const pDist = Math.hypot(this.player.x - e.x, this.player.z - e.z);
+          let spottedTarget = null;
+          if (playerExposedSprint && pDist <= detectRange && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
+            spottedTarget = { x: this.player.x, z: this.player.z };
+          } else {
+            for (const hs of this.floor.hostages) {
+              if (hs.state === 'following' && Math.hypot(hs.x - e.x, hs.z - e.z) <= detectRange && this.hasLOS(e.x, e.z, hs.x, hs.z)) {
+                spottedTarget = { x: hs.x, z: hs.z };
+                break;
+              }
+            }
+          }
+          if (spottedTarget) {
+            e.investigateTarget = this.floor.walkableGrid.nearestWalkable(spottedTarget.x, spottedTarget.z, e.radius);
+            e.highAlertTimer = Math.max(e.highAlertTimer, 7.5);
+            e.suspicion = Math.min(1, e.suspicion + dt * 2.4);
+            setAlertBadgeState(e.rig.alertBadge, 'alert');
+            if (e.suspicion >= 0.72) {
+              this.triggerRedAlert(e.label, spottedTarget.x, spottedTarget.z);
+            }
+          }
+        }
         if (e.sonarTimer <= 0) {
-          e.sonarTimer = 2.8;
+          e.sonarTimer = alertActiveNow ? 1.85 : 2.8;
           this.spawnRipple(e.x, e.z, e.visionRange, this.floor.biome === 'alien' ? 0xc04dff : 0x38e8ff, 0.72);
-          if (!this.isStealthed && this.lockerState.mode === 'none' && Math.hypot(this.player.x - e.x, this.player.z - e.z) <= e.visionRange && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
-            this.triggerRedAlert(e.label, this.player.x, this.player.z);
+          const pingPlayer = !this.isStealthed && this.lockerState.mode === 'none' && !this.isInSafeZone(this.player.x, this.player.z)
+            && Math.hypot(this.player.x - e.x, this.player.z - e.z) <= detectRange && this.hasLOS(e.x, e.z, this.player.x, this.player.z);
+          const pingHostage = this.floor.hostages.find(hs => hs.state === 'following'
+            && Math.hypot(hs.x - e.x, hs.z - e.z) <= detectRange && this.hasLOS(e.x, e.z, hs.x, hs.z));
+          if (pingPlayer || pingHostage) {
+            const tx = pingPlayer ? this.player.x : pingHostage.x;
+            const tz = pingPlayer ? this.player.z : pingHostage.z;
+            this.triggerRedAlert(e.label, tx, tz);
           }
         }
       }
@@ -2838,16 +2965,41 @@ export class GameEngine {
       const effRange = e.visionRange * (this.blackoutRem > 0.05 ? 0.56 : 1.0);
       this.updateClippedVisionVisual(e, effRange);
 
-      const needLiveLOS = e.isOverwatchSniper || e.bossEngaged || e.suspicion > 0.05 || ((this.frameCounter + (e._slotIdx || 0)) & 1) === 0;
+      const needLiveLOS = e.isOverwatchSniper || e.bossEngaged || e.suspicion > 0.05 || alertActiveNow || ((this.frameCounter + (e._slotIdx || 0)) & 1) === 0;
       if (needLiveLOS) {
         e._cachedSeesPlayer = e.archetype !== 'detectorDrone' && this.checkPlayerInVision(e, effRange);
         e._cachedSeesHostage = e.archetype !== 'detectorDrone' && this.floor.hostages.some(h => h.state === 'following' && this.checkPointInVision(e, h.x, h.z, effRange));
+        // During active BODY FOUND / RED ALERT, ground guards within 9.5u react sharply to sprinting players or exposed trailing hostages in LOS!
+        if (alertActiveNow && e.archetype !== 'detectorDrone' && !e._cachedSeesPlayer && !e._cachedSeesHostage) {
+          if (playerExposedSprint) {
+            const pd = Math.hypot(this.player.x - e.x, this.player.z - e.z);
+            if (pd <= 8.5 && this.hasLOS(e.x, e.z, this.player.x, this.player.z)) {
+              e.investigateTarget = this.floor.walkableGrid.nearestWalkable(this.player.x, this.player.z, e.radius);
+              e.highAlertTimer = Math.max(e.highAlertTimer, 6.0);
+              e.pauseTimer = 0;
+              if (pd <= 5.2) e._cachedSeesPlayer = true;
+            }
+          }
+          if (!e._cachedSeesHostage) {
+            for (const hs of this.floor.hostages) {
+              if (hs.state !== 'following') continue;
+              const hd = Math.hypot(hs.x - e.x, hs.z - e.z);
+              if (hd <= 8.0 && this.hasLOS(e.x, e.z, hs.x, hs.z)) {
+                e.investigateTarget = this.floor.walkableGrid.nearestWalkable(hs.x, hs.z, e.radius);
+                e.highAlertTimer = Math.max(e.highAlertTimer, 6.0);
+                e.pauseTimer = 0;
+                if (hd <= 5.5) e._cachedSeesHostage = true;
+                break;
+              }
+            }
+          }
+        }
       }
       const seesPlayer = Boolean(e._cachedSeesPlayer);
       const seesHostage = Boolean(e._cachedSeesHostage);
 
       if (seesPlayer || seesHostage) {
-        const rateMul = e.isOverwatchSniper ? 1.85 : 1.45;
+        const rateMul = (e.isOverwatchSniper ? 1.85 : 1.45) * (alertActiveNow ? 1.35 : 1.0);
         e.suspicion = Math.min(1, e.suspicion + dt * rateMul * this.floor.diff.reactionMul);
         setAlertBadgeState(e.rig.alertBadge, e.suspicion > 0.65 ? 'alert' : 'suspicious');
         if (e.suspicion >= 1) {
@@ -2874,13 +3026,14 @@ export class GameEngine {
             this.bodyAlertRem = this.bodyAlertMax;
             this.bodyAlertLabel = 'BODY FOUND';
             this.bodyAlertActive = true;
+            this.alarmSpikeRem = 0.55; // Flash red alarm vignette brightly when a new corpse resets timer!
             const grid = this.floor.walkableGrid;
             const corpseGoal = grid.nearestWalkable(dead.x, dead.z, e.radius + 0.14);
             e.highAlertTimer = this.bodyAlertMax;
             e.pauseTimer = 0;
             e.investigateTarget = !this.isInSafeZone(corpseGoal.x, corpseGoal.z) ? corpseGoal : null;
             e.yaw = Math.atan2(-(dead.x - e.x), -(dead.z - e.z));
-            // Alert nearby living guards within 11u to actively investigate & sweep around the body!
+            // Alert nearby living guards (and aerial drones!) within 11.5u to actively investigate & sweep around the body!
             for (const ally of this.floor.enemies) {
               if (ally === e || !ally.alive || ally.stunRemaining > 0 || ally.isOverwatchSniper || ally.archetype === 'laserSniper') continue;
               if (Math.hypot(ally.x - dead.x, ally.z - dead.z) <= 11.5) {
@@ -3356,7 +3509,10 @@ export class GameEngine {
       lift.rightDoor.position.x += (1.22 - lift.rightDoor.position.x) * Math.min(1, dt * 6);
       if (!this.transitioning && this.lockerState.mode === 'none' && this.ventAnim.mode === 'none' && Math.hypot(this.player.x - this.floor.exit.x, this.player.z - this.floor.exit.z) <= 1.72) {
         this.transitioning = true;
+        // Immediately cancel and hide BODY FOUND / RED ALERT overlays & timers on lift boarding!
+        this.clearActiveAlerts();
         this.setPlayState('EXITING');
+        this.pushHUD(true);
         // Gently align camera straight-on in front of the lift cabin on boarding!
         this.cameraCtrl.recenter();
         const bounds = lift.cabinBounds;
@@ -3481,9 +3637,9 @@ export class GameEngine {
 
   updateConeColor(e) {
     if (!e.visionMat?.uniforms?.uColor) return;
-    const colHex = (e.suspicion > 0.65 || this.redAlertRem > 0.01)
+    const colHex = (e.suspicion > 0.65 || this.redAlertRem > 0.05)
       ? 0xff3b5c
-      : ((e.suspicion > 0.15 || e.highAlertTimer > 0.01) ? 0xff9f43 : (this.floor.biome === 'alien' ? 0x38f2ff : 0xffe566));
+      : ((e.suspicion > 0.15 || e.highAlertTimer > 0.05 || this.bodyAlertRem > 0.05) ? 0xff9f43 : (this.floor.biome === 'alien' ? 0x38f2ff : 0xffe566));
     if (e._coneColorHex !== colHex) {
       e._coneColorHex = colHex;
       e.visionMat.uniforms.uColor.value.setHex(colHex);
@@ -3551,7 +3707,7 @@ export class GameEngine {
     return a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
   }
 
-  // Zero-alloc screen-space projection for crisp clamped DOM world labels (never clips edges or overlaps HUD/Skill/Boss bars!)
+  // Zero-alloc 60fps screen-space projection for crisp GPU-composited DOM world labels
   computeProjectedWorldLabels() {
     const f = this.floor;
     if (!f || !this.cameraCtrl?.camera) return [];
@@ -3573,25 +3729,30 @@ export class GameEngine {
       const rawX = (this._projVec.x * 0.5 + 0.5) * w;
       const rawY = (-this._projVec.y * 0.5 + 0.5) * h;
       if (rawX < -20 || rawX > w + 20 || rawY < topGuard - 20 || rawY > botGuard + 18) return;
-      const sx = Math.max(62, Math.min(w - 62, rawX));
+      const isDot = tone === 'escort-dot';
+      const padX = isDot ? 22 : 62;
+      const sx = Math.max(padX, Math.min(w - padX, rawX));
       let sy = Math.max(topGuard, Math.min(botGuard, rawY));
       // Exclude bottom-left HOLD AIM skill button zone and bottom-right CUT FUSE / RECENTER zone!
       if (sx < 126 && sy > h - 156) sy = h - 156;
       if (sx > w - 144 && sy > h - 148) sy = h - 148;
-      // Collapse/skip labels that would stack directly atop a higher-priority label
+      // Collapse/skip overlapping labels (tiny escort dots use tight 22px spacing so multiple captives never stack text!)
+      const minDx = isDot ? 22 : 86;
+      const minDy = isDot ? 20 : 24;
       for (let i = 0; i < out.length; i++) {
-        if (Math.abs(out[i].x - sx) < 88 && Math.abs(out[i].y - sy) < 24) return;
+        if (Math.abs(out[i].x - sx) < minDx && Math.abs(out[i].y - sy) < minDy) return;
       }
       out.push({ x: Math.round(sx), y: Math.round(sy), text, tone });
     };
 
-    // Priority order: Objectives / Exit -> Couriers / Hostages -> Terminals -> Notes -> Active Breakers -> Vents
+    // Priority order: Objectives / Exit -> Couriers / Hostages -> Terminals -> Notes -> Active Breakers -> Color-Coded Vents
     if (this.floorState.inSafeZone && f.entryDoor) {
       push(f.entryDoor.x, 2.7, f.entryDoor.z, '🛡️ SAFE FOYER', 'safe', 12, true);
     }
 
     if (f.exitLift) {
-      push(f.exit.x, 3.0, f.exit.z, this.exitUnlocked ? '▲ EXIT LIFT' : '🔒 EXIT LIFT', this.exitUnlocked ? 'done' : 'cyan', 14.5, this.exitUnlocked);
+      // Single merged EXIT LIFT · OPEN badge (zero duplicate EXTRACT OPEN text!)
+      push(f.exit.x, 3.05, f.exit.z, this.exitUnlocked ? '▲ EXIT LIFT · OPEN' : '🔒 EXIT LIFT', this.exitUnlocked ? 'done' : 'cyan', 14.5, this.exitUnlocked);
     }
 
     for (const a of f.artifacts) {
@@ -3601,8 +3762,13 @@ export class GameEngine {
 
     for (const hs of f.hostages) {
       if (hs.state === 'extracted') continue;
-      const tag = hs.domTag || (hs.state === 'following' ? '✓ ESCORTING' : (f.biome === 'alien' ? '🛸 FREE CREW' : '🆘 RESCUE'));
-      push(hs.x, 2.1, hs.z, tag, hs.state === 'following' ? 'done' : 'warn', 13.5);
+      if (hs.state === 'following') {
+        // Tiny compact checkmark dot per escorted captive (zero overlapping stacked "ESCORTING" pills!)
+        push(hs.x, 2.02, hs.z, '✓', 'escort-dot', 14.5);
+      } else {
+        const tag = hs.domTag || (f.biome === 'alien' ? '🛸 FREE CREW' : '🆘 RESCUE');
+        push(hs.x, 2.1, hs.z, tag, 'warn', 13.5);
+      }
     }
 
     for (const e of f.enemies) {
@@ -3619,7 +3785,8 @@ export class GameEngine {
 
     for (const n of f.passcodeNotes) {
       if (n.discovered) continue;
-      push(n.x, 1.95, n.z, `🔑 PIN ${n.code4}`, 'gold', 12.5);
+      // Tighter offset over the physical note stand; hidden once inspected!
+      push(n.x, 1.42, n.z, `🔑 PIN ${n.code4}`, 'gold', 10.5);
     }
 
     for (const fb of f.fuseBoxes) {
@@ -3628,7 +3795,8 @@ export class GameEngine {
     }
 
     for (const v of f.vents) {
-      push(v.x, 1.55, v.z, v.isWarp ? '🌀 WARP' : '💨 VENT', 'cyan', 9.0);
+      const code = v.pairCode || 'A';
+      push(v.x, 1.48, v.z, v.isWarp ? `WARP ${code}` : `VENT ${code}`, v.pairTone || 'vent-a', 11.5);
     }
 
     return out;
@@ -3688,6 +3856,7 @@ export class GameEngine {
       bodyAlertRem: this.bodyAlertRem,
       bodyAlertMax: this.bodyAlertMax,
       bodyAlertLabel: this.bodyAlertLabel,
+      alarmSpikeRem: this.alarmSpikeRem,
       damageFlashRem: this.damageFlashRem,
       isHacking: this.floorState.isHacking,
       hackProgress: this.floorState.hackProgress,
